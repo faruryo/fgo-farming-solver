@@ -1,7 +1,9 @@
 import type { ClassBoardData, ClassBoardLine } from './board-types'
 import type { ClassBoardDetailState, ClassScoreStatus } from './types'
 
-const buildUndirectedAdjacency = (lines: ClassBoardLine[]): Map<number, number[]> => {
+const buildUndirectedAdjacency = (
+  lines: ClassBoardLine[],
+): Map<number, number[]> => {
   const adj = new Map<number, number[]>()
   for (const line of lines) {
     const listPrev = adj.get(line.prev) ?? []
@@ -19,7 +21,11 @@ const applyRouteAction = (
   curBoard: ClassBoardDetailState | undefined,
   path: number[],
   blankSquareIds: Set<number>,
-  applySquare: (sqId: number, unlocked: Set<number>, targets: Set<number>) => void,
+  applySquare: (
+    sqId: number,
+    unlocked: Set<number>,
+    targets: Set<number>,
+  ) => void,
 ): ClassBoardDetailState => {
   const unlocked = new Set(curBoard?.unlockedSquareIds ?? [])
   const targets = new Set(curBoard?.targetSquareIds ?? [])
@@ -44,9 +50,14 @@ export const computeRouteTargets = (
   path: number[],
   blankSquareIds: Set<number> = new Set(),
 ): ClassBoardDetailState =>
-  applyRouteAction(curBoard, path, blankSquareIds, (sqId, unlocked, targets) => {
-    if (!unlocked.has(sqId)) targets.add(sqId)
-  })
+  applyRouteAction(
+    curBoard,
+    path,
+    blankSquareIds,
+    (sqId, unlocked, targets) => {
+      if (!unlocked.has(sqId)) targets.add(sqId)
+    },
+  )
 
 /**
  * 起点から指定マスまでの経路上のマスを「解放済」に一括設定する純関数
@@ -58,10 +69,15 @@ export const computeRouteUnlocked = (
   path: number[],
   blankSquareIds: Set<number> = new Set(),
 ): ClassBoardDetailState =>
-  applyRouteAction(curBoard, path, blankSquareIds, (sqId, unlocked, targets) => {
-    unlocked.add(sqId)
-    targets.delete(sqId)
-  })
+  applyRouteAction(
+    curBoard,
+    path,
+    blankSquareIds,
+    (sqId, unlocked, targets) => {
+      unlocked.add(sqId)
+      targets.delete(sqId)
+    },
+  )
 
 type ReachableContext = {
   active: Set<number>
@@ -75,11 +91,7 @@ const isTraversable = (nodeId: number, ctx: ReachableContext): boolean => {
   return ctx.active.has(nodeId)
 }
 
-const addSeedNode = (
-  nodeId: number,
-  visited: Set<number>,
-  queue: number[],
-) => {
+const addSeedNode = (nodeId: number, visited: Set<number>, queue: number[]) => {
   visited.add(nodeId)
   queue.push(nodeId)
 }
@@ -137,7 +149,9 @@ const findReachableSquares = (
 /**
  * 実サインマス（blankマス以外）の全IDを取得する純関数
  */
-export const getPlayableSquareIds = (boardData: ClassBoardData | undefined): number[] => {
+export const getPlayableSquareIds = (
+  boardData: ClassBoardData | undefined,
+): number[] => {
   if (!boardData) return []
   return boardData.squares
     .filter((sq) => !sq.flags.includes('blank'))
@@ -147,7 +161,9 @@ export const getPlayableSquareIds = (boardData: ClassBoardData | undefined): num
 /**
  * 中継点（blankマス）の全IDを取得する純関数
  */
-export const getBlankSquareIds = (boardData: ClassBoardData | undefined): Set<number> => {
+export const getBlankSquareIds = (
+  boardData: ClassBoardData | undefined,
+): Set<number> => {
   if (!boardData) return new Set()
   return new Set(
     boardData.squares
@@ -159,7 +175,7 @@ export const getBlankSquareIds = (boardData: ClassBoardData | undefined): Set<nu
 /**
  * 指定マスを未解放にした際、起点からそのマスを経由しないと到達できなくなった
  * 「起点と反対側（下流/外側）のマス群」の解放済フラグを一括で外す純関数。
- * 中継点（blankマス）は透過的に通過し、起点マスから有効なマスだけを辿って到達可能なマスのみを解放済として維持する。
+ * 中継点（blankマス）は透過的に通過し、起点マスから解放済のマスだけを辿って到達可能なマスのみを解放済として維持する。
  * 「目標」は到達可能性に関係なく維持し、指定マス自身が目標だった場合のみそれを外す
  * （未開放に戻しても、その先の目標プランは崩さないため）。
  */
@@ -174,13 +190,13 @@ export const computePrunedOnNone = (
     return { unlockedSquareIds: [], targetSquareIds: [] }
   }
 
-  const active = new Set([
-    ...curBoard.unlockedSquareIds,
-    ...curBoard.targetSquareIds,
-  ])
+  // 目標のマスはまだ解放していないので、解放済が届くかどうかは解放済だけで辿る
+  const active = new Set(curBoard.unlockedSquareIds)
   active.delete(removedSquareId)
 
-  const targetSquareIds = curBoard.targetSquareIds.filter((id) => id !== removedSquareId)
+  const targetSquareIds = curBoard.targetSquareIds.filter(
+    (id) => id !== removedSquareId,
+  )
 
   if (active.size === 0) {
     return { unlockedSquareIds: [], targetSquareIds }
@@ -195,7 +211,9 @@ export const computePrunedOnNone = (
   )
 
   return {
-    unlockedSquareIds: curBoard.unlockedSquareIds.filter((id) => reachable.has(id)),
+    unlockedSquareIds: curBoard.unlockedSquareIds.filter((id) =>
+      reachable.has(id),
+    ),
     targetSquareIds,
   }
 }
@@ -233,27 +251,53 @@ export const computeBoardAllUnlocked = (
 })
 
 /**
+ * 解放済の指定マスを通らないと起点から届かない解放済マスを「目標」に戻す純関数
+ * - 指定マスまでを解放済として残し、その先だけを外側から剥がす。手前のマスと別の枝は解放済のまま。
+ * - 指定マスが解放済でなければ何も変えない。
+ */
+export const computeRetargetBeyond = (
+  curBoard: ClassBoardDetailState | undefined,
+  squareId: number,
+  lines: ClassBoardLine[],
+  startSquareIds: number[],
+  blankSquareIds: Set<number> = new Set(),
+): ClassBoardDetailState => {
+  const unlocked = new Set(curBoard?.unlockedSquareIds ?? [])
+  const targets = new Set(curBoard?.targetSquareIds ?? [])
+  if (!unlocked.has(squareId)) {
+    return { unlockedSquareIds: Array.from(unlocked), targetSquareIds: Array.from(targets) }
+  }
+  const reachable = findReachableSquares(unlocked, lines, startSquareIds, squareId, blankSquareIds)
+  for (const id of Array.from(unlocked)) {
+    if (id !== squareId && !reachable.has(id)) {
+      unlocked.delete(id)
+      targets.add(id)
+    }
+  }
+  return { unlockedSquareIds: Array.from(unlocked), targetSquareIds: Array.from(targets) }
+}
+
+/**
  * 盤面の状態からクラススコア全体のステータス（'none' | 'target' | 'completed'）を導出する純関数
  * - 全実サインマスが解放済 -> 'completed'
- * - 全実サインマスが解放済または目標（かつ目標が1つ以上） -> 'target'
- * - それ以外（未設定または一部のみ目標） -> 'none'
+ * - 未解放の目標マスが1つ以上 -> 'target'（全マスが目標でなくてもよい）
+ * - それ以外（目標マスが無い、または目標マスがすべて解放済） -> 'none'
  */
 export const deriveClassStatusFromBoard = (
   board: ClassBoardDetailState | undefined,
   playableSquareIds: number[],
 ): ClassScoreStatus => {
-  if (!board || playableSquareIds.length === 0) return 'none'
-  const unlockedSet = new Set(board.unlockedSquareIds)
-  const targetSet = new Set(board.targetSquareIds)
+  // 同期された壊れた保存値でも描画を落とさない
+  if (!board || typeof board !== 'object' || playableSquareIds.length === 0)
+    return 'none'
+  const unlockedSet = new Set(board.unlockedSquareIds ?? [])
+  const playableSet = new Set(playableSquareIds)
 
   const allUnlocked = playableSquareIds.every((id) => unlockedSet.has(id))
   if (allUnlocked) return 'completed'
 
-  const allCovered = playableSquareIds.every(
-    (id) => unlockedSet.has(id) || targetSet.has(id),
+  const hasActiveTarget = (board.targetSquareIds ?? []).some(
+    (id) => playableSet.has(id) && !unlockedSet.has(id),
   )
-  if (allCovered && targetSet.size > 0) return 'target'
-
-  return 'none'
+  return hasActiveTarget ? 'target' : 'none'
 }
-
