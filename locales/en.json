@@ -929,10 +929,11 @@
         "none": "Locked",
         "target": "Target",
         "unlocked": "Unlocked",
-        "route-target": "Route Target",
-        "route-unlocked": "Route Unlocked",
-        "route-help": "※Target & Unlocked apply to the shortest route from the start.",
-        "route-retarget": "Set Route Back to Target (incl. Unlocked)"
+        "route-target": "Set Route to Target",
+        "route-unlocked": "Set Route to Unlocked",
+        "route-retarget": "Set Unlocked on Route Back to Target",
+        "to-none": "Set This Sign Back to Locked",
+        "change-label": "Change (the whole route from the start to this sign)"
       },
       "action": {
         "route-target": "Batch Target Route from Start",
