@@ -33,7 +33,7 @@ describe('useClassScore', () => {
     expect(result.current.state.classes.archer).toBe('none')
   })
 
-  it('ここから先を目標に戻す操作は、押したマスと先を目標にし、手前は解放済のまま残す', async () => {
+  it('この先を目標に戻す操作は、押したマスの先だけを目標にし、押したマスまでは解放済のまま残す', async () => {
     const goal = playables[playables.length - 1]
     const path = findShortestPathFromStarts(saber.lines, saber.startSquareIds, goal).filter(
       (id) => !blanks.has(id),
@@ -46,11 +46,11 @@ describe('useClassScore', () => {
     const { result } = renderHook(() => useClassScore())
     await waitFor(() => expect(result.current.state.boards?.saber).toBeDefined())
 
-    act(() => result.current.setSquareRetargetFrom('saber', path[1]))
+    act(() => result.current.setSquareRetargetBeyond('saber', path[1]))
 
     const board = result.current.state.boards?.saber
-    expect(board?.unlockedSquareIds).toEqual([path[0]])
-    expect(new Set(board?.targetSquareIds)).toEqual(new Set(path.slice(1)))
+    expect(new Set(board?.unlockedSquareIds)).toEqual(new Set(path.slice(0, 2)))
+    expect(new Set(board?.targetSquareIds)).toEqual(new Set(path.slice(2)))
     expect(result.current.state.classes.saber).toBe('target')
   })
 })

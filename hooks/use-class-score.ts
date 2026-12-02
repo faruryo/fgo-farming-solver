@@ -15,7 +15,7 @@ import {
   computeBoardAllTarget,
   computeBoardAllUnlocked,
   computePrunedOnNone,
-  computeRetargetFrom,
+  computeRetargetBeyond,
   computeRouteTargets,
   computeRouteUnlocked,
   deriveClassStatusFromBoard,
@@ -256,12 +256,12 @@ const useClassScoreBoardActions = (
     [setState],
   )
 
-  const setSquareRetargetFrom = useCallback(
+  const setSquareRetargetBeyond = useCallback(
     (key: ClassScoreClassKey, targetSquareId: number) => {
       setState((prev) => {
         const boardData = getClassBoardData(key)
         if (!boardData) return prev ?? DEFAULT_CLASS_SCORE_STATE
-        const next = computeRetargetFrom(
+        const next = computeRetargetBeyond(
           getBoardDetail(prev?.boards, key),
           targetSquareId,
           boardData.lines,
@@ -285,7 +285,7 @@ const useClassScoreBoardActions = (
     setSquareStatus,
     setSquareRouteTarget,
     setSquareRouteUnlocked,
-    setSquareRetargetFrom,
+    setSquareRetargetBeyond,
     resetBoardDetail,
   }
 }
@@ -300,7 +300,7 @@ export const useClassScore = () => {
     setSquareStatus,
     setSquareRouteTarget,
     setSquareRouteUnlocked,
-    setSquareRetargetFrom,
+    setSquareRetargetBeyond,
     resetBoardDetail,
   } = useClassScoreBoardActions(setState)
 
@@ -340,7 +340,7 @@ export const useClassScore = () => {
     setSquareStatus,
     setSquareRouteTarget,
     setSquareRouteUnlocked,
-    setSquareRetargetFrom,
+    setSquareRetargetBeyond,
     resetBoardDetail,
     setAllStatus,
     resetAll,

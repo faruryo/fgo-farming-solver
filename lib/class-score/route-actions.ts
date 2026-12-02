@@ -251,11 +251,11 @@ export const computeBoardAllUnlocked = (
 })
 
 /**
- * 解放済の指定マスと、そのマスを通らないと起点から届かない解放済マスを「目標」に戻す純関数
- * - 解放は起点から順にしかできないので、外側から剥がす。手前のマスと別の枝は解放済のまま。
+ * 解放済の指定マスを通らないと起点から届かない解放済マスを「目標」に戻す純関数
+ * - 指定マスまでを解放済として残し、その先だけを外側から剥がす。手前のマスと別の枝は解放済のまま。
  * - 指定マスが解放済でなければ何も変えない。
  */
-export const computeRetargetFrom = (
+export const computeRetargetBeyond = (
   curBoard: ClassBoardDetailState | undefined,
   squareId: number,
   lines: ClassBoardLine[],
@@ -267,11 +267,9 @@ export const computeRetargetFrom = (
   if (!unlocked.has(squareId)) {
     return { unlockedSquareIds: Array.from(unlocked), targetSquareIds: Array.from(targets) }
   }
-  unlocked.delete(squareId)
   const reachable = findReachableSquares(unlocked, lines, startSquareIds, squareId, blankSquareIds)
-  targets.add(squareId)
   for (const id of Array.from(unlocked)) {
-    if (!reachable.has(id)) {
+    if (id !== squareId && !reachable.has(id)) {
       unlocked.delete(id)
       targets.add(id)
     }

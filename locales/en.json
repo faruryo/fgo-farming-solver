@@ -931,7 +931,7 @@
         "unlocked": "Unlocked",
         "route-target": "Set Route to Target",
         "route-unlocked": "Set Route to Unlocked",
-        "retarget-from": "Set This Sign and Beyond Back to Target",
+        "retarget-beyond": "Set Signs Beyond This One Back to Target",
         "to-none": "Set This Sign Back to Locked",
         "change-label": "Change (the whole route from the start to this sign)"
       },

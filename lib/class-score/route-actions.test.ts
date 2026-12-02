@@ -3,7 +3,7 @@ import {
   computeBoardAllTarget,
   computeBoardAllUnlocked,
   computePrunedOnNone,
-  computeRetargetFrom,
+  computeRetargetBeyond,
   computeRouteTargets,
   computeRouteUnlocked,
   deriveClassStatusFromBoard,
@@ -295,7 +295,7 @@ describe('route-actions', () => {
     expect(result.targetSquareIds).toEqual([7])
   })
 
-  describe('computeRetargetFrom', () => {
+  describe('computeRetargetBeyond', () => {
     // グラフ構造: 1(start) - 2 - 3 - 4 - 5、枝 2 - 6
     const lines: ClassBoardLine[] = [
       { id: 1, prev: 1, next: 2 },
@@ -320,14 +320,14 @@ describe('route-actions', () => {
       return board.unlockedSquareIds.some((id) => !seen.has(id))
     }
 
-    it('押したマスとその先だけを目標に戻し、手前と別の枝は解放済のまま残す', () => {
+    it('押したマスの先だけを目標に戻し、押したマス・手前・別の枝は解放済のまま残す', () => {
       const initial: ClassBoardDetailState = {
         unlockedSquareIds: [1, 2, 3, 4, 5, 6],
         targetSquareIds: [],
       }
-      const result = computeRetargetFrom(initial, 3, lines, [1])
-      expect(numSort(result.unlockedSquareIds)).toEqual([1, 2, 6])
-      expect(numSort(result.targetSquareIds)).toEqual([3, 4, 5])
+      const result = computeRetargetBeyond(initial, 3, lines, [1])
+      expect(numSort(result.unlockedSquareIds)).toEqual([1, 2, 3, 6])
+      expect(numSort(result.targetSquareIds)).toEqual([4, 5])
       expect(hasOrphan(result)).toBe(false)
     })
 
@@ -338,14 +338,14 @@ describe('route-actions', () => {
         { id: 3, prev: 100, next: 3 },
       ]
       const initial: ClassBoardDetailState = { unlockedSquareIds: [1, 2, 3], targetSquareIds: [] }
-      const result = computeRetargetFrom(initial, 2, blankLines, [1], new Set([100]))
-      expect(result.unlockedSquareIds).toEqual([1])
-      expect(numSort(result.targetSquareIds)).toEqual([2, 3])
+      const result = computeRetargetBeyond(initial, 2, blankLines, [1], new Set([100]))
+      expect(numSort(result.unlockedSquareIds)).toEqual([1, 2])
+      expect(result.targetSquareIds).toEqual([3])
     })
 
     it('解放済でないマスでは何も変えない', () => {
       const initial: ClassBoardDetailState = { unlockedSquareIds: [1, 2], targetSquareIds: [3] }
-      const result = computeRetargetFrom(initial, 3, lines, [1])
+      const result = computeRetargetBeyond(initial, 3, lines, [1])
       expect(numSort(result.unlockedSquareIds)).toEqual([1, 2])
       expect(result.targetSquareIds).toEqual([3])
     })

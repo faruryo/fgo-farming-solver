@@ -20,12 +20,13 @@ import type {
 export type SquareDialogProps = {
   square: ClassBoardSquare | null
   status: ClassBoardSquareStatus
+  canRetargetBeyond: boolean
   isOpen: boolean
   onClose: () => void
   onSetStatus: (status: ClassBoardSquareStatus) => void
   onSetRouteTarget: (squareId: number) => void
   onSetRouteUnlocked: (squareId: number) => void
-  onRetargetFrom: (squareId: number) => void
+  onRetargetBeyond: (squareId: number) => void
 }
 
 const SquareBadges: React.FC<{ square: ClassBoardSquare }> = ({ square }) => {
@@ -100,11 +101,12 @@ const ActionButton: React.FC<{
 // いまの状態は1つだけ見せ、操作は動詞で、いまと違う状態へのものだけ出す
 const SquareStatusSelector: React.FC<{
   status: ClassBoardSquareStatus
+  canRetargetBeyond: boolean
   onSetStatus: (status: ClassBoardSquareStatus) => void
   onSetRouteTarget: () => void
   onSetRouteUnlocked: () => void
-  onRetargetFrom: () => void
-}> = ({ status, onSetStatus, onSetRouteTarget, onSetRouteUnlocked, onRetargetFrom }) => {
+  onRetargetBeyond: () => void
+}> = ({ status, canRetargetBeyond, onSetStatus, onSetRouteTarget, onSetRouteUnlocked, onRetargetBeyond }) => {
   const { t } = useTranslation('classScore')
   const view = statusView(status)
   return (
@@ -152,11 +154,11 @@ const SquareStatusSelector: React.FC<{
             onClick={() => onSetStatus('none')}
           />
         )}
-        {status === 'unlocked' && (
+        {canRetargetBeyond && (
           <ActionButton
             Icon={RotateCcw}
-            label={t('square.status.retarget-from', 'ここから先を目標に戻す')}
-            onClick={onRetargetFrom}
+            label={t('square.status.retarget-beyond', 'この先を目標に戻す')}
+            onClick={onRetargetBeyond}
           />
         )}
       </div>
@@ -206,12 +208,13 @@ const SquareDialogHeader: React.FC<{ square: ClassBoardSquare }> = ({ square }) 
 export const SquareDialog: React.FC<SquareDialogProps> = ({
   square,
   status,
+  canRetargetBeyond,
   isOpen,
   onClose,
   onSetStatus,
   onSetRouteTarget,
   onSetRouteUnlocked,
-  onRetargetFrom,
+  onRetargetBeyond,
 }) => {
   if (!square) return null
 
@@ -232,10 +235,11 @@ export const SquareDialog: React.FC<SquareDialogProps> = ({
           <div className="pt-1">
             <SquareStatusSelector
               status={status}
+              canRetargetBeyond={canRetargetBeyond}
               onSetStatus={onSetStatus}
               onSetRouteTarget={() => onSetRouteTarget(square.id)}
               onSetRouteUnlocked={() => onSetRouteUnlocked(square.id)}
-              onRetargetFrom={() => onRetargetFrom(square.id)}
+              onRetargetBeyond={() => onRetargetBeyond(square.id)}
             />
           </div>
         </div>

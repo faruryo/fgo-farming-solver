@@ -14,6 +14,7 @@ import type {
 } from '../../lib/class-score/board-types'
 import { useClassScore } from '../../hooks/use-class-score'
 import { calculateBoardDiffMaterials } from '../../lib/class-score/calculate-board-diff'
+import { computeRetargetBeyond, getBlankSquareIds } from '../../lib/class-score/route-actions'
 import { getClassIconUrl } from '../../lib/get-class-icon-url'
 import { ClassName } from '../../interfaces/atlas-academy'
 import { BoardCanvas } from './board-canvas'
@@ -177,7 +178,7 @@ const useBoardViewSelection = (board: ClassBoardData) => {
     setSquareStatus,
     setSquareRouteTarget,
     setSquareRouteUnlocked,
-    setSquareRetargetFrom,
+    setSquareRetargetBeyond,
     resetBoardDetail,
     setClassStatus,
   } = useClassScore()
@@ -222,10 +223,38 @@ const useBoardViewSelection = (board: ClassBoardData) => {
     setSquareStatus,
     setSquareRouteTarget,
     setSquareRouteUnlocked,
-    setSquareRetargetFrom,
+    setSquareRetargetBeyond,
     resetBoardDetail,
   }
 }
+
+const squareStatusOf = (
+  selection: { unlockedSquareIds: number[]; targetSquareIds: number[] },
+  square: ClassBoardSquare | null,
+): ClassBoardSquareStatus => {
+  if (!square) return 'none'
+  if (selection.unlockedSquareIds.includes(square.id)) return 'unlocked'
+  if (selection.targetSquareIds.includes(square.id)) return 'target'
+  return 'none'
+}
+
+// 先に解放済が無いマスでは、押しても何も変わらない操作を出さない
+const useCanRetargetBeyond = (
+  board: ClassBoardData,
+  selection: { unlockedSquareIds: number[]; targetSquareIds: number[] },
+  selectedSquare: ClassBoardSquare | null,
+) =>
+  useMemo(() => {
+    if (!selectedSquare) return false
+    const next = computeRetargetBeyond(
+      selection,
+      selectedSquare.id,
+      board.lines,
+      board.startSquareIds,
+      getBlankSquareIds(board),
+    )
+    return next.unlockedSquareIds.length < selection.unlockedSquareIds.length
+  }, [selectedSquare, selection, board])
 
 export const BoardView: React.FC<{ board: ClassBoardData }> = ({ board }) => {
   const [selectedSquare, setSelectedSquare] = useState<ClassBoardSquare | null>(null)
@@ -238,16 +267,13 @@ export const BoardView: React.FC<{ board: ClassBoardData }> = ({ board }) => {
     setSquareStatus,
     setSquareRouteTarget,
     setSquareRouteUnlocked,
-    setSquareRetargetFrom,
+    setSquareRetargetBeyond,
     resetBoardDetail,
   } = useBoardViewSelection(board)
 
-  const selectedSquareStatus: ClassBoardSquareStatus = useMemo(() => {
-    if (!selectedSquare) return 'none'
-    if (selection.unlockedSquareIds.includes(selectedSquare.id)) return 'unlocked'
-    if (selection.targetSquareIds.includes(selectedSquare.id)) return 'target'
-    return 'none'
-  }, [selectedSquare, selection])
+  const selectedSquareStatus = squareStatusOf(selection, selectedSquare)
+
+  const canRetargetBeyond = useCanRetargetBeyond(board, selection, selectedSquare)
 
   return (
     <div className="min-h-screen pt-20 pb-16">
@@ -274,6 +300,7 @@ export const BoardView: React.FC<{ board: ClassBoardData }> = ({ board }) => {
       <SquareDialog
         square={selectedSquare}
         status={selectedSquareStatus}
+        canRetargetBeyond={canRetargetBeyond}
         isOpen={selectedSquare !== null}
         onClose={() => setSelectedSquare(null)}
         onSetStatus={(status) => {
@@ -283,7 +310,7 @@ export const BoardView: React.FC<{ board: ClassBoardData }> = ({ board }) => {
         }}
         onSetRouteTarget={(sqId) => setSquareRouteTarget(board.key, sqId)}
         onSetRouteUnlocked={(sqId) => setSquareRouteUnlocked(board.key, sqId)}
-        onRetargetFrom={(sqId) => setSquareRetargetFrom(board.key, sqId)}
+        onRetargetBeyond={(sqId) => setSquareRetargetBeyond(board.key, sqId)}
       />
       </div>
     </div>
