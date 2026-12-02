@@ -25,7 +25,7 @@ export type SquareDialogProps = {
   onSetStatus: (status: ClassBoardSquareStatus) => void
   onSetRouteTarget: (squareId: number) => void
   onSetRouteUnlocked: (squareId: number) => void
-  onSetRouteRetarget: (squareId: number) => void
+  onRetargetFrom: (squareId: number) => void
 }
 
 const SquareBadges: React.FC<{ square: ClassBoardSquare }> = ({ square }) => {
@@ -103,8 +103,8 @@ const SquareStatusSelector: React.FC<{
   onSetStatus: (status: ClassBoardSquareStatus) => void
   onSetRouteTarget: () => void
   onSetRouteUnlocked: () => void
-  onSetRouteRetarget: () => void
-}> = ({ status, onSetStatus, onSetRouteTarget, onSetRouteUnlocked, onSetRouteRetarget }) => {
+  onRetargetFrom: () => void
+}> = ({ status, onSetStatus, onSetRouteTarget, onSetRouteUnlocked, onRetargetFrom }) => {
   const { t } = useTranslation('classScore')
   const view = statusView(status)
   return (
@@ -130,7 +130,8 @@ const SquareStatusSelector: React.FC<{
         <span className="text-xs font-semibold text-muted-foreground block">
           {t('square.status.change-label', '変える（起点からこのマスまでの経路ごと）')}
         </span>
-        {status !== 'target' && (
+        {/* 解放済のマスでは経路がすべて解放済で、押しても何も変わらないので出さない */}
+        {status === 'none' && (
           <ActionButton
             Icon={Target}
             label={t('square.status.route-target', 'ここまでを目標にする')}
@@ -151,11 +152,13 @@ const SquareStatusSelector: React.FC<{
             onClick={() => onSetStatus('none')}
           />
         )}
-        <ActionButton
-          Icon={RotateCcw}
-          label={t('square.status.route-retarget', '経路の解放済も目標に戻す')}
-          onClick={onSetRouteRetarget}
-        />
+        {status === 'unlocked' && (
+          <ActionButton
+            Icon={RotateCcw}
+            label={t('square.status.retarget-from', 'ここから先を目標に戻す')}
+            onClick={onRetargetFrom}
+          />
+        )}
       </div>
     </div>
   )
@@ -208,7 +211,7 @@ export const SquareDialog: React.FC<SquareDialogProps> = ({
   onSetStatus,
   onSetRouteTarget,
   onSetRouteUnlocked,
-  onSetRouteRetarget,
+  onRetargetFrom,
 }) => {
   if (!square) return null
 
@@ -232,7 +235,7 @@ export const SquareDialog: React.FC<SquareDialogProps> = ({
               onSetStatus={onSetStatus}
               onSetRouteTarget={() => onSetRouteTarget(square.id)}
               onSetRouteUnlocked={() => onSetRouteUnlocked(square.id)}
-              onSetRouteRetarget={() => onSetRouteRetarget(square.id)}
+              onRetargetFrom={() => onRetargetFrom(square.id)}
             />
           </div>
         </div>

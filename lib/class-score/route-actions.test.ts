@@ -3,7 +3,7 @@ import {
   computeBoardAllTarget,
   computeBoardAllUnlocked,
   computePrunedOnNone,
-  computeRouteRetarget,
+  computeRetargetFrom,
   computeRouteTargets,
   computeRouteUnlocked,
   deriveClassStatusFromBoard,
@@ -281,25 +281,73 @@ describe('route-actions', () => {
     })
   })
 
-  describe('computeRouteRetarget', () => {
-    it('経路上の解放済マスを目標に戻し、経路の外のマスは変えない', () => {
-      const initial: ClassBoardDetailState = {
-        unlockedSquareIds: [1, 2, 7],
-        targetSquareIds: [8],
-      }
-      const result = computeRouteRetarget(initial, [1, 2, 3])
-      expect(numSort(result.unlockedSquareIds)).toEqual([7])
-      expect(numSort(result.targetSquareIds)).toEqual([1, 2, 3, 8])
-    })
+  it('未解放に戻したとき、目標のマスを経由してしか届かない解放済は残さない', () => {
+    // グラフ構造: 1(start) - 2 - 3、迂回路 1 - 7 - 3（7 は目標でまだ解放していない）
+    const loopLines: ClassBoardLine[] = [
+      { id: 1, prev: 1, next: 2 },
+      { id: 2, prev: 2, next: 3 },
+      { id: 3, prev: 1, next: 7 },
+      { id: 4, prev: 7, next: 3 },
+    ]
+    const initial: ClassBoardDetailState = { unlockedSquareIds: [1, 2, 3], targetSquareIds: [7] }
+    const result = computePrunedOnNone(initial, 2, loopLines, [1])
+    expect(result.unlockedSquareIds).toEqual([1])
+    expect(result.targetSquareIds).toEqual([7])
+  })
 
-    it('経路上の中継点（blankマス）は目標にも解放済にもしない', () => {
+  describe('computeRetargetFrom', () => {
+    // グラフ構造: 1(start) - 2 - 3 - 4 - 5、枝 2 - 6
+    const lines: ClassBoardLine[] = [
+      { id: 1, prev: 1, next: 2 },
+      { id: 2, prev: 2, next: 3 },
+      { id: 3, prev: 3, next: 4 },
+      { id: 4, prev: 4, next: 5 },
+      { id: 5, prev: 2, next: 6 },
+    ]
+    // 解放済のマスは、起点から解放済だけを辿って届かなければならない
+    const hasOrphan = (board: ClassBoardDetailState) => {
+      const unlocked = new Set(board.unlockedSquareIds)
+      const seen = new Set<number>()
+      const queue = [1].filter((id) => unlocked.has(id))
+      for (const id of queue) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        for (const l of lines) {
+          if (l.prev === id && unlocked.has(l.next)) queue.push(l.next)
+          if (l.next === id && unlocked.has(l.prev)) queue.push(l.prev)
+        }
+      }
+      return board.unlockedSquareIds.some((id) => !seen.has(id))
+    }
+
+    it('押したマスとその先だけを目標に戻し、手前と別の枝は解放済のまま残す', () => {
       const initial: ClassBoardDetailState = {
-        unlockedSquareIds: [1],
+        unlockedSquareIds: [1, 2, 3, 4, 5, 6],
         targetSquareIds: [],
       }
-      const result = computeRouteRetarget(initial, [1, 100, 3], new Set([100]))
-      expect(result.unlockedSquareIds).toEqual([])
-      expect(numSort(result.targetSquareIds)).toEqual([1, 3])
+      const result = computeRetargetFrom(initial, 3, lines, [1])
+      expect(numSort(result.unlockedSquareIds)).toEqual([1, 2, 6])
+      expect(numSort(result.targetSquareIds)).toEqual([3, 4, 5])
+      expect(hasOrphan(result)).toBe(false)
+    })
+
+    it('中継点（blankマス）の先の解放済も目標に戻し、blank 自体は目標にしない', () => {
+      const blankLines: ClassBoardLine[] = [
+        { id: 1, prev: 1, next: 2 },
+        { id: 2, prev: 2, next: 100 },
+        { id: 3, prev: 100, next: 3 },
+      ]
+      const initial: ClassBoardDetailState = { unlockedSquareIds: [1, 2, 3], targetSquareIds: [] }
+      const result = computeRetargetFrom(initial, 2, blankLines, [1], new Set([100]))
+      expect(result.unlockedSquareIds).toEqual([1])
+      expect(numSort(result.targetSquareIds)).toEqual([2, 3])
+    })
+
+    it('解放済でないマスでは何も変えない', () => {
+      const initial: ClassBoardDetailState = { unlockedSquareIds: [1, 2], targetSquareIds: [3] }
+      const result = computeRetargetFrom(initial, 3, lines, [1])
+      expect(numSort(result.unlockedSquareIds)).toEqual([1, 2])
+      expect(result.targetSquareIds).toEqual([3])
     })
 
     it('ふだんのルート目標は経路上の解放済を維持する（戻す操作とは別）', () => {

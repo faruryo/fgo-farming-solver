@@ -26,12 +26,13 @@ describe('SquareDialog', () => {
         onSetStatus={noop}
         onSetRouteTarget={noop}
         onSetRouteUnlocked={noop}
-        onSetRouteRetarget={noop}
+        onRetargetFrom={noop}
       />,
     )
     expect(screen.getByTestId('square-status').textContent).toBe('目標')
     expect(screen.queryByRole('button', { name: 'ここまでを目標にする' })).toBeNull()
     expect(screen.getByRole('button', { name: 'ここまでを解放済にする' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'このマスを未解放に戻す' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'ここから先を目標に戻す' })).toBeNull()
   })
 })

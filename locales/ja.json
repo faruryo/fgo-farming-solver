@@ -854,7 +854,7 @@
         "unlocked": "解放済",
         "route-target": "ここまでを目標にする",
         "route-unlocked": "ここまでを解放済にする",
-        "route-retarget": "経路の解放済も目標に戻す",
+        "retarget-from": "ここから先を目標に戻す",
         "to-none": "このマスを未解放に戻す",
         "change-label": "変える（起点からこのマスまでの経路ごと）"
       },

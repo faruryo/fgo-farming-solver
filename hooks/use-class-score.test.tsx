@@ -33,34 +33,24 @@ describe('useClassScore', () => {
     expect(result.current.state.classes.archer).toBe('none')
   })
 
-  it('経路を目標に戻す操作は経路上の解放済を目標にし、経路の外のマスは変えない', async () => {
+  it('ここから先を目標に戻す操作は、押したマスと先を目標にし、手前は解放済のまま残す', async () => {
     const goal = playables[playables.length - 1]
     const path = findShortestPathFromStarts(saber.lines, saber.startSquareIds, goal).filter(
       (id) => !blanks.has(id),
     )
-    expect(path.length).toBeGreaterThan(1)
-    const outside = playables.filter((id) => !path.includes(id))
-    const outsideUnlocked = outside.slice(0, 2)
-    const outsideTarget = outside.slice(2, 3)
+    expect(path.length).toBeGreaterThan(2)
     save({
       classes: { ...DEFAULT_CLASS_SCORE_STATE.classes },
-      boards: {
-        saber: {
-          unlockedSquareIds: [...path.slice(0, 2), ...outsideUnlocked],
-          targetSquareIds: outsideTarget,
-        },
-      },
+      boards: { saber: { unlockedSquareIds: path, targetSquareIds: [] } },
     })
     const { result } = renderHook(() => useClassScore())
     await waitFor(() => expect(result.current.state.boards?.saber).toBeDefined())
 
-    act(() => result.current.setSquareRouteRetarget('saber', goal))
+    act(() => result.current.setSquareRetargetFrom('saber', path[1]))
 
     const board = result.current.state.boards?.saber
-    expect([...(board?.unlockedSquareIds ?? [])].sort((a, b) => a - b)).toEqual(
-      [...outsideUnlocked].sort((a, b) => a - b),
-    )
-    expect(new Set(board?.targetSquareIds)).toEqual(new Set([...path, ...outsideTarget]))
+    expect(board?.unlockedSquareIds).toEqual([path[0]])
+    expect(new Set(board?.targetSquareIds)).toEqual(new Set(path.slice(1)))
     expect(result.current.state.classes.saber).toBe('target')
   })
 })

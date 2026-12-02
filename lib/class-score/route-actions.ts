@@ -175,7 +175,7 @@ export const getBlankSquareIds = (
 /**
  * 指定マスを未解放にした際、起点からそのマスを経由しないと到達できなくなった
  * 「起点と反対側（下流/外側）のマス群」の解放済フラグを一括で外す純関数。
- * 中継点（blankマス）は透過的に通過し、起点マスから有効なマスだけを辿って到達可能なマスのみを解放済として維持する。
+ * 中継点（blankマス）は透過的に通過し、起点マスから解放済のマスだけを辿って到達可能なマスのみを解放済として維持する。
  * 「目標」は到達可能性に関係なく維持し、指定マス自身が目標だった場合のみそれを外す
  * （未開放に戻しても、その先の目標プランは崩さないため）。
  */
@@ -190,10 +190,8 @@ export const computePrunedOnNone = (
     return { unlockedSquareIds: [], targetSquareIds: [] }
   }
 
-  const active = new Set([
-    ...curBoard.unlockedSquareIds,
-    ...curBoard.targetSquareIds,
-  ])
+  // 目標のマスはまだ解放していないので、解放済が届くかどうかは解放済だけで辿る
+  const active = new Set(curBoard.unlockedSquareIds)
   active.delete(removedSquareId)
 
   const targetSquareIds = curBoard.targetSquareIds.filter(
@@ -253,24 +251,33 @@ export const computeBoardAllUnlocked = (
 })
 
 /**
- * 起点から指定マスまでの経路上のマスを、解放済のものも含めて「目標」に戻す純関数
- * - 経路上の実サインマスを「目標」に追加し、「解放済」から外す（中継点blankマスは除外）。
- * - 経路の外のマスは変えない。
+ * 解放済の指定マスと、そのマスを通らないと起点から届かない解放済マスを「目標」に戻す純関数
+ * - 解放は起点から順にしかできないので、外側から剥がす。手前のマスと別の枝は解放済のまま。
+ * - 指定マスが解放済でなければ何も変えない。
  */
-export const computeRouteRetarget = (
+export const computeRetargetFrom = (
   curBoard: ClassBoardDetailState | undefined,
-  path: number[],
+  squareId: number,
+  lines: ClassBoardLine[],
+  startSquareIds: number[],
   blankSquareIds: Set<number> = new Set(),
-): ClassBoardDetailState =>
-  applyRouteAction(
-    curBoard,
-    path,
-    blankSquareIds,
-    (sqId, unlocked, targets) => {
-      unlocked.delete(sqId)
-      targets.add(sqId)
-    },
-  )
+): ClassBoardDetailState => {
+  const unlocked = new Set(curBoard?.unlockedSquareIds ?? [])
+  const targets = new Set(curBoard?.targetSquareIds ?? [])
+  if (!unlocked.has(squareId)) {
+    return { unlockedSquareIds: Array.from(unlocked), targetSquareIds: Array.from(targets) }
+  }
+  unlocked.delete(squareId)
+  const reachable = findReachableSquares(unlocked, lines, startSquareIds, squareId, blankSquareIds)
+  targets.add(squareId)
+  for (const id of Array.from(unlocked)) {
+    if (!reachable.has(id)) {
+      unlocked.delete(id)
+      targets.add(id)
+    }
+  }
+  return { unlockedSquareIds: Array.from(unlocked), targetSquareIds: Array.from(targets) }
+}
 
 /**
  * 盤面の状態からクラススコア全体のステータス（'none' | 'target' | 'completed'）を導出する純関数
