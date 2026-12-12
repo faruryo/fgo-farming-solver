@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import fs from 'fs'
+import path from 'path'
 import { solve, solveBoth, computeEffectiveAp, filterActiveCampaigns } from './solver'
 import { Drops } from './get-drops'
 import { Params } from '../interfaces/api'
@@ -240,5 +242,193 @@ describe('solver applyCampaigns option', () => {
     const both = solveBoth(drops, baseParams, { applyCampaigns: true, nowSec: 500 })
     expect(both.ap.quests.find(q => q.id === 'cheap')?.ap).toBe(20)
     expect(both.lap.quests.find(q => q.id === 'fancy')?.ap).toBe(25)
+  })
+})
+
+describe('solver equivalence and edge cases', () => {
+  const loadMockDrops = (): Drops => {
+    const raw = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '..', 'mocks', 'all.json'), 'utf8')
+    ) as Drops
+    return {
+      items: raw.items,
+      quests: raw.quests,
+      drop_rates: raw.drop_rates,
+      campaigns: raw.campaigns ?? [],
+    }
+  }
+
+  const mockDrops = loadMockDrops()
+  const allMockQuestIds = mockDrops.quests.map((q) => q.id)
+  const uniqueMockItemIds = Array.from(
+    new Set(mockDrops.drop_rates.map((dr) => dr.item_id))
+  )
+
+  it('matches baseline snapshots on mocks/all.json for solve and solveBoth', () => {
+    const [id0, id1, id2] = uniqueMockItemIds
+    const smallItems: Record<string, number> = { [id0]: 30, [id1]: 10, [id2]: 5 }
+    const smallParams: Params = {
+      objective: 'both',
+      items: smallItems,
+      quests: allMockQuestIds,
+    }
+    const smallBoth = solveBoth(mockDrops, smallParams)
+    const smallAp = solve(mockDrops, { ...smallParams, objective: 'ap' })
+    const smallLap = solve(mockDrops, { ...smallParams, objective: 'lap' })
+
+    expect(smallBoth.ap).toEqual(smallAp)
+    expect(smallBoth.lap).toEqual(smallLap)
+    expect(smallBoth.ap.params.objective).toBe('ap')
+    expect(smallBoth.lap.params.objective).toBe('lap')
+    expect(smallBoth.ap.total_ap).toBe(1280)
+    expect(smallBoth.ap.total_lap).toBe(60)
+    expect(smallBoth.ap.quests).toHaveLength(3)
+    expect(smallBoth.lap.total_ap).toBe(1540)
+    expect(smallBoth.lap.total_lap).toBe(59)
+    expect(smallBoth.lap.quests).toHaveLength(3)
+
+    const xlItems = Object.fromEntries(
+      uniqueMockItemIds.slice(0, 60).map((id) => [id, 50])
+    )
+    const xlParams: Params = {
+      objective: 'both',
+      items: xlItems,
+      quests: allMockQuestIds,
+    }
+    const xlBoth = solveBoth(mockDrops, xlParams)
+    expect(xlBoth.ap).toEqual(solve(mockDrops, { ...xlParams, objective: 'ap' }))
+    expect(xlBoth.lap).toEqual(solve(mockDrops, { ...xlParams, objective: 'lap' }))
+    expect(xlBoth.ap.total_ap).toBe(65951)
+    expect(xlBoth.ap.total_lap).toBe(2215)
+    expect(xlBoth.ap.quests).toHaveLength(27)
+    expect(xlBoth.lap.total_ap).toBe(70337)
+    expect(xlBoth.lap.total_lap).toBe(1896)
+    expect(xlBoth.lap.quests).toHaveLength(16)
+  })
+
+  it('handles overlapping campaigns consistently with computeEffectiveAp', () => {
+    const drops: Drops = {
+      items: [{ id: 'i1', name: 'Item 1', category: 'bronze' }],
+      quests: [
+        { id: 'q1', section: 'Free', area: 'A', name: 'Quest 1', ap: 40 },
+        { id: 'q2', section: 'Free', area: 'A', name: 'Quest 2', ap: 30 },
+      ],
+      drop_rates: [
+        { quest_id: 'q1', item_id: 'i1', drop_rate: 1.0 },
+        { quest_id: 'q2', item_id: 'i1', drop_rate: 0.5 },
+      ],
+      campaigns: [
+        // Overlapping multiplication campaigns on q1: 50% (20 AP) and 25% (10 AP) -> min is 10 AP (not 40*0.5*0.25=5)
+        { id: 1, calcType: 'multiplication', value: 500, validFrom: 0, validTo: 1000, questIds: ['q1'] },
+        { id: 2, calcType: 'multiplication', value: 250, validFrom: 0, validTo: 1000, questIds: ['q1'] },
+        // Unsupported calcType should be ignored
+        { id: 3, calcType: 'addition', value: 1, validFrom: 0, validTo: 1000, questIds: ['q1'] },
+      ],
+    } as unknown as Drops
+
+    const res = solve(
+      drops,
+      { objective: 'ap', items: { i1: 5 }, quests: ['q1', 'q2'] },
+      { applyCampaigns: true, nowSec: 500 }
+    )
+    const expectedAp = computeEffectiveAp(40, 'q1', drops.campaigns)
+    expect(expectedAp).toBe(10)
+    expect(res.quests).toHaveLength(1)
+    expect(res.quests[0].id).toBe('q1')
+    expect(res.quests[0].ap).toBe(expectedAp)
+    expect(res.total_ap).toBe(50)
+  })
+
+  it('keeps excluded-quest items constrained (infeasible) rather than skipping them', () => {
+    const firstItemId = uniqueMockItemIds[0]
+    const result = solve(mockDrops, {
+      objective: 'ap',
+      items: { [firstItemId]: 10 },
+      quests: [],
+    })
+    expect(result.quests).toEqual([])
+    expect(result.items).toEqual([])
+    expect(result.drop_rates).toEqual([])
+    expect(result.total_lap).toBe(0)
+    expect(result.total_ap).toBe(0)
+    expect(result.skipped_items).toEqual([])
+  })
+
+  it('returns feasible empty results for empty constraints, zero counts, or all-skipped items', () => {
+    const emptyRes = solve(mockDrops, {
+      objective: 'ap',
+      items: {},
+      quests: allMockQuestIds,
+    })
+    expect(emptyRes.quests).toEqual([])
+    expect(emptyRes.items).toEqual([])
+    expect(emptyRes.drop_rates).toEqual([])
+    expect(emptyRes.total_lap).toBe(0)
+    expect(emptyRes.total_ap).toBe(0)
+    expect(emptyRes.skipped_items).toEqual([])
+
+    const zeroRes = solve(mockDrops, {
+      objective: 'ap',
+      items: { [uniqueMockItemIds[0]]: 0 },
+      quests: allMockQuestIds,
+    })
+    expect(zeroRes.quests).toEqual([])
+    expect(zeroRes.total_lap).toBe(0)
+    expect(zeroRes.skipped_items).toEqual([])
+
+    const skippedRes = solve(mockDrops, {
+      objective: 'ap',
+      items: { nonexistent_item: 5 },
+      quests: allMockQuestIds,
+    })
+    expect(skippedRes.quests).toEqual([])
+    expect(skippedRes.total_lap).toBe(0)
+    expect(skippedRes.skipped_items).toEqual(['nonexistent_item'])
+  })
+
+  it('preserves first-match actualCount semantics and drop_rates order on duplicate pairs', () => {
+    const drops: Drops = {
+      items: [
+        { id: 'i1', name: 'Item 1', category: 'bronze' },
+        { id: 'i2', name: 'Item 2', category: 'bronze' },
+      ],
+      quests: [
+        { id: 'q1', section: 'Free', area: 'A', name: 'Quest 1', ap: 20 },
+      ],
+      drop_rates: [
+        { quest_id: 'q1', item_id: 'i1', drop_rate: 0.5 },
+        { quest_id: 'q1', item_id: 'i2', drop_rate: 0.25 },
+        // Duplicate (q1, i1) entry with a different rate; actualCount uses first match (0.5)
+        { quest_id: 'q1', item_id: 'i1', drop_rate: 1.0 },
+      ],
+      campaigns: [],
+    } as unknown as Drops
+
+    const res = solve(drops, {
+      objective: 'ap',
+      items: { i1: 10, i2: 1 },
+      quests: ['q1'],
+    })
+    expect(res.quests).toHaveLength(1)
+    expect(res.quests[0].lap).toBe(10)
+    // First-match rate 0.5 * 10 = 5 (not 1.0 * 10 = 10)
+    expect(res.items.find((i) => i.id === 'i1')?.count).toBe(5)
+    expect(res.items.find((i) => i.id === 'i2')?.count).toBe(3)
+    expect(res.drop_rates.map((dr) => [dr.item_id, dr.drop_rate])).toEqual([
+      ['i1', 0.5],
+      ['i2', 0.25],
+      ['i1', 1.0],
+    ])
+  })
+
+  it('isolates skipped_items arrays between ap and lap results in solveBoth', () => {
+    const both = solveBoth(mockDrops, {
+      objective: 'both',
+      items: { [uniqueMockItemIds[0]]: 10, unknown_item: 5 },
+      quests: allMockQuestIds,
+    })
+    expect(both.ap.skipped_items).toEqual(['unknown_item'])
+    expect(both.lap.skipped_items).toEqual(['unknown_item'])
+    expect(both.ap.skipped_items).not.toBe(both.lap.skipped_items)
   })
 })
