@@ -629,6 +629,20 @@
       "jsPlugins": [
         "eslint-plugin-sonarjs"
       ]
+    },
+    {
+      "files": [
+        // Post-build script recursively walks .open-next/{assets,cache} and its
+        // test builds fixture trees inside mkdtemp directories.
+        "scripts/remove-fetch-cache.mjs",
+        "scripts/remove-fetch-cache.test.ts"
+      ],
+      "rules": {
+        "security/detect-non-literal-fs-filename": "off"
+      },
+      "jsPlugins": [
+        "eslint-plugin-security"
+      ]
     }
   ]
 }
