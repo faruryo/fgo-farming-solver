@@ -139,17 +139,17 @@ export default function HomePage() {
 
           <TodoWidget />
 
-          {isLoading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-              <Skeleton className="h-[300px] rounded-lg" />
-              <Skeleton className="h-[300px] rounded-lg" />
-            </div>
-          ) : (
-            <motion.div variants={container} initial="hidden" animate="show">
-              <div className="flex flex-col gap-10">
-                {/* Top Section: Event + Campaign (side-by-side on xl) */}
-                <motion.div variants={item}>
-                  <FarmingWizard />
+          <motion.div variants={container} initial="hidden" animate="show">
+            <div className="flex flex-col gap-10">
+              {/* Top Section: Event + Campaign (side-by-side on xl) */}
+              <motion.div variants={item}>
+                <FarmingWizard />
+                {isLoading ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-8">
+                    <Skeleton className="h-[300px] rounded-lg" />
+                    <Skeleton className="h-[300px] rounded-lg" />
+                  </div>
+                ) : (
                   <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start mt-8">
                     <EventSection
                       events={dashboardMeta?.events || []}
@@ -157,38 +157,42 @@ export default function HomePage() {
                     />
                     <CampaignSection events={dashboardMeta?.events || []} />
                   </div>
-                </motion.div>
-
-                {/* Near Goal + Recommended Quest */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-                  <NearGoalSection onOpenPossession={() => setPossessionModalOpen(true)} />
-                  <RecommendedQuest />
-                </div>
-
-                {/* History Graph */}
-                {isAuthenticated && (
-                  <motion.div variants={item}>
-                    <HistoryGraph />
-                  </motion.div>
                 )}
+              </motion.div>
 
-                {/* Progress (moved below history graph for better visual balance) */}
-                <motion.div variants={item}>
-                  <ProgressSection />
-                </motion.div>
-
-                {/* Recent Servants */}
-                <motion.div variants={item}>
-                  <RecentServantSection servants={dashboardMeta?.recentServants || []} />
-                </motion.div>
-
-                {/* Gacha */}
-                <motion.div variants={item}>
-                  <GachaSection gachas={dashboardMeta?.gachas || []} />
-                </motion.div>
+              {/* Near Goal + Recommended Quest */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                <NearGoalSection onOpenPossession={() => setPossessionModalOpen(true)} />
+                <RecommendedQuest />
               </div>
-            </motion.div>
-          )}
+
+              {/* History Graph */}
+              {isAuthenticated && (
+                <motion.div variants={item}>
+                  <HistoryGraph />
+                </motion.div>
+              )}
+
+              {/* Progress (moved below history graph for better visual balance) */}
+              <motion.div variants={item}>
+                <ProgressSection />
+              </motion.div>
+
+              {!isLoading && (
+                <>
+                  {/* Recent Servants */}
+                  <motion.div variants={item}>
+                    <RecentServantSection servants={dashboardMeta?.recentServants || []} />
+                  </motion.div>
+
+                  {/* Gacha */}
+                  <motion.div variants={item}>
+                    <GachaSection gachas={dashboardMeta?.gachas || []} />
+                  </motion.div>
+                </>
+              )}
+            </div>
+          </motion.div>
         </div>
       </div>
 

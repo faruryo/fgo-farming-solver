@@ -6,13 +6,13 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { FaChevronLeft, FaArrowRight } from 'react-icons/fa'
 import { useRouter } from 'next/navigation'
-import { useRecentResult } from '../../hooks/use-recent-result'
+import { useFarmingHistory } from '../../hooks/use-farming-history'
 
 export const FarmingWizard: React.FC = () => {
   const { t } = useTranslation(['dashboard'])
   const [step, setStep] = useState(1)
   const router = useRouter()
-  const { historyCount, loading } = useRecentResult()
+  const { historyCount, loading } = useFarmingHistory()
 
   const nextStep = () => setStep(s => s + 1)
   const prevStep = () => setStep(s => s - 1)

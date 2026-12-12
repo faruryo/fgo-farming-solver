@@ -31,10 +31,13 @@ const formatTimestamp = (sec: number) =>
   new Date(sec * 1000).toLocaleString('ja-JP', PERIOD_FORMAT)
 
 export const CampaignDetailDialog: React.FC<Props> = ({ events, open, onOpenChange }) => {
+  if (!open || events.length === 0) return null
+  return <CampaignDetailDialogContent events={events} open={open} onOpenChange={onOpenChange} />
+}
+
+const CampaignDetailDialogContent: React.FC<Props> = ({ events, open, onOpenChange }) => {
   const { quests = [], campaigns = [] } = useDrops()
   const { data: dashboardMeta } = useDashboardMeta()
-
-  if (events.length === 0) return null
 
   // 同名キャンペーン群を 1 つのモーダルで扱う。タイトルは共通の name を使う。
   const titleEvent = events[0]

@@ -1,23 +1,15 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useMemo } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from 'react-i18next'
 import { FaChartLine } from 'react-icons/fa'
 import { Link } from '../common/link'
-import { FarmingHistoryChart, HistoryItem, StockFilter, deriveStockMeta, isStock } from '../farming/FarmingHistoryChart'
+import { FarmingHistoryChart, StockFilter, deriveStockMeta, isStock } from '../farming/FarmingHistoryChart'
+import { useFarmingHistory } from '../../hooks/use-farming-history'
 
 export const HistoryGraph: React.FC = () => {
   const { t } = useTranslation(['dashboard', 'common'])
-  const [history, setHistory] = useState<HistoryItem[]>([])
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    fetch('/api/farming/history')
-      .then(res => res.json())
-      .then(data => { if (Array.isArray(data)) setHistory(data) })
-      .catch(err => console.error(err))
-      .finally(() => setLoading(false))
-  }, [])
+  const { history, loading } = useFarmingHistory()
 
   const [stockOverride, setStockOverride] = useState<StockFilter | null>(null)
   const stockMeta = useMemo(() => deriveStockMeta(history), [history])

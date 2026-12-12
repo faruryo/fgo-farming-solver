@@ -15,6 +15,7 @@ import {
   isStock,
 } from '../../../components/farming/FarmingHistoryChart'
 import { formatDate, parseUtcDate } from '../../../lib/format-date'
+import { invalidateFarmingHistoryCache } from '../../../hooks/use-farming-history'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -209,6 +210,7 @@ export default function HistoryPage() {
     try {
       const res = await fetch(`/api/farming/results/${confirmItem.id}`, { method: 'DELETE' })
       if (!res.ok) throw new Error(`DELETE failed: ${res.status}`)
+      invalidateFarmingHistoryCache()
       // batch_id があれば同一バッチの全行(A+B)を raw history からも除去する。
       setHistory(prev =>
         confirmItem.batch_id

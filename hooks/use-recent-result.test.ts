@@ -8,7 +8,8 @@ vi.mock('next-auth/react', () => ({
   useSession: () => mockSession(),
 }))
 
-import { useRecentResult } from './use-recent-result'
+import { useRecentResult, __resetRecentResultCacheForTest } from './use-recent-result'
+import { __resetFarmingHistoryCacheForTest, fetchFarmingHistory } from './use-farming-history'
 
 const localResult = { id: 'local-1', total_ap: 100 }
 const historyResult = { id: 'history-1', total_ap: 200 }
@@ -34,6 +35,8 @@ const calledUrls = (fetchMock: ReturnType<typeof stubFetch>) =>
 
 beforeEach(() => {
   localStorage.clear()
+  __resetFarmingHistoryCacheForTest()
+  __resetRecentResultCacheForTest()
   mockSession.mockReturnValue({ data: null, status: 'unauthenticated' })
 })
 
@@ -135,5 +138,78 @@ describe('useRecentResult', () => {
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(calledUrls(fetchMock)).toEqual(['/api/farming/results/local-1'])
     expect(result.current.result).toEqual(localResult)
+  })
+
+  it('starts /api/farming/history and /api/farming/results/[id] concurrently when a stored result ID exists', async () => {
+    mockSession.mockReturnValue({ data: { user: { id: 'u1' } }, status: 'authenticated' })
+    localStorage.setItem(STORAGE_KEYS.FARMING_RESULTS, '/farming/results/local-1')
+
+    let resolveHistory!: (value: unknown) => void
+    let resolveResult!: (value: unknown) => void
+    const fetchMock = vi.fn((url: string) => {
+      if (url === '/api/farming/history') {
+        return new Promise((resolve) => {
+          resolveHistory = resolve
+        })
+      }
+      if (url === '/api/farming/results/local-1') {
+        return new Promise((resolve) => {
+          resolveResult = resolve
+        })
+      }
+      throw new Error(`Unexpected url: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { result } = renderHook(() => useRecentResult())
+
+    // Both requests must be initiated before either resolves (Wave 1 parallelism).
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/farming/history',
+      '/api/farming/results/local-1',
+    ])
+
+    resolveHistory({ ok: true, json: () => Promise.resolve([{ id: 'history-1' }, { id: 'history-2' }]) })
+    resolveResult({ ok: true, json: () => Promise.resolve(localResult) })
+
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.historyCount).toBe(2)
+    expect(result.current.result).toEqual(localResult)
+  })
+
+  it('deduplicates concurrent callers for both history and result fetches', async () => {
+    mockSession.mockReturnValue({ data: { user: { id: 'u1' } }, status: 'authenticated' })
+    localStorage.setItem(STORAGE_KEYS.FARMING_RESULTS, '/farming/results/local-1')
+    const fetchMock = stubFetch()
+
+    const h1 = renderHook(() => useRecentResult())
+    const h2 = renderHook(() => useRecentResult())
+
+    await waitFor(() => expect(h1.result.current.loading).toBe(false))
+    await waitFor(() => expect(h2.result.current.loading).toBe(false))
+
+    expect(calledUrls(fetchMock)).toEqual([
+      '/api/farming/history',
+      '/api/farming/results/local-1',
+    ])
+    expect(h1.result.current.result).toEqual(localResult)
+    expect(h2.result.current.result).toEqual(localResult)
+  })
+
+  it('clears cached history on sign-out so subsequent fetch does not read stale cache', async () => {
+    mockSession.mockReturnValue({ data: { user: { id: 'u1' } }, status: 'authenticated' })
+    const fetchMock = stubFetch()
+
+    const { result, rerender } = renderHook(() => useRecentResult())
+    await waitFor(() => expect(result.current.historyCount).toBe(2))
+
+    mockSession.mockReturnValue({ data: null, status: 'unauthenticated' })
+    rerender()
+    await waitFor(() => expect(result.current.historyCount).toBe(0))
+
+    fetchMock.mockClear()
+    await fetchFarmingHistory()
+    expect(calledUrls(fetchMock)).toEqual(['/api/farming/history'])
   })
 })
