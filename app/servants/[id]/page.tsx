@@ -1,4 +1,4 @@
-import { getNiceServants } from '../../../lib/get-nice-servants'
+import { getNiceServant } from '../../../lib/get-nice-servants'
 import { getItems } from '../../../lib/get-items'
 import { Page } from '../../../components/servants/servant'
 import { notFound } from 'next/navigation'
@@ -12,9 +12,7 @@ export default async function ServantDetailPage({
   const { id } = await params
   const locale = 'ja'
   const [servant, items] = await Promise.all([
-    getNiceServants(locale, true).then((servants) =>
-      servants.find(({ id: sid }) => sid.toString() == id)
-    ),
+    getNiceServant(id, locale),
     getItems(locale),
   ])
 
