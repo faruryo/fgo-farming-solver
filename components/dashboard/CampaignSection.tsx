@@ -177,7 +177,7 @@ export const CampaignSection: React.FC<CampaignSectionProps> = ({ events }) => {
         )
       })}
 
-      <CampaignDetailDialog events={selected} open={open} onOpenChange={setOpen} />
+      {(open || selected.length > 0) && <CampaignDetailDialog events={selected} open={open} onOpenChange={setOpen} />}
     </div>
   )
 }

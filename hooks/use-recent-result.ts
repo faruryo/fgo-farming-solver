@@ -1,39 +1,19 @@
 import { useState, useEffect } from 'react'
 import { useSession } from 'next-auth/react'
 import { Result, BothResult } from '../interfaces/api'
-import { STORAGE_KEYS } from '../lib/constants/storage-keys'
-
-/** この端末に記録された直近の結果 URL から結果 ID を取り出す。無ければ空文字。 */
-const readStoredResultId = (): string => {
-  const url = localStorage.getItem(STORAGE_KEYS.FARMING_RESULTS)
-  if (url && url.startsWith('/farming/results/')) {
-    return url.split('/farming/results/')[1]
-  }
-  return ''
-}
-
-/** 計算履歴を取得する。失敗時は null。 */
-const fetchHistory = async (): Promise<{ id: string }[] | null> => {
-  const res = await fetch('/api/farming/history')
-  if (!res.ok) return null
-  const json: unknown = await res.json()
-  return json as { id: string }[]
-}
-
-const fetchResult = async (id: string): Promise<Result | BothResult | null> => {
-  const res = await fetch(`/api/farming/results/${id}`)
-  if (!res.ok) return null
-  const json: unknown = await res.json()
-  return json as Result | BothResult
-}
+import { useDashboardFarmingContext } from '../components/dashboard/DashboardDataProvider'
+import { fetchHistory, fetchResult, readStoredResultId } from '../lib/dashboard-data'
 
 export function useRecentResult() {
+  const ctx = useDashboardFarmingContext()
+  const hasProvider = ctx !== null
   const { status } = useSession()
   const [result, setResult] = useState<Result | BothResult | null>(null)
   const [historyCount, setHistoryCount] = useState(0)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    if (hasProvider) return
     // ログイン状態の確認中は何も読まない。確認中に読み終えると、件数 0 を前提にした
     // 表示（FarmingWizard など）がログインユーザーにも一瞬出て消えるため。
     if (status === 'loading') return
@@ -73,7 +53,11 @@ export function useRecentResult() {
     return () => {
       cancelled = true
     }
-  }, [status])
+  }, [hasProvider, status])
+
+  if (ctx !== null) {
+    return { result: ctx.result, historyCount: ctx.historyCount, loading: ctx.loading }
+  }
 
   return { result, historyCount, loading: loading || status === 'loading' }
 }
