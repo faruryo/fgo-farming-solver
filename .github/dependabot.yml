@@ -11,3 +11,17 @@ updates:
     # cooldown は security updates には効かない（security updates はリポジトリ設定で有効にしたときだけ届く）
     cooldown:
       default-days: 7
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # security updates は cooldown・groups の対象外となり、next / next-auth 等は個別のセキュリティ PR として開かれる
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch

@@ -22,6 +22,9 @@ on:
         required: false
         default: ''
 
+permissions:
+  contents: read
+
 jobs:
   refresh:
     name: Refresh event_data_json KV

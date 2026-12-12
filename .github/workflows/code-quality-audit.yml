@@ -67,6 +67,46 @@ jobs:
           sarif_file: reports/jscpd/jscpd-report.sarif
           category: jscpd
 
+      - name: Audit dependencies with pnpm audit (report-only)
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p reports/audit
+          pnpm audit --json > reports/audit/pnpm-audit.json || true
+          {
+            echo '## Dependency audit (pnpm audit — report-only)'
+            echo ''
+            if [ -s reports/audit/pnpm-audit.json ] && jq -e '.metadata.vulnerabilities' reports/audit/pnpm-audit.json >/dev/null 2>&1; then
+              echo '| Severity | Count |'
+              echo '| --- | ---: |'
+              jq -r '
+                .metadata.vulnerabilities as $v
+                | [
+                    ["Critical", ($v.critical // 0)],
+                    ["High", ($v.high // 0)],
+                    ["Moderate", ($v.moderate // 0)],
+                    ["Low", ($v.low // 0)],
+                    ["Info", ($v.info // 0)],
+                    ["Total", (($v.critical // 0) + ($v.high // 0) + ($v.moderate // 0) + ($v.low // 0) + ($v.info // 0))]
+                  ]
+                | .[]
+                | "| \(.[0]) | \(.[1]) |"
+              ' reports/audit/pnpm-audit.json
+            else
+              echo '_Could not parse `pnpm audit --json` output (see uploaded artifact or step logs)._'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload pnpm audit report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: pnpm-audit
+          path: reports/audit/pnpm-audit.json
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: Upload structural audit reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

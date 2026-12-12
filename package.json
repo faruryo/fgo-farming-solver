@@ -86,12 +86,6 @@
     "workerd": "^1.20260411.1",
     "wrangler": "^4.137.0"
   },
-  "overrides": {
-    "esbuild": "0.28.0",
-    "yaml": "2.8.3",
-    "@emnapi/runtime": "1.9.2",
-    "@emnapi/core": "1.9.2"
-  },
   "pnpm": {
     "supportedArchitectures": {
       "os": [
@@ -106,7 +100,11 @@
     },
     "overrides": {
       "@types/react": "19.2.14",
-      "@types/react-dom": "19.2.3"
+      "@types/react-dom": "19.2.3",
+      "esbuild": ">=0.28.1",
+      "yaml": "2.8.3",
+      "@emnapi/runtime": "1.9.2",
+      "@emnapi/core": "1.9.2"
     }
   },
   "lint-staged": {

@@ -10,6 +10,9 @@ on:
     - cron: '43 9,21 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   refresh:
     name: Refresh nice_war_aaquests KV
