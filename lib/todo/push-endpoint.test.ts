@@ -12,7 +12,7 @@ import {
 // Realistic base64url-encoded Web Push keys (65-byte uncompressed P-256 key = 87 chars, 16-byte auth = 22 chars)
 const VALID_P256DH =
   'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U'
-const VALID_AUTH = 'tBHItJI5svbpez7KI4CCXg'
+const VALID_AUTH = 'test-push-auth-0000000'
 
 describe('isValidPushEndpoint', () => {
   it.each([

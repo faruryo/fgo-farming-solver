@@ -7,7 +7,7 @@ import {
 
 const VALID_P256DH =
   'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U'
-const VALID_AUTH = 'tBHItJI5svbpez7KI4CCXg'
+const VALID_AUTH = 'test-push-auth-0000000'
 
 describe('sendValidatedNotification', () => {
   it('skips invalid legacy endpoints without calling sendNotification', async () => {
