@@ -37,8 +37,8 @@
     "i18next": "^26.0.4",
     "javascript-lp-solver": "^1.0.3",
     "lucide-react": "^1.16.0",
-    "next": "16.2.4",
-    "next-auth": "^5.0.0-beta.30",
+    "next": "16.4.6",
+    "next-auth": "^5.0.0-beta.32",
     "onnxruntime-web": "^1.27.0",
     "ppu-paddle-ocr": "^6.1.1",
     "react": "19.2.5",
@@ -86,12 +86,6 @@
     "workerd": "^1.20260411.1",
     "wrangler": "^4.137.0"
   },
-  "overrides": {
-    "esbuild": "0.28.0",
-    "yaml": "2.8.3",
-    "@emnapi/runtime": "1.9.2",
-    "@emnapi/core": "1.9.2"
-  },
   "pnpm": {
     "supportedArchitectures": {
       "os": [
@@ -106,7 +100,13 @@
     },
     "overrides": {
       "@types/react": "19.2.14",
-      "@types/react-dom": "19.2.3"
+      "@types/react-dom": "19.2.3",
+      "esbuild": ">=0.28.1",
+      "yaml": "2.8.3",
+      "@emnapi/runtime": "1.9.2",
+      "@emnapi/core": "1.9.2",
+      "proxy-addr": ">=2.0.8",
+      "cross-spawn": ">=7.1.0 <8.0.0"
     }
   },
   "lint-staged": {

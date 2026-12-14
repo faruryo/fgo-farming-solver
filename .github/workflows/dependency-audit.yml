@@ -1,0 +1,54 @@
+name: Dependency audit
+
+# Report-only by design:
+# - pnpm audit --prod --json reports the full production dependency advisory inventory,
+#   including moderate/high backlog items tracked incrementally via Dependabot.
+# - Critical production advisories are enforced as a blocking gate in deploy.yml;
+#   this workflow uploads the full JSON report as an artifact without blocking unrelated PRs.
+#
+# PR 時に全量監査されるため、マージ後の main push 重複実行は行わず PR と週次 cron で担保する。
+on:
+  pull_request:
+  schedule:
+    # Weekly at an off-peak minute (Monday 18:37 UTC / Tuesday 03:37 JST).
+    - cron: '37 18 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit:
+    name: Production dependency advisory inventory
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
+        with:
+          version: 10
+
+      - uses: ./.github/actions/setup-node
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prepare dependency audit report directory
+        run: mkdir -p reports/dependency-audit
+
+      - name: Run production dependency audit
+        continue-on-error: true
+        run: pnpm audit --prod --json > reports/dependency-audit/pnpm-audit-prod.json
+
+      - name: Upload dependency audit report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: dependency-audit-report
+          path: reports/dependency-audit/
+          retention-days: 14
+          if-no-files-found: warn

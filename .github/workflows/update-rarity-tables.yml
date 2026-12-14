@@ -13,6 +13,9 @@ concurrency:
   group: update-master-data
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   update:
     name: Update rarity AP tables KV
