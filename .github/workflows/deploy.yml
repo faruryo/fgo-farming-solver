@@ -99,6 +99,9 @@ jobs:
           NEXT_PUBLIC_CF_BEACON_TOKEN: 'c3599281fa6d4ae4a4ba26e996b8fb45' # gitleaks:allow
         run: pnpm run build
 
+      - name: Smoke test Workers runtime
+        run: pnpm run smoke:worker
+
       - name: Upload build artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -135,7 +138,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: d1 migrations apply fgo-farming-solver-db --remote
-          wranglerVersion: '4.137.0'
+          wranglerVersion: '4.173.1'
           packageManager: pnpm
 
       - name: Deploy to Cloudflare Workers
@@ -144,7 +147,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
-          wranglerVersion: '4.137.0'
+          wranglerVersion: '4.173.1'
           packageManager: pnpm
 
   # 旧 deploy-updater / deploy-rarity ジョブは廃止: master-data / rarity 更新は
