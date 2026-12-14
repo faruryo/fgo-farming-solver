@@ -3,28 +3,12 @@ import {
   upsertPushSubscription,
   deletePushSubscriptionByEndpoint,
 } from '../../../../lib/db/push-subscriptions'
+import { isValidPushSubscriptionBody } from '../../../../lib/todo/push-endpoint'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
 import { NextRequest } from 'next/server'
 import type { CloudflareEnv } from '../../../../types/cloudflare-env'
 
 export const dynamic = 'force-dynamic'
-
-interface PushSubscriptionBody {
-  endpoint: string
-  keys: {
-    p256dh: string
-    auth: string
-  }
-}
-
-const isValidSubscriptionBody = (body: unknown): body is PushSubscriptionBody => {
-  if (typeof body !== 'object' || body === null) return false
-  const b = body as Record<string, unknown>
-  if (typeof b.endpoint !== 'string' || b.endpoint.length === 0) return false
-  if (typeof b.keys !== 'object' || b.keys === null) return false
-  const keys = b.keys as Record<string, unknown>
-  return typeof keys.p256dh === 'string' && typeof keys.auth === 'string'
-}
 
 // Public VAPID key, exposed for client-side PushManager.subscribe() calls. Not sensitive.
 export async function GET() {
@@ -45,7 +29,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body: unknown = await req.json().catch(() => null)
-  if (!isValidSubscriptionBody(body)) {
+  if (!isValidPushSubscriptionBody(body)) {
     return Response.json({ error: 'Invalid subscription payload' }, { status: 400 })
   }
 

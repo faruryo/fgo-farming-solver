@@ -54,9 +54,11 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 import { sendNotification, setVapidDetails, WebPushError } from 'web-push'
+import type { PushSubscription, RequestOptions, SendResult } from 'web-push'
 
 import { generateAutoTasks } from '../lib/todo/auto-generate'
 import { buildEventShopTaskId } from '../lib/todo/period'
+import { isValidPushEndpoint } from '../lib/todo/push-endpoint'
 import type { DashboardEvent, DashboardMeta } from '../lib/master-data/types'
 import type { PushSubscriptionRow, TodoSettings, TodoTask } from '../types/todo'
 
@@ -67,6 +69,7 @@ const CLOUD_SAVE_NAMESPACE_ID = 'c621d47e509445a3a7f713702b3cb07e'
 const MASTER_DATA_NAMESPACE_ID = '306bbe537e9d4907809f82468df500e4'
 const DASHBOARD_META_KEY = 'dashboard_meta'
 const VAPID_SUBJECT = 'https://fgo-farming-solver.faru.jp'
+export const SEND_NOTIFICATION_TIMEOUT_MS = 10_000
 
 const THRESHOLD_MS: Record<TodoTask['category'], number> = {
   // デイリーは就寝前かつ実締切前(21:59 JST〜)に受け取れるよう2時間前
@@ -297,6 +300,32 @@ export const buildCandidates = (params: {
   return candidates
 }
 
+export type SendNotificationFn = (
+  subscription: PushSubscription,
+  payload?: string | Buffer | null,
+  options?: RequestOptions
+) => Promise<SendResult>
+
+/**
+ * 送信直前の多層防御として endpoint を再検証し、タイムアウト付きで Web Push を送る。
+ * 不正なレガシー行に対してはネットワーク通信を行わず false を返してスキップする。
+ */
+export const sendValidatedNotification = async (
+  sub: Pick<PushSubscriptionRow, 'endpoint' | 'p256dh' | 'auth'>,
+  payload: string,
+  sender: SendNotificationFn = sendNotification
+): Promise<boolean> => {
+  if (!isValidPushEndpoint(sub.endpoint)) {
+    return false
+  }
+  await sender(
+    { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+    payload,
+    { timeout: SEND_NOTIFICATION_TIMEOUT_MS }
+  )
+  return true
+}
+
 // ── メイン ────────────────────────────────────────────────────────────
 
 async function main() {
@@ -323,9 +352,16 @@ async function main() {
 
   let sentCount = 0
   let expiredCleanedCount = 0
+  let skippedInvalidCount = 0
   let failedCount = 0
 
   for (const sub of subscriptions) {
+    if (!isValidPushEndpoint(sub.endpoint)) {
+      console.warn(`Skip invalid push endpoint for sub=${sub.id}`)
+      skippedInvalidCount++
+      continue
+    }
+
     const { settings, tasks } = fetchUserTodoData(sub.user_id)
 
     // D1 に購読レコードが存在すること自体が配信条件（pushEnabled は端末ローカル専用
@@ -339,10 +375,7 @@ async function main() {
       }
 
       try {
-        await sendNotification(
-          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-          JSON.stringify({ title: candidate.title, body: '', url: '/' })
-        )
+        await sendValidatedNotification(sub, JSON.stringify({ title: candidate.title, body: '', url: '/' }))
         sentCount++
         console.log(`Sent key=${candidate.notificationKey} sub=${sub.id}`)
       } catch (e) {
@@ -361,7 +394,7 @@ async function main() {
 
   console.log(
     `[send-todo-notifications] done. subscriptions=${subscriptions.length} sent=${sentCount} ` +
-      `expiredCleaned=${expiredCleanedCount} failed=${failedCount}`
+      `expiredCleaned=${expiredCleanedCount} skippedInvalid=${skippedInvalidCount} failed=${failedCount}`
   )
 }
 
