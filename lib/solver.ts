@@ -47,6 +47,7 @@ export const filterActiveCampaigns = (
 
 type PreparedSolveIndex = {
   dropRatesByQuest: Map<string, DropRate[]>
+  aggregatedDropRates: DropRate[]
   constraints: Map<string, number>
   skippedItems: string[]
   effectiveApByQuest: Map<string, number>
@@ -57,16 +58,42 @@ type PreparedSolveIndex = {
 const indexDropRates = (dropRates: DropRate[]) => {
   const itemsWithDropData = new Set<string>()
   const dropRatesByQuest = new Map<string, DropRate[]>()
+  const aggregatedDropRates: DropRate[] = []
+  const byQuestAndItem = new Map<string, Map<string, DropRate>>()
+
   for (const dr of dropRates) {
+    if (!Number.isFinite(dr.drop_rate) || dr.drop_rate <= 0) continue
     itemsWithDropData.add(dr.item_id)
+
+    let itemMap = byQuestAndItem.get(dr.quest_id)
+    if (!itemMap) {
+      itemMap = new Map<string, DropRate>()
+      byQuestAndItem.set(dr.quest_id, itemMap)
+    }
+
+    const existing = itemMap.get(dr.item_id)
+    if (existing) {
+      existing.drop_rate += dr.drop_rate
+      continue
+    }
+
+    const entry: DropRate = {
+      quest_id: dr.quest_id,
+      item_id: dr.item_id,
+      drop_rate: dr.drop_rate,
+    }
+    itemMap.set(dr.item_id, entry)
+    aggregatedDropRates.push(entry)
+
     let list = dropRatesByQuest.get(dr.quest_id)
     if (!list) {
       list = []
       dropRatesByQuest.set(dr.quest_id, list)
     }
-    list.push(dr)
+    list.push(entry)
   }
-  return { itemsWithDropData, dropRatesByQuest }
+
+  return { itemsWithDropData, dropRatesByQuest, aggregatedDropRates }
 }
 
 const campaignCandidateAp = (
@@ -164,7 +191,9 @@ const prepareSolveIndex = (
   const activeCampaigns = applyCampaigns
     ? filterActiveCampaigns(drops.campaigns ?? [], nowSec)
     : []
-  const { itemsWithDropData, dropRatesByQuest } = indexDropRates(drops.drop_rates)
+  const { itemsWithDropData, dropRatesByQuest, aggregatedDropRates } = indexDropRates(
+    drops.drop_rates
+  )
   const { constraints, skippedItems } = collectConstraints(
     params.items,
     itemsWithDropData
@@ -180,6 +209,7 @@ const prepareSolveIndex = (
   )
   return {
     dropRatesByQuest,
+    aggregatedDropRates,
     constraints,
     skippedItems,
     effectiveApByQuest,
@@ -215,10 +245,7 @@ const accumulateActualCounts = (
   for (const rq of resultQuests) {
     const questDrops = dropRatesByQuest.get(rq.id)
     if (!questDrops) continue
-    const seenItems = new Set<string>()
     for (const dr of questDrops) {
-      if (seenItems.has(dr.item_id)) continue
-      seenItems.add(dr.item_id)
       actualCounts.set(
         dr.item_id,
         (actualCounts.get(dr.item_id) ?? 0) + dr.drop_rate * rq.lap
@@ -306,7 +333,7 @@ const solvePrepared = (
     }))
 
   const resultDropRates = buildResultDropRates(
-    drops.drop_rates,
+    prepared.aggregatedDropRates,
     resultQuests,
     resultItems
   )
