@@ -54,11 +54,9 @@ type PreparedSolveIndex = {
   variableTemplates: Map<string, Record<string, number>>
 }
 
-const indexDropRates = (dropRates: DropRate[]) => {
-  const itemsWithDropData = new Set<string>()
+const indexDropRates = (dropRates: DropRate[]): Map<string, DropRate[]> => {
   const dropRatesByQuest = new Map<string, DropRate[]>()
   for (const dr of dropRates) {
-    itemsWithDropData.add(dr.item_id)
     let list = dropRatesByQuest.get(dr.quest_id)
     if (!list) {
       list = []
@@ -66,7 +64,7 @@ const indexDropRates = (dropRates: DropRate[]) => {
     }
     list.push(dr)
   }
-  return { itemsWithDropData, dropRatesByQuest }
+  return dropRatesByQuest
 }
 
 const campaignCandidateAp = (
@@ -107,15 +105,31 @@ const computeEffectiveApMap = (
   return effectiveApByQuest
 }
 
-const collectConstraints = (
+/**
+ * Collect items that have a positive drop rate (drop_rate > 0) in at least one
+ * of `availableQuests`, and partition positive requested items into LP
+ * `constraints` vs `skippedItems`.
+ */
+export const partitionRequestedItems = (
   targetItems: Record<string, number>,
-  itemsWithDropData: Set<string>
-) => {
+  availableQuests: Quest[],
+  dropRatesByQuest: Map<string, DropRate[]>
+): { constraints: Map<string, number>; skippedItems: string[] } => {
+  const droppableItems = new Set<string>()
+  for (const quest of availableQuests) {
+    const questDrops = dropRatesByQuest.get(quest.id)
+    if (!questDrops) continue
+    for (const dr of questDrops) {
+      if (dr.drop_rate > 0) {
+        droppableItems.add(dr.item_id)
+      }
+    }
+  }
   const constraints = new Map<string, number>()
   const skippedItems: string[] = []
   for (const [itemId, count] of Object.entries(targetItems)) {
     if (count > 0) {
-      if (itemsWithDropData.has(itemId)) {
+      if (droppableItems.has(itemId)) {
         constraints.set(itemId, count)
       } else {
         skippedItems.push(itemId)
@@ -164,13 +178,14 @@ const prepareSolveIndex = (
   const activeCampaigns = applyCampaigns
     ? filterActiveCampaigns(drops.campaigns ?? [], nowSec)
     : []
-  const { itemsWithDropData, dropRatesByQuest } = indexDropRates(drops.drop_rates)
-  const { constraints, skippedItems } = collectConstraints(
-    params.items,
-    itemsWithDropData
-  )
+  const dropRatesByQuest = indexDropRates(drops.drop_rates)
   const allowedQuestSet = new Set(params.quests)
   const availableQuests = drops.quests.filter((q) => allowedQuestSet.has(q.id))
+  const { constraints, skippedItems } = partitionRequestedItems(
+    params.items,
+    availableQuests,
+    dropRatesByQuest
+  )
   const effectiveApByQuest = computeEffectiveApMap(availableQuests, activeCampaigns)
   const { relevantQuests, variableTemplates } = buildRelevantVariables(
     availableQuests,
@@ -296,8 +311,9 @@ const solvePrepared = (
   // Recalculate item counts based on ceiled laps, then round to nearest integer
   const actualCounts = accumulateActualCounts(resultQuests, prepared.dropRatesByQuest)
   const targetItemsMap = new Map(Object.entries(params.items))
+  const skippedSet = new Set(prepared.skippedItems)
   const resultItems = drops.items
-    .filter((item) => (targetItemsMap.get(item.id) ?? 0) > 0)
+    .filter((item) => (targetItemsMap.get(item.id) ?? 0) > 0 && !skippedSet.has(item.id))
     .map((item) => ({
       id: item.id,
       category: item.category,

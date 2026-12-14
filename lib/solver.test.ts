@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
-import { solve, solveBoth, computeEffectiveAp, filterActiveCampaigns } from './solver'
+import {
+  solve,
+  solveBoth,
+  computeEffectiveAp,
+  filterActiveCampaigns,
+  partitionRequestedItems,
+} from './solver'
 import { Drops } from './get-drops'
 import { Params } from '../interfaces/api'
 import { Campaign } from '../interfaces/fgodrop'
@@ -339,7 +345,7 @@ describe('solver equivalence and edge cases', () => {
     expect(res.total_ap).toBe(50)
   })
 
-  it('keeps excluded-quest items constrained (infeasible) rather than skipping them', () => {
+  it('skips items whose quests are excluded and returns empty quests/items when all requested items are skipped', () => {
     const firstItemId = uniqueMockItemIds[0]
     const result = solve(mockDrops, {
       objective: 'ap',
@@ -351,7 +357,122 @@ describe('solver equivalence and edge cases', () => {
     expect(result.drop_rates).toEqual([])
     expect(result.total_lap).toBe(0)
     expect(result.total_ap).toBe(0)
-    expect(result.skipped_items).toEqual([])
+    expect(result.skipped_items).toEqual([firstItemId])
+  })
+
+  it('solves remaining items and omits skipped items from result.items when one requested item only drops in excluded quests', () => {
+    const drops: Drops = {
+      items: [
+        { id: 'bone', name: '凶骨', category: 'bronze' },
+        { id: 'sun_hide', name: '太陽皮', category: 'gold' },
+      ],
+      quests: [
+        { id: 'q_fuyuki', section: '1部', area: '冬木', name: '未確認座標X-C', ap: 4 },
+        { id: 'q_lb7', section: '2部', area: 'ナウイ・ミクトラン', name: '太陽皮クエスト', ap: 21 },
+      ],
+      drop_rates: [
+        { quest_id: 'q_fuyuki', item_id: 'bone', drop_rate: 0.5 },
+        { quest_id: 'q_lb7', item_id: 'sun_hide', drop_rate: 0.3 },
+      ],
+      campaigns: [],
+    } as unknown as Drops
+
+    const result = solve(drops, {
+      objective: 'ap',
+      items: { bone: 10, sun_hide: 5 },
+      quests: ['q_fuyuki'],
+    })
+
+    expect(result.quests).toHaveLength(1)
+    expect(result.quests[0].id).toBe('q_fuyuki')
+    expect(result.quests[0].lap).toBe(20)
+    expect(result.skipped_items).toEqual(['sun_hide'])
+    expect(result.items.map((i) => i.id)).toEqual(['bone'])
+    expect(result.items[0].count).toBeGreaterThanOrEqual(10)
+  })
+
+  it('treats drop_rate === 0 on selected quests as non-droppable and skips the item', () => {
+    const drops: Drops = {
+      items: [
+        { id: 'bone', name: '凶骨', category: 'bronze' },
+        { id: 'zero_item', name: 'ゼロ素材', category: 'silver' },
+      ],
+      quests: [
+        { id: 'q1', section: '1部', area: '冬木', name: 'クエスト1', ap: 10 },
+      ],
+      drop_rates: [
+        { quest_id: 'q1', item_id: 'bone', drop_rate: 0.5 },
+        { quest_id: 'q1', item_id: 'zero_item', drop_rate: 0 },
+      ],
+      campaigns: [],
+    } as unknown as Drops
+
+    const result = solve(drops, {
+      objective: 'ap',
+      items: { bone: 5, zero_item: 3 },
+      quests: ['q1'],
+    })
+
+    expect(result.quests).toHaveLength(1)
+    expect(result.skipped_items).toEqual(['zero_item'])
+    expect(result.items.map((i) => i.id)).toEqual(['bone'])
+  })
+
+  it('returns empty quests and items with all requested IDs in skipped_items when no selected quest has drop_rate > 0', () => {
+    const drops: Drops = {
+      items: [
+        { id: 'item_a', name: '素材A', category: 'bronze' },
+        { id: 'item_b', name: '素材B', category: 'silver' },
+      ],
+      quests: [
+        { id: 'q_selected', section: '1部', area: '冬木', name: '選択クエスト', ap: 10 },
+        { id: 'q_excluded', section: '2部', area: '別エリア', name: '除外クエスト', ap: 20 },
+      ],
+      drop_rates: [
+        { quest_id: 'q_selected', item_id: 'item_a', drop_rate: 0 },
+        { quest_id: 'q_excluded', item_id: 'item_a', drop_rate: 0.5 },
+        { quest_id: 'q_excluded', item_id: 'item_b', drop_rate: 0.4 },
+      ],
+      campaigns: [],
+    } as unknown as Drops
+
+    const both = solveBoth(drops, {
+      objective: 'both',
+      items: { item_a: 5, item_b: 10 },
+      quests: ['q_selected'],
+    })
+
+    for (const res of [both.ap, both.lap]) {
+      expect(res.quests).toEqual([])
+      expect(res.items).toEqual([])
+      expect(res.drop_rates).toEqual([])
+      expect(res.total_lap).toBe(0)
+      expect(res.total_ap).toBe(0)
+      expect(res.skipped_items).toEqual(['item_a', 'item_b'])
+    }
+  })
+
+  it('partitionRequestedItems scopes droppable items to availableQuests with positive drop_rate', () => {
+    const q1 = { id: 'q1', section: '1部', area: 'A', name: 'Q1', ap: 10 }
+    const dropRatesByQuest = new Map([
+      [
+        'q1',
+        [
+          { quest_id: 'q1', item_id: 'ok', drop_rate: 0.2 },
+          { quest_id: 'q1', item_id: 'zero', drop_rate: 0 },
+        ],
+      ],
+      ['q2', [{ quest_id: 'q2', item_id: 'excluded_only', drop_rate: 0.8 }]],
+    ])
+
+    const { constraints, skippedItems } = partitionRequestedItems(
+      { ok: 5, zero: 3, excluded_only: 2, ignored_zero_target: 0 },
+      [q1],
+      dropRatesByQuest
+    )
+
+    expect(Array.from(constraints.entries())).toEqual([['ok', 5]])
+    expect(skippedItems).toEqual(['zero', 'excluded_only'])
   })
 
   it('returns feasible empty results for empty constraints, zero counts, or all-skipped items', () => {

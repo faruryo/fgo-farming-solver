@@ -5,7 +5,17 @@ import userEvent from '@testing-library/user-event'
 import { Page, type PageProps } from './result'
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (_key: string, fallback?: string) => fallback ?? _key }),
+  useTranslation: () => ({
+    t: (_key: string, fallback?: string, options?: Record<string, string | number>) => {
+      const template = fallback ?? _key
+      if (!options) return template
+      const entries = new Map(Object.entries(options))
+      return template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => {
+        const val = entries.get(k)
+        return val !== undefined ? String(val) : `{{${k}}}`
+      })
+    },
+  }),
 }))
 
 const mockSession = vi.fn().mockReturnValue({ data: null, status: 'unauthenticated' })
@@ -161,5 +171,104 @@ describe('components/farming/result Page', () => {
       expect(toggle).toBeChecked()
       expect(screen.getByText('公開中')).toBeInTheDocument()
     })
+  })
+
+  it('does not render skipped-items banner when there are no skipped items', () => {
+    render(<Page {...defaultProps} />)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('renders skipped-items warning banner with localized names and required counts on partial solve', () => {
+    const partialResult = {
+      ...mockResult,
+      params: { objective: 'both', items: { '100': 5, '200': 10 }, quests: ['1A01'] },
+      skipped_items: ['200'],
+      skippedItems: [{ id: '200', name: '太陽皮' }],
+    }
+    render(<Page {...defaultProps} apResult={partialResult} lapResult={partialResult} />)
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toBeInTheDocument()
+    expect(screen.getByText('計算から除外されたアイテムがあります')).toBeInTheDocument()
+    expect(
+      screen.getByText('選択したクエストでドロップしないため、以下のアイテムを除外して計算しました。')
+    ).toBeInTheDocument()
+    expect(screen.getByText('太陽皮 (必要数: 10)')).toBeInTheDocument()
+  })
+
+  it('renders all-skipped explanation and skipped-items banner when all requested items were skipped', () => {
+    const emptySkippedResult = {
+      ...mockResult,
+      items: [],
+      quests: [],
+      drop_rates: [],
+      total_ap: 0,
+      total_lap: 0,
+      params: { objective: 'both', items: { '200': 10, '201': 3 }, quests: ['1A01'] },
+      skipped_items: ['200', '201'],
+      skippedItems: [
+        { id: '200', name: '太陽皮' },
+        { id: '201', name: '黒曜鋭刃' },
+      ],
+    }
+    render(
+      <Page {...defaultProps} apResult={emptySkippedResult} lapResult={emptySkippedResult} />
+    )
+
+    expect(screen.getByText('結果が見つかりませんでした')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        '選択したクエストでドロップする対象アイテムがなかったため、以下のアイテムが計算から除外されました。'
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByText('太陽皮 (必要数: 10)')).toBeInTheDocument()
+    expect(screen.getByText('黒曜鋭刃 (必要数: 3)')).toBeInTheDocument()
+  })
+
+  it('falls back to raw item IDs when legacy saved result has skipped_items without resolved names', () => {
+    const legacyWithRawIds = {
+      ...mockResult,
+      params: { objective: 'ap', items: { '100': 5, legacy_item_id: 7 }, quests: ['1A01'] },
+      skipped_items: ['legacy_item_id'],
+    }
+    render(
+      <Page
+        legacyResult={legacyWithRawIds}
+        createdAt="2026-09-27T00:00:00.000Z"
+        isOwner={false}
+        isPublic={true}
+        resultId="res-legacy-1"
+      />
+    )
+
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.getByText('legacy_item_id (必要数: 7)')).toBeInTheDocument()
+  })
+
+  it('renders generic empty message without alert for legacy empty result without skipped_items', () => {
+    const legacyEmpty = {
+      ...mockResult,
+      items: [],
+      quests: [],
+      drop_rates: [],
+      total_ap: 0,
+      total_lap: 0,
+    }
+    render(
+      <Page
+        legacyResult={legacyEmpty}
+        createdAt="2026-09-27T00:00:00.000Z"
+        isOwner={false}
+        isPublic={true}
+        resultId="res-legacy-empty"
+      />
+    )
+
+    expect(screen.getByText('結果が見つかりませんでした')).toBeInTheDocument()
+    expect(
+      screen.getByText('新しく追加された素材のためドロップ率のデータがない場合などがあります。')
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
