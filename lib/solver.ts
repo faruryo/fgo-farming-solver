@@ -1,7 +1,7 @@
 import solver from 'javascript-lp-solver'
 import { Drops } from './get-drops'
 import { Result, BothResult, Params, SolveOptions } from '../interfaces/api'
-import { Campaign } from '../interfaces/fgodrop'
+import { Campaign, DropRate, Quest } from '../interfaces/fgodrop'
 
 /**
  * Compute the campaign-adjusted AP for a quest, given the set of campaigns
@@ -45,79 +45,229 @@ export const filterActiveCampaigns = (
 ): Campaign[] =>
   campaigns.filter(c => c.validFrom <= nowSec && nowSec <= c.validTo)
 
-export const solve = (
-  drops: Drops,
-  params: Params,
-  options: SolveOptions = {}
-): Result => {
-  const { objective, items: targetItems, quests: allowedQuestIds } = params
-  const { applyCampaigns = false, nowSec = Math.floor(Date.now() / 1000) } = options
+type PreparedSolveIndex = {
+  dropRatesByQuest: Map<string, DropRate[]>
+  constraints: Map<string, number>
+  skippedItems: string[]
+  effectiveApByQuest: Map<string, number>
+  relevantQuests: Quest[]
+  variableTemplates: Map<string, Record<string, number>>
+}
 
-  // Determine which campaigns apply right now. Empty when applyCampaigns=false,
-  // so all downstream paths fall back to original AP.
-  const activeCampaigns = applyCampaigns
-    ? filterActiveCampaigns(drops.campaigns ?? [], nowSec)
-    : []
-
-  const model: solver.Model = {
-    optimize: objective === 'lap' ? 'totalRuns' : 'totalAp',
-    opType: 'min',
-    constraints: {},
-    variables: {},
-    ints: {},
+const indexDropRates = (dropRates: DropRate[]) => {
+  const itemsWithDropData = new Set<string>()
+  const dropRatesByQuest = new Map<string, DropRate[]>()
+  for (const dr of dropRates) {
+    itemsWithDropData.add(dr.item_id)
+    let list = dropRatesByQuest.get(dr.quest_id)
+    if (!list) {
+      list = []
+      dropRatesByQuest.set(dr.quest_id, list)
+    }
+    list.push(dr)
   }
+  return { itemsWithDropData, dropRatesByQuest }
+}
 
-  // Build set of item IDs that actually have drop rate data
-  const itemsWithDropData = new Set(drops.drop_rates.map((dr) => dr.item_id))
+const campaignCandidateAp = (
+  originalAp: number,
+  campaign: Campaign
+): number | null => {
+  if (campaign.calcType === 'multiplication') {
+    return Math.max(0, Math.round((originalAp * campaign.value) / 1000))
+  }
+  if (campaign.calcType === 'fixedValue') {
+    return Math.max(0, campaign.value)
+  }
+  return null
+}
 
-  // Set constraints only for items that have drop rate data; collect skipped ones
+const computeEffectiveApMap = (
+  availableQuests: Quest[],
+  activeCampaigns: Campaign[]
+): Map<string, number> => {
+  const effectiveApByQuest = new Map<string, number>()
+  const originalApByQuest = new Map<string, number>()
+  for (const q of availableQuests) {
+    effectiveApByQuest.set(q.id, q.ap)
+    originalApByQuest.set(q.id, q.ap)
+  }
+  for (const c of activeCampaigns) {
+    if (c.calcType !== 'multiplication' && c.calcType !== 'fixedValue') continue
+    for (const questId of c.questIds) {
+      const originalAp = originalApByQuest.get(questId)
+      if (originalAp === undefined) continue
+      const candidate = campaignCandidateAp(originalAp, c)
+      const current = effectiveApByQuest.get(questId)
+      if (candidate !== null && current !== undefined && candidate < current) {
+        effectiveApByQuest.set(questId, candidate)
+      }
+    }
+  }
+  return effectiveApByQuest
+}
+
+const collectConstraints = (
+  targetItems: Record<string, number>,
+  itemsWithDropData: Set<string>
+) => {
+  const constraints = new Map<string, number>()
   const skippedItems: string[] = []
-  Object.entries(targetItems).forEach(([itemId, count]) => {
+  for (const [itemId, count] of Object.entries(targetItems)) {
     if (count > 0) {
       if (itemsWithDropData.has(itemId)) {
-        model.constraints[itemId] = { min: count }
+        constraints.set(itemId, count)
       } else {
         skippedItems.push(itemId)
       }
     }
-  })
-
-  // Filter quests
-  const availableQuests = drops.quests.filter((q) =>
-    allowedQuestIds.includes(q.id)
-  )
-
-  // Pre-compute effective AP per quest so we don't traverse activeCampaigns
-  // on every solver-model edge and result-aggregation step.
-  const apFor = (questId: string, originalAp: number) =>
-    activeCampaigns.length > 0
-      ? computeEffectiveAp(originalAp, questId, activeCampaigns)
-      : originalAp
-  const effectiveApByQuest = new Map<string, number>()
-  for (const q of availableQuests) {
-    effectiveApByQuest.set(q.id, apFor(q.id, q.ap))
   }
+  return { constraints, skippedItems }
+}
 
-  // Add variables for each quest
-  availableQuests.forEach((quest) => {
+const buildRelevantVariables = (
+  availableQuests: Quest[],
+  effectiveApByQuest: Map<string, number>,
+  dropRatesByQuest: Map<string, DropRate[]>,
+  constraints: Map<string, number>
+) => {
+  const relevantQuests: Quest[] = []
+  const variableTemplates = new Map<string, Record<string, number>>()
+  for (const quest of availableQuests) {
+    const questDrops = dropRatesByQuest.get(quest.id)
+    if (!questDrops) continue
+    const itemDrops = new Map<string, number>()
+    for (const dr of questDrops) {
+      if (dr.drop_rate > 0 && constraints.has(dr.item_id)) {
+        itemDrops.set(dr.item_id, dr.drop_rate)
+      }
+    }
+    if (itemDrops.size === 0) continue
     const effAp = effectiveApByQuest.get(quest.id) ?? quest.ap
     const variable: Record<string, number> = {
       totalRuns: 1,
       totalAp: effAp,
+      ...Object.fromEntries(itemDrops),
     }
+    relevantQuests.push(quest)
+    variableTemplates.set(quest.id, variable)
+  }
+  return { relevantQuests, variableTemplates }
+}
 
-    drops.drop_rates
-      .filter((dr) => dr.quest_id === quest.id)
-      .forEach((dr) => {
-        if (dr.drop_rate > 0 && model.constraints[dr.item_id]) {
-          variable[dr.item_id] = dr.drop_rate
-        }
-      })
+const prepareSolveIndex = (
+  drops: Drops,
+  params: Params,
+  applyCampaigns: boolean,
+  nowSec: number
+): PreparedSolveIndex => {
+  const activeCampaigns = applyCampaigns
+    ? filterActiveCampaigns(drops.campaigns ?? [], nowSec)
+    : []
+  const { itemsWithDropData, dropRatesByQuest } = indexDropRates(drops.drop_rates)
+  const { constraints, skippedItems } = collectConstraints(
+    params.items,
+    itemsWithDropData
+  )
+  const allowedQuestSet = new Set(params.quests)
+  const availableQuests = drops.quests.filter((q) => allowedQuestSet.has(q.id))
+  const effectiveApByQuest = computeEffectiveApMap(availableQuests, activeCampaigns)
+  const { relevantQuests, variableTemplates } = buildRelevantVariables(
+    availableQuests,
+    effectiveApByQuest,
+    dropRatesByQuest,
+    constraints
+  )
+  return {
+    dropRatesByQuest,
+    constraints,
+    skippedItems,
+    effectiveApByQuest,
+    relevantQuests,
+    variableTemplates,
+  }
+}
 
-    model.variables[quest.id] = variable
-  })
+const buildModel = (objective: string, prepared: PreparedSolveIndex): solver.Model => {
+  const constraints: Record<string, { min: number }> = Object.fromEntries(
+    Array.from(prepared.constraints, ([itemId, min]) => [itemId, { min }])
+  )
+  const variables: Record<string, Record<string, number>> = Object.fromEntries(
+    Array.from(prepared.variableTemplates, ([questId, template]) => [
+      questId,
+      { ...template },
+    ])
+  )
+  return {
+    optimize: objective === 'lap' ? 'totalRuns' : 'totalAp',
+    opType: 'min',
+    constraints,
+    variables,
+    ints: {},
+  }
+}
 
-  const solveResult = solver.Solve(model)
+const accumulateActualCounts = (
+  resultQuests: Result['quests'],
+  dropRatesByQuest: Map<string, DropRate[]>
+): Map<string, number> => {
+  const actualCounts = new Map<string, number>()
+  for (const rq of resultQuests) {
+    const questDrops = dropRatesByQuest.get(rq.id)
+    if (!questDrops) continue
+    const seenItems = new Set<string>()
+    for (const dr of questDrops) {
+      if (seenItems.has(dr.item_id)) continue
+      seenItems.add(dr.item_id)
+      actualCounts.set(
+        dr.item_id,
+        (actualCounts.get(dr.item_id) ?? 0) + dr.drop_rate * rq.lap
+      )
+    }
+  }
+  return actualCounts
+}
+
+const buildResultDropRates = (
+  dropRates: DropRate[],
+  resultQuests: Result['quests'],
+  resultItems: Result['items']
+): Result['drop_rates'] => {
+  const resultQuestNameById = new Map<string, string>()
+  for (const rq of resultQuests) {
+    if (!resultQuestNameById.has(rq.id)) {
+      resultQuestNameById.set(rq.id, rq.name)
+    }
+  }
+  const resultItemNameById = new Map<string, string>()
+  for (const ri of resultItems) {
+    if (!resultItemNameById.has(ri.id)) {
+      resultItemNameById.set(ri.id, ri.name)
+    }
+  }
+  const resultDropRates: Result['drop_rates'] = []
+  for (const dr of dropRates) {
+    const questName = resultQuestNameById.get(dr.quest_id)
+    if (questName === undefined) continue
+    const itemName = resultItemNameById.get(dr.item_id)
+    if (itemName === undefined) continue
+    resultDropRates.push({
+      quest_id: dr.quest_id,
+      quest_name: questName || '',
+      item_id: dr.item_id,
+      item_name: itemName || '',
+      drop_rate: dr.drop_rate,
+    })
+  }
+  return resultDropRates
+}
+
+const solvePrepared = (
+  drops: Drops,
+  params: Params,
+  prepared: PreparedSolveIndex
+): Result => {
+  const solveResult = solver.Solve(buildModel(params.objective, prepared))
 
   if (!solveResult.feasible) {
     return {
@@ -127,60 +277,44 @@ export const solve = (
       drop_rates: [],
       total_lap: 0,
       total_ap: 0,
-      skipped_items: skippedItems,
+      skipped_items: [...prepared.skippedItems],
     }
   }
 
   // Ceil each quest's lap count — LP gives continuous solution, we need integers
-  const resultQuests = availableQuests
+  const resultQuests = prepared.relevantQuests
     .filter((q) => typeof solveResult[q.id] === 'number' && (solveResult[q.id] as number) > 0)
     .map((q) => ({
       id: q.id,
       section: q.section,
       area: q.area,
       name: q.name,
-      ap: effectiveApByQuest.get(q.id) ?? q.ap,
+      ap: prepared.effectiveApByQuest.get(q.id) ?? q.ap,
       lap: Math.ceil(Number(solveResult[q.id] || 0)),
     }))
 
   // Recalculate item counts based on ceiled laps, then round to nearest integer
+  const actualCounts = accumulateActualCounts(resultQuests, prepared.dropRatesByQuest)
+  const targetItemsMap = new Map(Object.entries(params.items))
   const resultItems = drops.items
-    .filter((item) => targetItems[item.id] > 0)
-    .map((item) => {
-      let actualCount = 0
-      resultQuests.forEach((rq) => {
-        const dr = drops.drop_rates.find(
-          (dr) => dr.quest_id === rq.id && dr.item_id === item.id
-        )
-        if (dr) {
-          actualCount += dr.drop_rate * rq.lap
-        }
-      })
-      return {
-        id: item.id,
-        category: item.category,
-        name: item.name,
-        count: Math.round(actualCount),
-      }
-    })
-
-  const resultDropRates = drops.drop_rates
-    .filter((dr) =>
-      resultQuests.some(rq => rq.id === dr.quest_id) &&
-      resultItems.some(ri => ri.id === dr.item_id)
-    )
-    .map(dr => ({
-      quest_id: dr.quest_id,
-      quest_name: drops.quests.find(q => q.id === dr.quest_id)?.name || '',
-      item_id: dr.item_id,
-      item_name: drops.items.find(i => i.id === dr.item_id)?.name || '',
-      drop_rate: dr.drop_rate,
+    .filter((item) => (targetItemsMap.get(item.id) ?? 0) > 0)
+    .map((item) => ({
+      id: item.id,
+      category: item.category,
+      name: item.name,
+      count: Math.round(actualCounts.get(item.id) ?? 0),
     }))
+
+  const resultDropRates = buildResultDropRates(
+    drops.drop_rates,
+    resultQuests,
+    resultItems
+  )
 
   const total_lap = resultQuests.reduce((acc, q) => acc + q.lap, 0)
   const total_ap = resultQuests.reduce(
-    (acc, q) => acc + q.lap * (effectiveApByQuest.get(q.id) ?? 0),
-    0,
+    (acc, q) => acc + q.lap * (prepared.effectiveApByQuest.get(q.id) ?? 0),
+    0
   )
 
   return {
@@ -190,15 +324,29 @@ export const solve = (
     drop_rates: resultDropRates,
     total_lap,
     total_ap,
-    skipped_items: skippedItems,
+    skipped_items: [...prepared.skippedItems],
   }
+}
+
+export const solve = (
+  drops: Drops,
+  params: Params,
+  options: SolveOptions = {}
+): Result => {
+  const { applyCampaigns = false, nowSec = Math.floor(Date.now() / 1000) } = options
+  const prepared = prepareSolveIndex(drops, params, applyCampaigns, nowSec)
+  return solvePrepared(drops, params, prepared)
 }
 
 export const solveBoth = (
   drops: Drops,
   params: Params,
   options: SolveOptions = {}
-): BothResult => ({
-  ap: solve(drops, { ...params, objective: 'ap' }, options),
-  lap: solve(drops, { ...params, objective: 'lap' }, options),
-})
+): BothResult => {
+  const { applyCampaigns = false, nowSec = Math.floor(Date.now() / 1000) } = options
+  const prepared = prepareSolveIndex(drops, params, applyCampaigns, nowSec)
+  return {
+    ap: solvePrepared(drops, { ...params, objective: 'ap' }, prepared),
+    lap: solvePrepared(drops, { ...params, objective: 'lap' }, prepared),
+  }
+}
