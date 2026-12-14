@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build && npx @opennextjs/cloudflare build --skipBuild && node scripts/remove-fetch-cache.mjs",
+    "build": "next build && pnpm exec opennextjs-cloudflare build --skipBuild && node scripts/remove-fetch-cache.mjs",
     "deploy": "pnpm run build && pnpm exec wrangler deploy",
     "start": "next start",
     "lint": "oxlint",
