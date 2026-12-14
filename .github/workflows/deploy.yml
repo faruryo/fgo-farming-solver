@@ -1,4 +1,4 @@
-name: CI / Deploy to Cloudflare
+name: Deploy to Cloudflare
 
 on:
   push:
@@ -16,12 +16,11 @@ on:
       - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'deployment_guide.md'
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -41,6 +40,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Dependency audit (critical)
+        run: pnpm audit --prod --audit-level=critical
 
       # One type-aware Oxlint pass: the ratchet fails on any lint error
       # (same as `pnpm run lint`) and on any file/rule warning increase.
@@ -67,7 +69,7 @@ jobs:
   build:
     name: Build
     needs: ci
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6

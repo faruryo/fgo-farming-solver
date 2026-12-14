@@ -16,12 +16,16 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # security updates は cooldown・groups の対象外となり、next / next-auth 等は個別のセキュリティ PR として開かれる
     cooldown:
       default-days: 7
     groups:
-      minor-and-patch:
-        applies-to: version-updates
+      production-dependencies:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
+      development-dependencies:
+        dependency-type: development
         update-types:
           - minor
           - patch
