@@ -69,6 +69,24 @@ const jsonResponse = (body: unknown, ok = true) => ({
   json: () => Promise.resolve(body),
 })
 
+type MockResponse = ReturnType<typeof jsonResponse>
+type FetchRouteValue = MockResponse | Promise<MockResponse>
+
+const stubFetch = (routes: Record<string, FetchRouteValue>) => {
+  const routeMap = new Map(Object.entries(routes))
+  const fetchMock = vi.fn((url: string) => {
+    const matched = routeMap.get(url)
+    if (matched) return Promise.resolve(matched)
+    return Promise.resolve(jsonResponse({}, false))
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+const ProviderWrapper: React.FC<{ readonly children: React.ReactNode }> = ({ children }) => (
+  <DashboardDataProvider>{children}</DashboardDataProvider>
+)
+
 const sampleHistory = [
   {
     id: 'history-1',
@@ -135,14 +153,12 @@ describe('DashboardDataProvider and HomePage deduplication', () => {
     mockSession.mockReturnValue({ data: { user: { id: 'u1' } }, status: 'authenticated' })
     localStorage.setItem(STORAGE_KEYS.FARMING_RESULTS, '/farming/results/stored-1')
 
-    const fetchMock = vi.fn((url: string) => {
-      if (url === '/api/dashboard-meta') return Promise.resolve(jsonResponse(sampleMeta))
-      if (url === '/api/farming/history') return Promise.resolve(jsonResponse(sampleHistory))
-      if (url === '/api/farming/results/stored-1') return Promise.resolve(jsonResponse(sampleResult))
-      if (url === '/api/drops') return Promise.resolve(jsonResponse(sampleDrops))
-      return Promise.resolve(jsonResponse({}, false))
+    const fetchMock = stubFetch({
+      '/api/dashboard-meta': jsonResponse(sampleMeta),
+      '/api/farming/history': jsonResponse(sampleHistory),
+      '/api/farming/results/stored-1': jsonResponse(sampleResult),
+      '/api/drops': jsonResponse(sampleDrops),
     })
-    vi.stubGlobal('fetch', fetchMock)
 
     render(<HomePage />)
 
@@ -160,17 +176,15 @@ describe('DashboardDataProvider and HomePage deduplication', () => {
     mockSession.mockReturnValue({ data: { user: { id: 'u1' } }, status: 'authenticated' })
     localStorage.setItem(STORAGE_KEYS.FARMING_RESULTS, '/farming/results/stored-1')
 
-    const metaDeferred = createDeferred<ReturnType<typeof jsonResponse>>()
-    const historyDeferred = createDeferred<ReturnType<typeof jsonResponse>>()
-    const resultDeferred = createDeferred<ReturnType<typeof jsonResponse>>()
+    const metaDeferred = createDeferred<MockResponse>()
+    const historyDeferred = createDeferred<MockResponse>()
+    const resultDeferred = createDeferred<MockResponse>()
 
-    const fetchMock = vi.fn((url: string) => {
-      if (url === '/api/dashboard-meta') return metaDeferred.promise
-      if (url === '/api/farming/history') return historyDeferred.promise
-      if (url === '/api/farming/results/stored-1') return resultDeferred.promise
-      return Promise.resolve(jsonResponse({}, false))
+    const fetchMock = stubFetch({
+      '/api/dashboard-meta': metaDeferred.promise,
+      '/api/farming/history': historyDeferred.promise,
+      '/api/farming/results/stored-1': resultDeferred.promise,
     })
-    vi.stubGlobal('fetch', fetchMock)
 
     render(
       <DashboardDataProvider>
@@ -196,19 +210,14 @@ describe('DashboardDataProvider and HomePage deduplication', () => {
   it('fetches history[0].id in Wave 2 when localStorage has no stored result ID', async () => {
     mockSession.mockReturnValue({ data: { user: { id: 'u1' } }, status: 'authenticated' })
 
-    const historyDeferred = createDeferred<ReturnType<typeof jsonResponse>>()
-    const fetchMock = vi.fn((url: string) => {
-      if (url === '/api/dashboard-meta') return Promise.resolve(jsonResponse(sampleMeta))
-      if (url === '/api/farming/history') return historyDeferred.promise
-      if (url === '/api/farming/results/history-1') return Promise.resolve(jsonResponse(sampleResult))
-      return Promise.resolve(jsonResponse({}, false))
+    const historyDeferred = createDeferred<MockResponse>()
+    const fetchMock = stubFetch({
+      '/api/dashboard-meta': jsonResponse(sampleMeta),
+      '/api/farming/history': historyDeferred.promise,
+      '/api/farming/results/history-1': jsonResponse(sampleResult),
     })
-    vi.stubGlobal('fetch', fetchMock)
 
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <DashboardDataProvider>{children}</DashboardDataProvider>
-    )
-    const { result } = renderHook(() => useRecentResult(), { wrapper })
+    const { result } = renderHook(() => useRecentResult(), { wrapper: ProviderWrapper })
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/api/farming/history')
@@ -227,18 +236,15 @@ describe('DashboardDataProvider and HomePage deduplication', () => {
   it('clears history state and avoids calling /api/farming/history when transitioning from authenticated to unauthenticated', async () => {
     mockSession.mockReturnValue({ data: { user: { id: 'u1' } }, status: 'authenticated' })
 
-    const fetchMock = vi.fn((url: string) => {
-      if (url === '/api/dashboard-meta') return Promise.resolve(jsonResponse(sampleMeta))
-      if (url === '/api/farming/history') return Promise.resolve(jsonResponse(sampleHistory))
-      if (url === '/api/farming/results/history-1') return Promise.resolve(jsonResponse(sampleResult))
-      return Promise.resolve(jsonResponse({}, false))
+    const fetchMock = stubFetch({
+      '/api/dashboard-meta': jsonResponse(sampleMeta),
+      '/api/farming/history': jsonResponse(sampleHistory),
+      '/api/farming/results/history-1': jsonResponse(sampleResult),
     })
-    vi.stubGlobal('fetch', fetchMock)
 
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <DashboardDataProvider>{children}</DashboardDataProvider>
-    )
-    const { result, rerender } = renderHook(() => useDashboardFarmingContext(), { wrapper })
+    const { result, rerender } = renderHook(() => useDashboardFarmingContext(), {
+      wrapper: ProviderWrapper,
+    })
 
     await waitFor(() => expect(result.current?.loading).toBe(false))
     expect(result.current?.history).toHaveLength(2)
@@ -258,13 +264,9 @@ describe('DashboardDataProvider and HomePage deduplication', () => {
 
   it('does not re-render farming-only consumers when dashboard-meta resolves', async () => {
     mockSession.mockReturnValue({ data: null, status: 'unauthenticated' })
-    const metaDeferred = createDeferred<ReturnType<typeof jsonResponse>>()
+    const metaDeferred = createDeferred<MockResponse>()
 
-    const fetchMock = vi.fn((url: string) => {
-      if (url === '/api/dashboard-meta') return metaDeferred.promise
-      return Promise.resolve(jsonResponse({}, false))
-    })
-    vi.stubGlobal('fetch', fetchMock)
+    stubFetch({ '/api/dashboard-meta': metaDeferred.promise })
 
     const onRender = vi.fn()
     const FarmingOnlyConsumer: React.FC<{ readonly onRender: () => void }> = ({
@@ -296,11 +298,7 @@ describe('DashboardDataProvider and HomePage deduplication', () => {
 
 describe('Standalone fallbacks outside DashboardDataProvider', () => {
   it('useDashboardMeta fetches /api/dashboard-meta directly when rendered outside DashboardDataProvider', async () => {
-    const fetchMock = vi.fn((url: string) => {
-      if (url === '/api/dashboard-meta') return Promise.resolve(jsonResponse(sampleMeta))
-      return Promise.resolve(jsonResponse({}, false))
-    })
-    vi.stubGlobal('fetch', fetchMock)
+    const fetchMock = stubFetch({ '/api/dashboard-meta': jsonResponse(sampleMeta) })
 
     const { result } = renderHook(() => useDashboardMeta())
 
@@ -311,11 +309,7 @@ describe('Standalone fallbacks outside DashboardDataProvider', () => {
 
   it('useRecentResult fetches directly when rendered outside DashboardDataProvider', async () => {
     localStorage.setItem(STORAGE_KEYS.FARMING_RESULTS, '/farming/results/stored-1')
-    const fetchMock = vi.fn((url: string) => {
-      if (url === '/api/farming/results/stored-1') return Promise.resolve(jsonResponse(sampleResult))
-      return Promise.resolve(jsonResponse({}, false))
-    })
-    vi.stubGlobal('fetch', fetchMock)
+    const fetchMock = stubFetch({ '/api/farming/results/stored-1': jsonResponse(sampleResult) })
 
     const { result } = renderHook(() => useRecentResult())
 
@@ -325,11 +319,7 @@ describe('Standalone fallbacks outside DashboardDataProvider', () => {
   })
 
   it('HistoryGraph fetches /api/farming/history directly when rendered outside DashboardDataProvider', async () => {
-    const fetchMock = vi.fn((url: string) => {
-      if (url === '/api/farming/history') return Promise.resolve(jsonResponse(sampleHistory))
-      return Promise.resolve(jsonResponse({}, false))
-    })
-    vi.stubGlobal('fetch', fetchMock)
+    const fetchMock = stubFetch({ '/api/farming/history': jsonResponse(sampleHistory) })
 
     render(<HistoryGraph />)
 
@@ -340,8 +330,7 @@ describe('Standalone fallbacks outside DashboardDataProvider', () => {
   })
 
   it('CampaignSection does not mount CampaignDetailDialog or fetch dashboard-meta while closed', () => {
-    const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(sampleMeta)))
-    vi.stubGlobal('fetch', fetchMock)
+    const fetchMock = stubFetch({ '/api/dashboard-meta': jsonResponse(sampleMeta) })
 
     render(<CampaignSection events={sampleMeta.events} />)
 
