@@ -1,5 +1,10 @@
 import { NextRequest } from 'next/server'
 import { auth } from '../../../../lib/auth'
+import {
+  MAX_CLOUD_PAYLOAD_BYTES,
+  parseJsonObject,
+  readLimitedUtf8,
+} from '../../../../lib/http/read-limited-utf8'
 import { saveSnapshot } from '../../../../lib/progress/snapshot'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
 import type { CloudflareEnv } from '../../../../types/cloudflare-env'
@@ -25,12 +30,17 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  let body: SnapshotRequestBody
-  try {
-    body = (await req.json()) as SnapshotRequestBody
-  } catch {
+  const raw = await readLimitedUtf8(req.body, MAX_CLOUD_PAYLOAD_BYTES)
+  if (raw === null) {
+    return Response.json({ error: 'Payload too large' }, { status: 413 })
+  }
+
+  const parsed = parseJsonObject(raw)
+  if (parsed === null) {
     return Response.json({ error: 'Invalid body' }, { status: 400 })
   }
+
+  const body = parsed as SnapshotRequestBody
 
   // Do not let a material-less payload overwrite a material-containing snapshot.
   if (!hasMaterial(body)) {
