@@ -5,19 +5,36 @@ import { useTranslation } from 'react-i18next'
 import { FaChartLine } from 'react-icons/fa'
 import { Link } from '../common/link'
 import { FarmingHistoryChart, HistoryItem, StockFilter, deriveStockMeta, isStock } from '../farming/FarmingHistoryChart'
+import { useDashboardFarmingContext } from './DashboardDataProvider'
+import { fetchHistory } from '../../lib/dashboard-data'
+
+const useHistoryGraphData = () => {
+  const farmingCtx = useDashboardFarmingContext()
+  const hasProvider = farmingCtx !== null
+  const [standaloneHistory, setStandaloneHistory] = useState<HistoryItem[]>([])
+  const [standaloneLoading, setStandaloneLoading] = useState(true)
+
+  useEffect(() => {
+    if (hasProvider) return
+    let cancelled = false
+    fetchHistory()
+      .then(data => { if (!cancelled && data) setStandaloneHistory(data) })
+      .catch(err => console.error(err))
+      .finally(() => { if (!cancelled) setStandaloneLoading(false) })
+    return () => {
+      cancelled = true
+    }
+  }, [hasProvider])
+
+  return {
+    history: farmingCtx ? farmingCtx.history : standaloneHistory,
+    loading: farmingCtx ? farmingCtx.loading : standaloneLoading,
+  }
+}
 
 export const HistoryGraph: React.FC = () => {
   const { t } = useTranslation(['dashboard', 'common'])
-  const [history, setHistory] = useState<HistoryItem[]>([])
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    fetch('/api/farming/history')
-      .then(res => res.json())
-      .then(data => { if (Array.isArray(data)) setHistory(data) })
-      .catch(err => console.error(err))
-      .finally(() => setLoading(false))
-  }, [])
+  const { history, loading } = useHistoryGraphData()
 
   const [stockOverride, setStockOverride] = useState<StockFilter | null>(null)
   const stockMeta = useMemo(() => deriveStockMeta(history), [history])
