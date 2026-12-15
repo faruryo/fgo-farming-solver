@@ -100,6 +100,6 @@ describe('/farming/history', () => {
 
     expect(await screen.findByText('7,400')).toBeInTheDocument()
     expect(screen.getByText('30,400')).toBeInTheDocument()
-    expect(screen.getAllByText('部分解')).toHaveLength(1)
+    expect(screen.getAllByText('一部素材を除外')).toHaveLength(1)
   })
 })

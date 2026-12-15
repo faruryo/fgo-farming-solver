@@ -331,7 +331,7 @@ export const FarmingHistoryChart: React.FC<FarmingHistoryChartProps> = ({
     <p className="text-xs flex items-center gap-1.5" style={{ color: 'var(--gold-dim)' }}>
       <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>
-        {t('history-partial-excluded-note', '部分解 {{count}}件は推移・予測から除外しています', {
+        {t('history-partial-excluded-note', '一部素材を除いて計算した {{count}}件は、推移グラフ・予測に含めていません', {
           count: excludedPartialCount,
         })}
       </span>

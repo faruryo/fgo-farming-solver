@@ -330,15 +330,15 @@ export default function HistoryPage() {
                             <TooltipTrigger render={<span />}>
                               <Badge
                                 variant="outline"
-                                className="text-[10px] border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                                className="text-[10px] whitespace-nowrap border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300"
                               >
-                                {t('history-partial-badge', '部分解')}
+                                {t('history-partial-badge', '一部素材を除外')}
                               </Badge>
                             </TooltipTrigger>
                             <TooltipContent>
                               {t(
                                 'history-partial-badge-tooltip',
-                                '一部素材を除外して計算された部分解です（推移グラフ・予測からは除外されます）',
+                                '選択クエストでドロップしない一部素材を除いて計算した結果です。合計AP・周回数が少なくなるため、グラフの推移や達成予想日には含めていません。',
                               )}
                             </TooltipContent>
                           </Tooltip>

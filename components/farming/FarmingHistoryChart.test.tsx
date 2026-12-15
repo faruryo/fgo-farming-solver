@@ -208,7 +208,7 @@ describe('部分解のグラフ除外', () => {
       item('4', '2026-10-25T00:00:00Z', 9000, 1),
     ]
     const { rerender } = render(<FarmingHistoryChart history={withPartial} />)
-    expect(screen.getByText('部分解 2件は推移・予測から除外しています')).toBeTruthy()
+    expect(screen.getByText('一部素材を除いて計算した 2件は、推移グラフ・予測に含めていません')).toBeTruthy()
     expect(screen.queryByText('履歴が不足しているためグラフを表示できません')).toBeNull()
 
     const fullOnly = [
@@ -216,7 +216,7 @@ describe('部分解のグラフ除外', () => {
       item('3', '2026-10-20T00:00:00Z', 30000, 0),
     ]
     rerender(<FarmingHistoryChart history={fullOnly} />)
-    expect(screen.queryByText(/部分解.*除外しています/)).toBeNull()
+    expect(screen.queryByText(/一部素材を除いて計算した.*含めていません/)).toBeNull()
   })
 
   it('通常解が1件以下で部分解のみ残る場合はデータ不足表示と除外注記を両方表示する', () => {
@@ -227,6 +227,6 @@ describe('部分解のグラフ除外', () => {
     ]
     render(<FarmingHistoryChart history={history} />)
     expect(screen.getByText('履歴が不足しているためグラフを表示できません')).toBeTruthy()
-    expect(screen.getByText('部分解 2件は推移・予測から除外しています')).toBeTruthy()
+    expect(screen.getByText('一部素材を除いて計算した 2件は、推移グラフ・予測に含めていません')).toBeTruthy()
   })
 })
