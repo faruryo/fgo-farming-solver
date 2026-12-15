@@ -181,6 +181,52 @@ describe('buildEventDrops', () => {
     expect(currencyDrop).toBeDefined()
     expect(currencyDrop!.drop_rate).toBeGreaterThan(40) // ≈44.85/周
   })
+
+  it('同一ノード内の重複 (quest_id, item_id) を合算し、perRun <= 0 を除外して決定的な順序を保つ', () => {
+    const dupEvent: EventPlannerEvent = {
+      ...mockEvent,
+      id: 99990,
+      farmingNodes: [
+        {
+          questId: 1001,
+          name: '重複ノード',
+          ap: 40,
+          drops: [
+            { itemId: 9001, perRun: 29.9992 },
+            { itemId: 9002, perRun: 5 },
+            { itemId: 9001, perRun: 32 },
+            { itemId: 9001, perRun: 0 },
+            { itemId: 9001, perRun: -4 },
+            { itemId: 9003, perRun: 0 },
+            { itemId: 9004, perRun: -1 },
+          ],
+        },
+      ],
+    }
+
+    const { drops } = buildEventDrops(dupEvent, 100)
+    expect(drops.drop_rates).toEqual([
+      { quest_id: '1001', item_id: '9001', drop_rate: 29.9992 + 32 },
+      { quest_id: '1001', item_id: '9002', drop_rate: 5 },
+    ])
+  })
+
+  it('Event 80429: 重複スロットのドロップ率をノードごとに合算し、一意な (quest_id, item_id) を出力する', () => {
+    const event80429 = (eventsJson as { events: EventPlannerEvent[] }).events.find((e) => e.id === 80429)
+    if (!event80429) throw new Error('Event 80429 not found in mocks/events.json')
+
+    const { drops } = buildEventDrops(event80429, 600)
+
+    // (quest_id, item_id) が一意であること
+    const keys = drops.drop_rates.map((dr) => `${dr.quest_id}:${dr.item_id}`)
+    expect(new Set(keys).size).toBe(keys.length)
+
+    // 第三関門 急の関所・王者の道 (94083721) の通貨 94083605 は 29.9992 + 32 = 61.9992
+    const currencyDrop = drops.drop_rates.find(
+      (dr) => dr.quest_id === '94083721' && dr.item_id === '94083605',
+    )
+    expect(currencyDrop?.drop_rate).toBeCloseTo(29.9992 + 32, 10)
+  })
 })
 
 describe('runEventSolver', () => {
@@ -214,6 +260,30 @@ describe('runEventSolver', () => {
   it('lap モードでもソルバーが動く', () => {
     const { result } = runEventSolver(mockEvent, 600, new Map(), 'lap')
     expect(result.total_lap).toBeGreaterThan(0)
+  })
+
+  it('Event 80429: 重複ドロップ率を合算した値で最適周回数・獲得見込み・drop_rates が整合する', () => {
+    const event80429 = (eventsJson as { events: EventPlannerEvent[] }).events.find((e) => e.id === 80429)
+    if (!event80429) throw new Error('Event 80429 not found in mocks/events.json')
+    const { result, dropSource } = runEventSolver(event80429, 600)
+    expect(dropSource).toBe('atlas')
+    // 王者の道 (94083721, AP40) は通貨 94083605 を 29.9992 + 32 = 61.9992/周 落とすため ceil(600 / 61.9992) = 10 周
+    expect(result.quests).toHaveLength(1)
+    expect(result.quests[0].id).toBe('94083721')
+    expect(result.quests[0].lap).toBe(10)
+    expect(result.total_lap).toBe(10)
+    expect(result.total_ap).toBe(400)
+
+    const currencyItem = result.items.find((i) => i.id === '94083605')
+    expect(currencyItem?.count).toBe(Math.round((29.9992 + 32) * 10))
+    expect(currencyItem?.count).toBeGreaterThanOrEqual(600)
+
+    expect(result.drop_rates).toHaveLength(1)
+    expect(result.drop_rates[0]).toMatchObject({
+      quest_id: '94083721',
+      item_id: '94083605',
+    })
+    expect(result.drop_rates[0].drop_rate).toBeCloseTo(29.9992 + 32, 10)
   })
 })
 
@@ -440,6 +510,44 @@ describe('planShopCurrencies', () => {
     const plan = planned(shopEvent, new Map([[D, 100], [D + 1, 5]]))
     expect(plan.result).toBeNull()
     expect(plan.unfarmable).toEqual([D, D + 1])
+  })
+
+  it('同一クエストに同じ通貨のドロップが複数ある場合も合算したレートで周回計画を立てる', () => {
+    const dupShopEvent: EventPlannerEvent = {
+      ...shopEvent,
+      farmingNodes: [
+        {
+          questId: 10,
+          name: '重複通貨ノード',
+          ap: 40,
+          drops: [
+            { itemId: A, perRun: 12 },
+            { itemId: A, perRun: 18 },
+          ],
+        },
+      ],
+    }
+    const result = plannedResult(dupShopEvent, new Map([[A, 300]]))
+    // 12 + 18 = 30/周 → 10 周・400 AP
+    expect(result.total_lap).toBe(10)
+    expect(result.total_ap).toBe(400)
+    expect(result.items.find((i) => i.id === String(A))?.count).toBe(300)
+    expect(result.drop_rates).toHaveLength(1)
+    expect(result.drop_rates[0].drop_rate).toBe(30)
+  })
+
+  it('Event 80429: 複数スロットの交換所通貨を合算して最小 AP 周回を求める', () => {
+    const event80429 = (eventsJson as { events: EventPlannerEvent[] }).events.find((e) => e.id === 80429)
+    if (!event80429) throw new Error('Event 80429 not found in mocks/events.json')
+    // 94083601 (からくりプロテクター): 第三関門 サーチ・ザ・ボール (94083716, AP35) が
+    // 20.1615 + 12 = 32.1615/周 (≈0.919/AP) で AP 効率最良 → ceil(360 / 32.1615) = 12 周
+    const result = plannedResult(event80429, new Map([[94083601, 360]]))
+    expect(result.quests).toHaveLength(1)
+    expect(result.quests[0].id).toBe('94083716')
+    expect(result.quests[0].lap).toBe(12)
+    expect(result.items.find((i) => i.id === '94083601')?.count).toBe(Math.round((20.1615 + 12) * 12))
+    expect(result.drop_rates).toHaveLength(1)
+    expect(result.drop_rates[0].drop_rate).toBeCloseTo(20.1615 + 12, 10)
   })
 })
 
@@ -691,6 +799,27 @@ describe('compareBonusCraftEssences', () => {
       expect(row.counts[3] + row.counts[4] + row.counts[5]).toBe(row.total)
       expect(row.ap).toBeGreaterThan(0)
     }
+  })
+
+  it('同一クエストに同じ通貨のドロップが複数ある場合も、各スロットのボーナス加算後に合算して比較する', () => {
+    const dupGoldEvent: EventPlannerEvent = {
+      ...goldEvent,
+      farmingNodes: [
+        {
+          questId: 1,
+          name: '金×2スロット',
+          ap: 40,
+          drops: [
+            { itemId: GOLD, perRun: 6, countPerRun: 3 },
+            { itemId: GOLD, perRun: 4, countPerRun: 2 },
+          ],
+        },
+      ],
+    }
+    // 素: 6 + 4 = 10、合計回数: 3 + 2 = 5 → goldEvent と完全に同じ結果になる
+    const expected = compareBonusCraftEssences(goldEvent, goldNeed, new Map(), [star5()], 5)
+    const actual = compareBonusCraftEssences(dupGoldEvent, goldNeed, new Map(), [star5()], 5)
+    expect(summary(actual.rows)).toEqual(summary(expected.rows))
   })
 })
 

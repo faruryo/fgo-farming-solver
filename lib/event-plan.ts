@@ -205,14 +205,19 @@ export const buildEventDrops = (
   for (const node of event.farmingNodes) {
     if (node.drops.length === 0) continue
     const questIdStr = String(node.questId)
+    const rateByItem = new Map<string, number>()
     for (const drop of node.drops) {
       if (drop.perRun > 0) {
-        drop_rates.push({
-          quest_id: questIdStr,
-          item_id: String(drop.itemId),
-          drop_rate: drop.perRun,
-        })
+        const itemIdStr = String(drop.itemId)
+        rateByItem.set(itemIdStr, (rateByItem.get(itemIdStr) ?? 0) + drop.perRun)
       }
+    }
+    for (const [item_id, drop_rate] of rateByItem) {
+      drop_rates.push({
+        quest_id: questIdStr,
+        item_id,
+        drop_rate,
+      })
     }
   }
 
