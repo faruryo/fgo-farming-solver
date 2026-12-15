@@ -20,7 +20,17 @@ const ALLOWED_EXACT_HOSTS = new Set([
 const ALLOWED_SUFFIX_HOSTS = ['.push.apple.com', '.notify.windows.com'] as const
 
 const IPV4_LITERAL_PATTERN = /^\d+\.\d+\.\d+\.\d+$/
-const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+={0,2}$/
+const BASE64_OR_BASE64URL_PATTERN = /^(?:[A-Za-z0-9+/]+|[A-Za-z0-9_-]+)={0,2}$/
+
+const hasDisallowedEndpointChar = (value: string): boolean => {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x20 || code === 0x5c || code === 0x7f) {
+      return true
+    }
+  }
+  return false
+}
 
 const isIpLiteral = (hostname: string): boolean =>
   hostname.startsWith('[') ||
@@ -53,13 +63,14 @@ const isAllowedPushHost = (hostname: string): boolean => {
 /**
  * Validates that a Web Push subscription endpoint is an HTTPS URL on a known
  * browser push service host with no embedded credentials, no custom port,
- * no IP literal host, and bounded length.
+ * no IP literal host, no backslash/control/whitespace characters, and bounded length.
  */
 export const isValidPushEndpoint = (endpoint: unknown): endpoint is string => {
   if (
     typeof endpoint !== 'string' ||
     endpoint.length === 0 ||
-    endpoint.length > MAX_PUSH_ENDPOINT_LENGTH
+    endpoint.length > MAX_PUSH_ENDPOINT_LENGTH ||
+    hasDisallowedEndpointChar(endpoint)
   ) {
     return false
   }
@@ -80,7 +91,7 @@ export const isValidPushEndpoint = (endpoint: unknown): endpoint is string => {
 
 /**
  * Validates a Web Push encryption key (`p256dh` or `auth`) as a bounded-length
- * base64url string.
+ * standard Base64 or base64url string (without mixing alphabets).
  */
 export const isValidPushKey = (
   value: unknown,
@@ -89,7 +100,7 @@ export const isValidPushKey = (
   if (typeof value !== 'string') return false
   if (value.length < MIN_PUSH_KEY_LENGTH || value.length > maxLength)
     return false
-  if (!BASE64URL_PATTERN.test(value)) return false
+  if (!BASE64_OR_BASE64URL_PATTERN.test(value)) return false
   if (value.includes('=')) {
     return value.length % 4 === 0
   }

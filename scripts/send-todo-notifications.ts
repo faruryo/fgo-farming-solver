@@ -367,8 +367,9 @@ export const sendValidatedNotification = async (
   if (!isValidPushEndpoint(sub.endpoint)) {
     return false
   }
+  const canonicalEndpoint = new URL(sub.endpoint).href
   await sender(
-    { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+    { endpoint: canonicalEndpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
     payload,
     { timeout: SEND_NOTIFICATION_TIMEOUT_MS }
   )

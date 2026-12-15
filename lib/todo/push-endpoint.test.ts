@@ -9,10 +9,12 @@ import {
   MAX_PUSH_ENDPOINT_LENGTH,
 } from './push-endpoint'
 
-// Realistic base64url-encoded Web Push keys (65-byte uncompressed P-256 key = 87 chars, 16-byte auth = 22 chars)
+// Low-entropy synthetic Web Push keys for base64url and standard Base64 formats
 const VALID_P256DH =
   'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U'
 const VALID_AUTH = 'test-push-auth-0000000'
+const VALID_STANDARD_BASE64_P256DH = `${'test+push/p256dh+'.padEnd(87, '0')}=`
+const VALID_STANDARD_BASE64_AUTH = 'test+push/auth+0000000=='
 
 describe('isValidPushEndpoint', () => {
   it.each([
@@ -87,6 +89,42 @@ describe('isValidPushEndpoint', () => {
       'trailing dot on allowed host',
       'https://fcm.googleapis.com./fcm/send/token',
     ],
+    [
+      'backslash-@ parser differential (SSRF bypass)',
+      'https://fcm.googleapis.com\\@attacker.example:8443/ssrf',
+    ],
+    [
+      'backslash in path',
+      'https://fcm.googleapis.com\\fcm/send/token',
+    ],
+    [
+      'leading space',
+      ' https://fcm.googleapis.com/fcm/send/token',
+    ],
+    [
+      'trailing space',
+      'https://fcm.googleapis.com/fcm/send/token ',
+    ],
+    [
+      'embedded space',
+      'https://fcm.googleapis.com/fcm/send/token 1',
+    ],
+    [
+      'tab control character',
+      'https://fcm.googleapis.com/\tfcm/send/token',
+    ],
+    [
+      'CRLF control characters',
+      'https://fcm.googleapis.com/fcm/send/token\r\nX-Injected: 1',
+    ],
+    [
+      'NUL control character',
+      'https://fcm.googleapis.com/fcm/send/token\u0000',
+    ],
+    [
+      'DEL control character',
+      'https://fcm.googleapis.com/fcm/send/token\u007f',
+    ],
     ['empty string', ''],
     ['non-URL string', 'not-a-url'],
     [
@@ -106,19 +144,46 @@ describe('isValidPushEndpoint', () => {
 })
 
 describe('isValidPushKey', () => {
-  it('accepts valid base64url keys with or without valid padding', () => {
+  it('accepts valid base64url and standard Base64 keys with or without valid padding', () => {
     expect(isValidPushKey(VALID_P256DH, MAX_P256DH_LENGTH)).toBe(true)
     expect(isValidPushKey(VALID_AUTH, MAX_AUTH_LENGTH)).toBe(true)
     expect(isValidPushKey(`${VALID_AUTH}==`, MAX_AUTH_LENGTH)).toBe(true)
+    expect(
+      isValidPushKey(VALID_STANDARD_BASE64_P256DH, MAX_P256DH_LENGTH),
+    ).toBe(true)
+    expect(
+      isValidPushKey(
+        VALID_STANDARD_BASE64_P256DH.slice(0, -1),
+        MAX_P256DH_LENGTH,
+      ),
+    ).toBe(true)
+    expect(isValidPushKey(VALID_STANDARD_BASE64_AUTH, MAX_AUTH_LENGTH)).toBe(
+      true,
+    )
+    expect(
+      isValidPushKey(VALID_STANDARD_BASE64_AUTH.slice(0, -2), MAX_AUTH_LENGTH),
+    ).toBe(true)
   })
 
-  it('rejects non-base64url characters, invalid padding, and out-of-range lengths', () => {
+  it('rejects mixed alphabets, non-base64 characters, invalid padding, and out-of-range lengths', () => {
     expect(isValidPushKey('', MAX_AUTH_LENGTH)).toBe(false)
     expect(isValidPushKey('tooShort', MAX_AUTH_LENGTH)).toBe(false)
     expect(
       isValidPushKey('a'.repeat(MAX_AUTH_LENGTH + 1), MAX_AUTH_LENGTH),
     ).toBe(false)
-    expect(isValidPushKey('invalid+base64/chars==', MAX_AUTH_LENGTH)).toBe(
+    expect(isValidPushKey('test+push-auth-0000000', MAX_AUTH_LENGTH)).toBe(
+      false,
+    )
+    expect(isValidPushKey('test/push_auth_0000000', MAX_AUTH_LENGTH)).toBe(
+      false,
+    )
+    expect(isValidPushKey('test+push_auth_0000000', MAX_AUTH_LENGTH)).toBe(
+      false,
+    )
+    expect(isValidPushKey('test/push-auth-0000000', MAX_AUTH_LENGTH)).toBe(
+      false,
+    )
+    expect(isValidPushKey('invalid*base64@chars==', MAX_AUTH_LENGTH)).toBe(
       false,
     )
     expect(isValidPushKey('invalid whitespace key!', MAX_AUTH_LENGTH)).toBe(
@@ -131,13 +196,22 @@ describe('isValidPushKey', () => {
 })
 
 describe('isValidPushSubscriptionBody', () => {
-  it('accepts a valid browser PushSubscription payload', () => {
+  it('accepts a valid browser PushSubscription payload with base64url or standard Base64 keys', () => {
     expect(
       isValidPushSubscriptionBody({
         endpoint: 'https://fcm.googleapis.com/fcm/send/token-123',
         keys: {
           p256dh: VALID_P256DH,
           auth: VALID_AUTH,
+        },
+      }),
+    ).toBe(true)
+    expect(
+      isValidPushSubscriptionBody({
+        endpoint: 'https://web.push.apple.com/QHx0abc123',
+        keys: {
+          p256dh: VALID_STANDARD_BASE64_P256DH,
+          auth: VALID_STANDARD_BASE64_AUTH,
         },
       }),
     ).toBe(true)
@@ -155,7 +229,7 @@ describe('isValidPushSubscriptionBody', () => {
     expect(
       isValidPushSubscriptionBody({
         endpoint: 'https://fcm.googleapis.com/fcm/send/token-123',
-        keys: { p256dh: 'bad+key/', auth: VALID_AUTH },
+        keys: { p256dh: 'test+mixed-alphabet-0000', auth: VALID_AUTH },
       }),
     ).toBe(false)
     expect(
