@@ -63,4 +63,43 @@ describe('/farming/history', () => {
     expect(await screen.findByText('履歴がありません')).toBeInTheDocument()
     expect(screen.queryByText(/計算履歴はログインすると使えます/)).not.toBeInTheDocument()
   })
+
+  it('shows a partial-solve badge on partial rows while keeping them in the history table', async () => {
+    mockSession.mockReturnValue({ data: { user: { id: 'u1' } }, status: 'authenticated' })
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve([
+          {
+            id: 'partial-1',
+            objective: 'both',
+            total_ap: 7400,
+            total_lap: 235,
+            quest_selection: null,
+            stock_included: null,
+            batch_id: null,
+            skipped_items_count: 2,
+            created_at: '2026-11-28T12:00:00Z',
+          },
+          {
+            id: 'full-1',
+            objective: 'both',
+            total_ap: 30400,
+            total_lap: 980,
+            quest_selection: null,
+            stock_included: null,
+            batch_id: null,
+            skipped_items_count: 0,
+            created_at: '2026-11-20T12:00:00Z',
+          },
+        ]),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<HistoryPage />)
+
+    expect(await screen.findByText('7,400')).toBeInTheDocument()
+    expect(screen.getByText('30,400')).toBeInTheDocument()
+    expect(screen.getAllByText('部分解')).toHaveLength(1)
+  })
 })

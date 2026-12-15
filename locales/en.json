@@ -219,7 +219,9 @@
     "skipped-items-title": "Some items were excluded from the calculation",
     "skipped-items-description": "The following items do not drop in the selected quests and were excluded from the calculation.",
     "skipped-items-all-excluded-description": "None of the requested items drop in the selected quests, so all of the following items were excluded from the calculation.",
-    "skipped-items-chip-with-count": "{{name}} (Required: {{count}})"
+    "skipped-items-chip-with-count": "{{name}} (Required: {{count}})",
+    "history-partial-badge": "Partial",
+    "history-partial-badge-tooltip": "Partial solve with some items excluded (excluded from history chart and forecast)"
   },
   "items": {
     "アイテム一覧": "Item List",
@@ -483,7 +485,8 @@
     "ストーム・ポッド消費なし期間中": "Storm Pod Free Period",
     "event-page-link": "Event Page",
     "期限間近のタスク": "Upcoming Tasks",
-    "history-period-insufficient": "This period has one or fewer records"
+    "history-period-insufficient": "This period has one or fewer records",
+    "history-partial-excluded-note": "{{count}} partial solve(s) excluded from chart & forecast"
   },
   "quests": {
     "クエスト効率": "Quest Efficiency",

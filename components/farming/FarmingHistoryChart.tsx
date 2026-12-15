@@ -13,6 +13,7 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import { useTranslation } from 'react-i18next'
+import { AlertTriangle } from 'lucide-react'
 import { FaCalendarAlt } from 'react-icons/fa'
 import { parseUtcDate } from '../../lib/format-date'
 
@@ -27,6 +28,8 @@ export interface HistoryItem {
   stock_included?: number | boolean | null
   // 2目標(A/B)のペアを紐付ける UUID。NULL = 単独行。
   batch_id?: string | null
+  // 選択クエストでドロップしないため除外された素材数(0 / null = 通常解、> 0 = 部分解)。
+  skipped_items_count?: number | null
   created_at: string
 }
 
@@ -49,6 +52,13 @@ type PeriodRange = '1m' | '3m' | '6m' | '1y' | 'all'
 // 余剰ストック込みの目標で解いた履歴か。混在すると合計APの桁が変わり回帰(予測線)が破綻するため、
 // 一覧・グラフともこのフラグで片方に絞る。
 export const isStock = (h: HistoryItem) => !!h.stock_included
+
+// 一部素材が除外された部分解か。混在すると合計AP・周回数が不自然に落ち込み、
+// 推移グラフの視認性と回帰(予測線)が破綻するためグラフ系列から除外する。
+export const isPartialSolve = (h: HistoryItem): boolean => (h.skipped_items_count ?? 0) > 0
+
+export const countExcludedPartials = (history: HistoryItem[]): number =>
+  history.filter(h => h.total_ap > 0 && isPartialSolve(h)).length
 
 // 履歴から「両種別が混在するか」と「既定の絞り込み(最新履歴の種別)」を導出。
 export const deriveStockMeta = (history: HistoryItem[]): { bothExist: boolean; defaultFilter: StockFilter } => {
@@ -94,7 +104,9 @@ const periodStart = (period: PeriodRange, now: Date): number => {
 }
 
 export const countPointsByPeriod = (history: HistoryItem[], now: Date): Map<PeriodRange, number> => {
-  const times = history.filter(h => h.total_ap > 0).map(h => parseUtcDate(h.created_at)?.getTime() ?? 0)
+  const times = history
+    .filter(h => h.total_ap > 0 && !isPartialSolve(h))
+    .map(h => parseUtcDate(h.created_at)?.getTime() ?? 0)
   return new Map(
     PERIOD_OPTIONS.map(({ value }) => {
       const start = periodStart(value, now)
@@ -191,13 +203,15 @@ export const FarmingHistoryChart: React.FC<FarmingHistoryChartProps> = ({
   }, [])
 
   const pointCounts = useMemo(() => countPointsByPeriod(history, new Date()), [history])
+  const excludedPartialCount = useMemo(() => countExcludedPartials(history), [history])
   const activePeriod = resolvePeriod(period, pointCounts)
 
   const { chartData, predictionDate, xDomain } = useMemo(() => {
     if (!history.length) return { chartData: [], predictionDate: null, xDomain: ['auto', 'auto'] as ['auto', 'auto'] };
 
     // history は親で既にストック込み/通常のどちらかに絞り込まれている(回帰も同一種別内で行われ予測線が破綻しない)。
-    const scoped = history;
+    // 部分解(skipped_items_count > 0)は一部素材のAPしか含まず推移・予測が歪むため除外する。
+    const scoped = history.filter(h => !isPartialSolve(h));
 
     const now = new Date();
     const startTime = new Date(periodStart(activePeriod, now));
@@ -313,6 +327,17 @@ export const FarmingHistoryChart: React.FC<FarmingHistoryChartProps> = ({
     </div>
   )
 
+  const partialExcludedNotice = excludedPartialCount > 0 ? (
+    <p className="text-xs flex items-center gap-1.5" style={{ color: 'var(--gold-dim)' }}>
+      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span>
+        {t('history-partial-excluded-note', '部分解 {{count}}件は推移・予測から除外しています', {
+          count: excludedPartialCount,
+        })}
+      </span>
+    </p>
+  ) : null
+
   if (!hasEnoughPoints(pointCounts, activePeriod) || chartData.length < 2) {
     return (
       <div className="flex flex-col gap-4">
@@ -320,6 +345,7 @@ export const FarmingHistoryChart: React.FC<FarmingHistoryChartProps> = ({
           {stockToggle}
           {periodButtons}
         </div>
+        {partialExcludedNotice}
         <div className="p-8 text-center rounded-xl" style={{ color: 'var(--gold-dim)', background: 'var(--panel2)' }}>
           <p className="text-sm">{t('履歴が不足しているためグラフを表示できません')}</p>
         </div>
@@ -353,6 +379,8 @@ export const FarmingHistoryChart: React.FC<FarmingHistoryChartProps> = ({
           ))}
         </div>
       </div>
+
+      {partialExcludedNotice}
 
       <div className="p-4 rounded-xl relative" style={{ background: 'var(--panel2)' }}>
         {predictionDate && (

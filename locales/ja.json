@@ -171,7 +171,9 @@
     "skipped-items-title": "計算から除外されたアイテムがあります",
     "skipped-items-description": "選択したクエストでドロップしないため、以下のアイテムを除外して計算しました。",
     "skipped-items-all-excluded-description": "選択したクエストでドロップする対象アイテムがなかったため、以下のアイテムが計算から除外されました。",
-    "skipped-items-chip-with-count": "{{name}} (必要数: {{count}})"
+    "skipped-items-chip-with-count": "{{name}} (必要数: {{count}})",
+    "history-partial-badge": "部分解",
+    "history-partial-badge-tooltip": "一部素材を除外して計算された部分解です（推移グラフ・予測からは除外されます）"
   },
   "items": {
     "title": "{{name}}のドロップ"
@@ -406,7 +408,8 @@
     "ストーム・ポッド消費なし期間中": "ストーム・ポッド消費なし期間中",
     "event-page-link": "イベントページ",
     "期限間近のタスク": "期限間近のタスク",
-    "history-period-insufficient": "この期間は記録が1件以下です"
+    "history-period-insufficient": "この期間は記録が1件以下です",
+    "history-partial-excluded-note": "部分解 {{count}}件は推移・予測から除外しています"
   },
   "quests": {
     "クエスト効率": "クエスト効率",
