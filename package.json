@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build && pnpm exec opennextjs-cloudflare build --skipBuild && node scripts/remove-fetch-cache.mjs",
+    "smoke:worker": "node scripts/smoke-worker.mjs",
     "deploy": "pnpm run build && pnpm exec wrangler deploy",
     "start": "next start",
     "lint": "oxlint",
@@ -55,7 +56,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260502.1",
-    "@opennextjs/cloudflare": "^1.19.5",
+    "@opennextjs/cloudflare": "^1.21.0",
     "@playwright/test": "^1.60.0",
     "@tailwindcss/postcss": "^4.3.0",
     "@testing-library/jest-dom": "^6.9.1",
@@ -84,7 +85,7 @@
     "typescript": "^6.0.3",
     "vitest": "^4.1.4",
     "workerd": "^1.20260411.1",
-    "wrangler": "^4.137.0"
+    "wrangler": "^4.173.1"
   },
   "pnpm": {
     "supportedArchitectures": {
