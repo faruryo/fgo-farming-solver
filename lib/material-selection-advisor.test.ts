@@ -76,6 +76,80 @@ describe('continuousOptimalCost', () => {
     })
     expect(continuousOptimalCost(d, { z: 5 }, QIDS, 'turn')).toBe(0)
   })
+
+  it('単一制約の高速経路が周回モード・APモード・AP0クエストで厳密解を返す', () => {
+    const d = drops({
+      items: [item('a', 1)],
+      quests: [quest('Q1', 20), quest('Q2', 10), quest('Q3', 40)],
+      drop_rates: [
+        { quest_id: 'Q1', item_id: 'a', drop_rate: 0.5 },
+        { quest_id: 'Q2', item_id: 'a', drop_rate: 0.2 },
+        { quest_id: 'Q3', item_id: 'a', drop_rate: 0.8 },
+      ],
+    })
+    expect(
+      continuousOptimalCost(d, { a: 10 }, ['Q1', 'Q2', 'Q3'], 'turn'),
+    ).toBeCloseTo(12.5)
+    expect(
+      continuousOptimalCost(d, { a: 10 }, ['Q1', 'Q2', 'Q3'], 'ap'),
+    ).toBeCloseTo(400)
+
+    const zeroApDrops = drops({
+      items: [item('a', 1)],
+      quests: [quest('Q0', 0), quest('Q1', 20)],
+      drop_rates: [
+        { quest_id: 'Q0', item_id: 'a', drop_rate: 0.25 },
+        { quest_id: 'Q1', item_id: 'a', drop_rate: 1.0 },
+      ],
+    })
+    expect(
+      continuousOptimalCost(zeroApDrops, { a: 4 }, ['Q0', 'Q1'], 'ap'),
+    ).toBe(0)
+    expect(
+      continuousOptimalCost(zeroApDrops, { a: 4 }, ['Q0', 'Q1'], 'turn'),
+    ).toBeCloseTo(4)
+  })
+
+  it('許可クエストに正のドロップ率が無い場合は単一制約・複数制約とも Infinity を返す', () => {
+    const d = drops({
+      items: [item('a', 1), item('b', 2)],
+      quests: [quest('Q1', 20), quest('Q2', 20)],
+      drop_rates: [
+        { quest_id: 'Q1', item_id: 'a', drop_rate: 1.0 },
+        { quest_id: 'Q1', item_id: 'b', drop_rate: 0 },
+        { quest_id: 'Q2', item_id: 'b', drop_rate: 0.5 },
+      ],
+    })
+    expect(continuousOptimalCost(d, { b: 3 }, ['Q1'], 'turn')).toBe(Infinity)
+    expect(continuousOptimalCost(d, { b: 3 }, ['Q1'], 'ap')).toBe(Infinity)
+    expect(continuousOptimalCost(d, { a: 5, b: 3 }, ['Q1'], 'turn')).toBe(
+      Infinity,
+    )
+    expect(continuousOptimalCost(d, { a: 5 }, [], 'turn')).toBe(Infinity)
+  })
+
+  it('新しい Drops オブジェクトでクエストAPやドロップ率が更新された場合はキャッシュを再利用しない', () => {
+    const sharedRates = [{ quest_id: 'Q1', item_id: 'a', drop_rate: 0.5 }]
+    const d1 = drops({
+      items: [item('a', 1)],
+      quests: [quest('Q1', 20)],
+      drop_rates: sharedRates,
+    })
+    const d2 = drops({
+      items: [item('a', 1)],
+      quests: [quest('Q1', 10)],
+      drop_rates: sharedRates,
+    })
+    const d3 = drops({
+      items: [item('a', 1)],
+      quests: [quest('Q1', 20)],
+      drop_rates: [{ quest_id: 'Q1', item_id: 'a', drop_rate: 1.0 }],
+    })
+    expect(continuousOptimalCost(d1, { a: 2 }, ['Q1'], 'ap')).toBeCloseTo(80)
+    expect(continuousOptimalCost(d2, { a: 2 }, ['Q1'], 'ap')).toBeCloseTo(40)
+    expect(continuousOptimalCost(d3, { a: 2 }, ['Q1'], 'ap')).toBeCloseTo(40)
+    expect(continuousOptimalCost(d3, { a: 2 }, ['Q1'], 'turn')).toBeCloseTo(2)
+  })
 })
 
 describe('priceCandidates (限界削減量 = シャドウプライス)', () => {

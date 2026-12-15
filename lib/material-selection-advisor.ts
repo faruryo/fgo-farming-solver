@@ -15,6 +15,113 @@ import { Drops } from './get-drops'
 
 export type DenominatorMode = 'ap' | 'turn'
 
+type QuestDropEntry = {
+  questId: string
+  dropRate: number
+}
+
+type DropsIndex = {
+  itemsWithDropData: Set<string>
+  questApById: Map<string, number>
+  dropsByItem: Map<string, QuestDropEntry[]>
+}
+
+const dropsIndexCache = new WeakMap<Drops, DropsIndex>()
+
+const getDropsIndex = (drops: Drops): DropsIndex => {
+  const cached = dropsIndexCache.get(drops)
+  if (cached) return cached
+
+  const itemsWithDropData = new Set<string>()
+  const questApById = new Map<string, number>()
+  for (const q of drops.quests) {
+    questApById.set(q.id, q.ap)
+  }
+
+  const ratesByItemAndQuest = new Map<string, Map<string, number>>()
+  for (const dr of drops.drop_rates) {
+    itemsWithDropData.add(dr.item_id)
+    if (dr.drop_rate <= 0 || !questApById.has(dr.quest_id)) continue
+    let questMap = ratesByItemAndQuest.get(dr.item_id)
+    if (!questMap) {
+      questMap = new Map()
+      ratesByItemAndQuest.set(dr.item_id, questMap)
+    }
+    questMap.set(dr.quest_id, dr.drop_rate)
+  }
+
+  const dropsByItem = new Map<string, QuestDropEntry[]>()
+  for (const [itemId, questMap] of ratesByItemAndQuest) {
+    const entries: QuestDropEntry[] = []
+    for (const [questId, dropRate] of questMap) {
+      entries.push({ questId, dropRate })
+    }
+    dropsByItem.set(itemId, entries)
+  }
+
+  const index: DropsIndex = { itemsWithDropData, questApById, dropsByItem }
+  dropsIndexCache.set(drops, index)
+  return index
+}
+
+const solveSingleItemOptimalCost = (
+  index: DropsIndex,
+  itemId: string,
+  count: number,
+  allowed: Set<string>,
+  mode: DenominatorMode,
+): number => {
+  const entries = index.dropsByItem.get(itemId)
+  if (!entries || entries.length === 0) return Infinity
+
+  let best = Infinity
+  for (const { questId, dropRate } of entries) {
+    if (!allowed.has(questId)) continue
+    const questCost = mode === 'turn' ? 1 : (index.questApById.get(questId) ?? 0)
+    const candidate = (count * questCost) / dropRate
+    if (candidate < best) best = candidate
+  }
+  return best
+}
+
+const buildPrunedLpModel = (
+  index: DropsIndex,
+  activeConstraints: Array<[string, number]>,
+  allowed: Set<string>,
+  mode: DenominatorMode,
+): solver.Model | null => {
+  const model: solver.Model = {
+    optimize: mode === 'turn' ? 'totalRuns' : 'totalAp',
+    opType: 'min',
+    constraints: {},
+    variables: {},
+    ints: {},
+  }
+  const variablesByQuest = new Map<string, Record<string, number>>()
+
+  for (const [itemId, count] of activeConstraints) {
+    Reflect.set(model.constraints, itemId, { min: count })
+    const entries = index.dropsByItem.get(itemId)
+    if (!entries) return null
+
+    let hasAllowedDrop = false
+    for (const { questId, dropRate } of entries) {
+      if (!allowed.has(questId)) continue
+      hasAllowedDrop = true
+      let qVar = variablesByQuest.get(questId)
+      if (!qVar) {
+        qVar = { totalRuns: 1, totalAp: index.questApById.get(questId) ?? 0 }
+        Reflect.set(model.variables, questId, qVar)
+        variablesByQuest.set(questId, qVar)
+      }
+      Reflect.set(qVar, itemId, dropRate)
+    }
+    if (!hasAllowedDrop) return null
+  }
+
+  return model
+}
+
 /**
  * 与えた必要数 need(短縮 apiItemId キー)を許可クエストで解いたときの最適総量を返す。
  * - mode='turn' : 総周回数(= LP の totalRuns、連続解。farming の 'lap' 目的と同じ)
@@ -28,31 +135,23 @@ export const continuousOptimalCost = (
   questIds: string[],
   mode: DenominatorMode,
 ): number => {
-  if (!Object.values(need).some(v => v > 0)) return 0
-
-  const itemsWithDropData = new Set(drops.drop_rates.map(dr => dr.item_id))
-  const model: solver.Model = {
-    optimize: mode === 'turn' ? 'totalRuns' : 'totalAp',
-    opType: 'min',
-    constraints: {},
-    variables: {},
-    ints: {},
-  }
+  const index = getDropsIndex(drops)
+  const activeConstraints: Array<[string, number]> = []
   for (const [itemId, count] of Object.entries(need)) {
-    if (count > 0 && itemsWithDropData.has(itemId)) model.constraints[itemId] = { min: count }
-  }
-  if (Object.keys(model.constraints).length === 0) return 0
-
-  const allowed = new Set(questIds)
-  for (const q of drops.quests) {
-    if (!allowed.has(q.id)) continue
-    model.variables[q.id] = { totalRuns: 1, totalAp: q.ap }
-  }
-  for (const dr of drops.drop_rates) {
-    if (dr.drop_rate > 0 && model.constraints[dr.item_id] && model.variables[dr.quest_id]) {
-      model.variables[dr.quest_id][dr.item_id] = dr.drop_rate
+    if (count > 0 && index.itemsWithDropData.has(itemId)) {
+      activeConstraints.push([itemId, count])
     }
   }
+  if (activeConstraints.length === 0) return 0
+
+  const allowed = new Set(questIds)
+  if (activeConstraints.length === 1) {
+    const [itemId, count] = activeConstraints[0]
+    return solveSingleItemOptimalCost(index, itemId, count, allowed, mode)
+  }
+
+  const model = buildPrunedLpModel(index, activeConstraints, allowed, mode)
+  if (!model) return Infinity
 
   const res = solver.Solve(model)
   if (!res.feasible) return Infinity
@@ -91,7 +190,7 @@ export const priceCandidates = (
   mode: DenominatorMode,
   questIds: string[],
 ): CandidatePricing => {
-  const itemsWithDropData = new Set(drops.drop_rates.map(dr => dr.item_id))
+  const { itemsWithDropData } = getDropsIndex(drops)
   const baseline = continuousOptimalCost(drops, fullNeed, questIds, mode)
   const valueByShortId: Record<string, number> = {}
   const hasDropData: Record<string, boolean> = {}

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   computeEventCraftPlan,
+  computeEventCraftPlanProgressive,
   foldEventCraftPatterns,
   resolveVisiblePatternId,
   canPersistResolvedPattern,
@@ -1084,5 +1085,142 @@ describe('event craft plan patterns', () => {
     for (const id of patternIds) {
       expect(['runs', 'ap', 'even-turn', 'even-ap']).toContain(id)
     }
+  })
+
+  it('drop_rates 配列を共有した新しい Drops でAPが更新された場合もキャッシュを無効化する', () => {
+    const sharedRates = [{ quest_id: 'Q1', item_id: 'item-a', drop_rate: 1 }]
+    const d1 = buildTestDrops(
+      [makeItem('item-a', 101)],
+      [makeQuest('Q1', 20)],
+      sharedRates,
+    )
+    const d2 = buildTestDrops(
+      [makeItem('item-a', 101)],
+      [makeQuest('Q1', 10)],
+      sharedRates,
+    )
+    const recipes = sampleRecipes.slice(0, 1)
+    const val1 = computeSingleItemBaseValues(d1, ['Q1'], 'ap', { recipes })
+    const val2 = computeSingleItemBaseValues(d2, ['Q1'], 'ap', { recipes })
+    expect(val1.get('recipe-a')).toBeCloseTo(8)
+    expect(val2.get('recipe-a')).toBeCloseTo(4)
+
+    const plan1 = computeEventCraftPlan(
+      d1,
+      { 'item-a': 2 },
+      { seafood: 0, meat: 20, vegetable: 40 },
+      ['Q1'],
+      { recipes },
+    )
+    const plan2 = computeEventCraftPlan(
+      d2,
+      { 'item-a': 2 },
+      { seafood: 0, meat: 20, vegetable: 40 },
+      ['Q1'],
+      { recipes },
+    )
+    expect(plan1.patterns[0].baselineApCost).toBeCloseTo(40)
+    expect(plan2.patterns[0].baselineApCost).toBeCloseTo(20)
+    expect(plan1.patterns[0].residualApCost).toBeCloseTo(32)
+    expect(plan2.patterns[0].residualApCost).toBeCloseTo(16)
+  })
+
+  it('runs・ap・even-turn・even-ap の全4パターンで個別ソルブと一致し、キャッシュヒット後も同一結果を返す', () => {
+    const drops = buildTestDrops(
+      [
+        makeItem('item-a', 101),
+        makeItem('item-b', 102),
+        makeItem('item-c', 103),
+      ],
+      [makeQuest('Qa', 40), makeQuest('Qb', 10), makeQuest('Qc', 20)],
+      [
+        { quest_id: 'Qa', item_id: 'item-a', drop_rate: 1.0 },
+        { quest_id: 'Qb', item_id: 'item-b', drop_rate: 0.2 },
+        { quest_id: 'Qc', item_id: 'item-c', drop_rate: 0.5 },
+      ],
+    )
+    const recipes: EventCraftRecipe[] = [
+      {
+        ...sampleRecipes[0],
+        id: 'recipe-a',
+        costs: { seafood: 20, meat: 0, vegetable: 0 },
+        targetItem: { ...sampleRecipes[0].targetItem, shortId: 'item-a' },
+      },
+      {
+        ...sampleRecipes[1],
+        id: 'recipe-b',
+        costs: { seafood: 20, meat: 0, vegetable: 0 },
+        targetItem: {
+          ...sampleRecipes[1].targetItem,
+          shortId: 'item-b',
+          rarity: 'gold',
+        },
+      },
+      {
+        ...sampleRecipes[2],
+        id: 'recipe-c',
+        costs: { seafood: 20, meat: 0, vegetable: 0 },
+        targetItem: {
+          ...sampleRecipes[2].targetItem,
+          shortId: 'item-c',
+          rarity: 'bronze',
+        },
+      },
+    ]
+    const need = { 'item-a': 10, 'item-b': 4, 'item-c': 12 }
+    const owned: IngredientCounts = { seafood: 100, meat: 0, vegetable: 0 }
+    const questIds = ['Qa', 'Qb', 'Qc']
+
+    const progressive: EventCraftPatternResult[] = []
+    computeEventCraftPlanProgressive(
+      drops,
+      need,
+      owned,
+      questIds,
+      { recipes },
+      (pattern) => {
+        progressive.push(pattern)
+      },
+    )
+    expect(progressive.map((p) => p.id)).toEqual([
+      'runs',
+      'ap',
+      'even-turn',
+      'even-ap',
+    ])
+
+    const directTurn = solveEventCraftAllocation(
+      drops,
+      need,
+      owned,
+      'turn',
+      questIds,
+      { exhaustIngredients: false, recipes },
+    )
+    const directAp = solveEventCraftAllocation(
+      drops,
+      need,
+      owned,
+      'ap',
+      questIds,
+      { exhaustIngredients: false, recipes },
+    )
+
+    const runsPattern = progressive.find((p) => p.id === 'runs')
+    const apPattern = progressive.find((p) => p.id === 'ap')
+    expect(runsPattern?.totalSaved).toBeCloseTo(directTurn.totalSaved)
+    expect(runsPattern?.residualTurnCost).toBeCloseTo(directTurn.optimalCost)
+    expect(runsPattern?.allocations).toEqual(directTurn.allocations)
+    expect(apPattern?.totalSaved).toBeCloseTo(directAp.totalSaved)
+    expect(apPattern?.residualApCost).toBeCloseTo(directAp.optimalCost)
+    expect(apPattern?.allocations).toEqual(directAp.allocations)
+
+    const planFirst = computeEventCraftPlan(drops, need, owned, questIds, {
+      recipes,
+    })
+    const planSecond = computeEventCraftPlan(drops, need, owned, questIds, {
+      recipes,
+    })
+    expect(planSecond).toEqual(planFirst)
   })
 })
