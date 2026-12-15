@@ -3,10 +3,22 @@
  */
 
 const { initOpenNextCloudflareForDev } = require("@opennextjs/cloudflare");
+const { buildSecurityHeaders } = require("./lib/security-headers.mjs");
 initOpenNextCloudflareForDev();
 
 const nextConfig = {
   output: 'standalone',
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: buildSecurityHeaders({
+          isDev: process.env.NODE_ENV !== 'production',
+        }),
+      },
+    ]
+  },
   images: {
     unoptimized: true,
     remotePatterns: [
