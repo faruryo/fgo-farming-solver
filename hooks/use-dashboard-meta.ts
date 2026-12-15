@@ -1,32 +1,43 @@
 import { useState, useEffect } from 'react'
-import { DashboardMeta } from '../lib/master-data/types'
+import { useDashboardMetaContext } from '../components/dashboard/DashboardDataProvider'
+import { type DashboardMetaResponse, fetchDashboardMeta } from '../lib/dashboard-data'
 
-export type DashboardMetaResponse = DashboardMeta & { availableLotteryEventIds?: number[] }
+export type { DashboardMetaResponse }
 
 export const useDashboardMeta = () => {
+  const ctx = useDashboardMetaContext()
+  const hasProvider = ctx !== null
   const [data, setData] = useState<DashboardMetaResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<Error | null>(null)
 
   useEffect(() => {
+    if (hasProvider) return
+    let cancelled = false
+
     const fetchData = async () => {
       try {
         setIsLoading(true)
-        const response = await fetch('/api/dashboard-meta')
-        if (!response.ok) {
-          throw new Error('Failed to fetch dashboard meta')
-        }
-        const json: DashboardMetaResponse = await response.json()
-        setData(json)
+        const json = await fetchDashboardMeta()
+        if (!cancelled) setData(json)
       } catch (e) {
-        setError(e instanceof Error ? e : new Error('Unknown error'))
+        if (!cancelled) {
+          setError(e instanceof Error ? e : new Error('Unknown error'))
+        }
       } finally {
-        setIsLoading(false)
+        if (!cancelled) setIsLoading(false)
       }
     }
 
     void fetchData()
-  }, [])
+    return () => {
+      cancelled = true
+    }
+  }, [hasProvider])
+
+  if (ctx !== null) {
+    return { data: ctx.data, isLoading: ctx.isLoading, error: ctx.error }
+  }
 
   return { data, isLoading, error }
 }

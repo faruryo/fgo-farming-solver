@@ -54,9 +54,11 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 import { sendNotification, setVapidDetails, WebPushError } from 'web-push'
+import type { PushSubscription, RequestOptions, SendResult } from 'web-push'
 
 import { generateAutoTasks } from '../lib/todo/auto-generate'
 import { buildEventShopTaskId } from '../lib/todo/period'
+import { isValidPushEndpoint } from '../lib/todo/push-endpoint'
 import type { DashboardEvent, DashboardMeta } from '../lib/master-data/types'
 import type { PushSubscriptionRow, TodoSettings, TodoTask } from '../types/todo'
 
@@ -67,6 +69,7 @@ const CLOUD_SAVE_NAMESPACE_ID = 'c621d47e509445a3a7f713702b3cb07e'
 const MASTER_DATA_NAMESPACE_ID = '306bbe537e9d4907809f82468df500e4'
 const DASHBOARD_META_KEY = 'dashboard_meta'
 const VAPID_SUBJECT = 'https://fgo-farming-solver.faru.jp'
+export const SEND_NOTIFICATION_TIMEOUT_MS = 10_000
 
 const THRESHOLD_MS: Record<TodoTask['category'], number> = {
   // デイリーは就寝前かつ実締切前(21:59 JST〜)に受け取れるよう2時間前
@@ -82,6 +85,10 @@ const DEFAULT_SETTINGS: TodoSettings = {
   autoWeekly: true,
   autoEvent: true,
 }
+
+const VALID_TASK_CATEGORIES = new Set<string>(['daily', 'weekly', 'event', 'custom'])
+
+export const MAX_CUSTOM_CANDIDATES_PER_USER = 50
 
 // ── wrangler CLI ラッパー ────────────────────────────────────────────
 // execFileSync(argv 配列)で呼ぶことでシェルを介さず、SQL 文字列に含まれ得る
@@ -127,7 +134,7 @@ const kvGetRemote = (namespaceId: string, key: string): string | null => {
  * 制御する Cloud Save から来るため、そのまま SQL 文へ埋め込むとインジェクションの
  * 経路になり得る。防御的に必ずこの関数を通す。
  */
-const sqlStr = (value: string): string => `'${value.replace(/'/g, "''")}'`
+export const sqlStr = (value: string): string => `'${String(value).replace(/'/g, "''")}'`
 
 // ── D1: push_subscriptions ───────────────────────────────────────────
 
@@ -171,54 +178,92 @@ const fetchEvents = (): DashboardEvent[] => {
   }
 }
 
-interface CloudSaveEnvelope {
-  storage?: Record<string, string>
-}
-
 interface UserTodoData {
   settings: TodoSettings
   tasks: TodoTask[]
 }
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export const isValidTodoTask = (value: unknown): value is TodoTask => {
+  if (!isPlainObject(value)) return false
+  return (
+    typeof value.id === 'string' &&
+    value.id.trim().length > 0 &&
+    typeof value.title === 'string' &&
+    typeof value.category === 'string' &&
+    VALID_TASK_CATEGORIES.has(value.category) &&
+    typeof value.deadline === 'string' &&
+    typeof value.completed === 'boolean' &&
+    (value.completedAt === undefined || typeof value.completedAt === 'string')
+  )
+}
+
+const parseTodoSettings = (rawSettings: unknown, userId: string): TodoSettings => {
+  if (typeof rawSettings !== 'string') return DEFAULT_SETTINGS
+  try {
+    const parsed: unknown = JSON.parse(rawSettings)
+    if (!isPlainObject(parsed)) {
+      console.warn(`cloud:${userId} todoSettings is not a plain object; using defaults`)
+      return DEFAULT_SETTINGS
+    }
+    return {
+      autoDaily: typeof parsed.autoDaily === 'boolean' ? parsed.autoDaily : DEFAULT_SETTINGS.autoDaily,
+      autoWeekly: typeof parsed.autoWeekly === 'boolean' ? parsed.autoWeekly : DEFAULT_SETTINGS.autoWeekly,
+      autoEvent: typeof parsed.autoEvent === 'boolean' ? parsed.autoEvent : DEFAULT_SETTINGS.autoEvent,
+    }
+  } catch (e) {
+    console.warn(`cloud:${userId} todoSettings malformed; using defaults:`, e)
+    return DEFAULT_SETTINGS
+  }
+}
+
+const parseTodoTasks = (rawState: unknown, userId: string): TodoTask[] => {
+  if (typeof rawState !== 'string') return []
+  try {
+    const parsed: unknown = JSON.parse(rawState)
+    if (!Array.isArray(parsed)) {
+      console.warn(`cloud:${userId} todoState is not an array; treating as empty`)
+      return []
+    }
+    const validTasks = parsed.filter(isValidTodoTask)
+    const droppedCount = parsed.length - validTasks.length
+    if (droppedCount > 0) {
+      console.warn(`cloud:${userId} dropped ${droppedCount} invalid todoState entry(ies)`)
+    }
+    return validTasks
+  } catch (e) {
+    console.warn(`cloud:${userId} todoState malformed; treating as empty:`, e)
+    return []
+  }
+}
+
 /**
- * cloud:<userId> を読み、todoSettings/todoState を取り出す。
+ * cloud:<userId> の生 JSON を解釈し、設定とタスク一覧を取り出す。
  * 欠落・破損はいずれも安全側（未同期扱い＝デフォルト設定 / 空タスク）に倒す。
  */
-const fetchUserTodoData = (userId: string): UserTodoData => {
-  const raw = kvGetRemote(CLOUD_SAVE_NAMESPACE_ID, `cloud:${userId}`)
+export const parseUserTodoData = (raw: string | null, userId: string): UserTodoData => {
   if (raw === null) return { settings: DEFAULT_SETTINGS, tasks: [] }
 
-  let storage: Record<string, string>
+  let storage: Record<string, unknown>
   try {
-    storage = (JSON.parse(raw) as CloudSaveEnvelope).storage ?? {}
+    const envelope: unknown = JSON.parse(raw)
+    storage = isPlainObject(envelope) && isPlainObject(envelope.storage) ? envelope.storage : {}
   } catch (e) {
     console.warn(`cloud:${userId} is not valid JSON; treating as no data:`, e)
     return { settings: DEFAULT_SETTINGS, tasks: [] }
   }
 
-  let settings: TodoSettings
-  if (typeof storage.todoSettings === 'string') {
-    try {
-      settings = { ...DEFAULT_SETTINGS, ...(JSON.parse(storage.todoSettings) as Partial<TodoSettings>) }
-    } catch (e) {
-      console.warn(`cloud:${userId} todoSettings malformed; using defaults:`, e)
-      settings = DEFAULT_SETTINGS
-    }
-  } else {
-    settings = DEFAULT_SETTINGS
+  return {
+    settings: parseTodoSettings(storage.todoSettings, userId),
+    tasks: parseTodoTasks(storage.todoState, userId),
   }
+}
 
-  let tasks: TodoTask[] = []
-  if (typeof storage.todoState === 'string') {
-    try {
-      const parsed = JSON.parse(storage.todoState) as unknown
-      if (Array.isArray(parsed)) tasks = parsed as TodoTask[]
-    } catch (e) {
-      console.warn(`cloud:${userId} todoState malformed; treating as empty:`, e)
-    }
-  }
-
-  return { settings, tasks }
+const fetchUserTodoData = (userId: string): UserTodoData => {
+  const raw = kvGetRemote(CLOUD_SAVE_NAMESPACE_ID, `cloud:${userId}`)
+  return parseUserTodoData(raw, userId)
 }
 
 // ── 通知対象判定 ──────────────────────────────────────────────────────
@@ -259,8 +304,9 @@ export const buildCandidates = (params: {
 }): NotificationCandidate[] => {
   const { nowMs, settings, tasks, events } = params
   const candidates: NotificationCandidate[] = []
+  const validTasks = tasks.filter(isValidTodoTask)
 
-  const existingById = new Map(tasks.map((t) => [t.id, t]))
+  const existingById = new Map(validTasks.map((t) => [t.id, t]))
   // todoState に存在しない自動生成タスクも未完了とみなす（design.md「未生成＝未完了」）。
   const isIncomplete = (id: string): boolean => {
     const existing = existingById.get(id)
@@ -287,17 +333,131 @@ export const buildCandidates = (params: {
   }
 
   // カスタムタスクは autoX トグルの対象外。D1 に購読レコードがあること自体が配信条件。
-  for (const task of tasks) {
+  let customCandidateCount = 0
+  for (const task of validTasks) {
     if (task.category !== 'custom' || task.completed) continue
     const deadlineMs = new Date(task.deadline).getTime()
     if (!isDueForNotification(deadlineMs, THRESHOLD_MS.custom, nowMs)) continue
+    if (customCandidateCount >= MAX_CUSTOM_CANDIDATES_PER_USER) {
+      console.warn(`Custom notification candidate limit (${MAX_CUSTOM_CANDIDATES_PER_USER}) reached; skipping remaining`)
+      break
+    }
+    customCandidateCount++
     candidates.push({ notificationKey: task.id, title: `${task.title} の期限が近づいています！` })
   }
 
   return candidates
 }
 
+export type SendNotificationFn = (
+  subscription: PushSubscription,
+  payload?: string | Buffer | null,
+  options?: RequestOptions
+) => Promise<SendResult>
+
+/**
+ * 送信直前の多層防御として endpoint を再検証し、タイムアウト付きで Web Push を送る。
+ * 不正なレガシー行に対してはネットワーク通信を行わず false を返してスキップする。
+ */
+export const sendValidatedNotification = async (
+  sub: Pick<PushSubscriptionRow, 'endpoint' | 'p256dh' | 'auth'>,
+  payload: string,
+  sender: SendNotificationFn = sendNotification
+): Promise<boolean> => {
+  if (!isValidPushEndpoint(sub.endpoint)) {
+    return false
+  }
+  const canonicalEndpoint = new URL(sub.endpoint).href
+  await sender(
+    { endpoint: canonicalEndpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+    payload,
+    { timeout: SEND_NOTIFICATION_TIMEOUT_MS }
+  )
+  return true
+}
+
 // ── メイン ────────────────────────────────────────────────────────────
+
+interface SubscriptionProcessCounts {
+  sentCount: number
+  expiredCleanedCount: number
+  failedCount: number
+}
+
+const processSubscription = async (
+  sub: PushSubscriptionRow,
+  params: { nowMs: number; events: DashboardEvent[] }
+): Promise<SubscriptionProcessCounts> => {
+  if (!isValidPushEndpoint(sub.endpoint)) {
+    console.warn(`Skip invalid push endpoint for sub=${sub.id}`)
+    return { sentCount: 0, expiredCleanedCount: 0, failedCount: 0 }
+  }
+
+  let sentCount = 0
+  let expiredCleanedCount = 0
+  let failedCount = 0
+
+  const { settings, tasks } = fetchUserTodoData(sub.user_id)
+
+  // D1 に購読レコードが存在すること自体が配信条件（pushEnabled は端末ローカル専用
+  // キーに分離済みのため KV からは参照しない。openspec/changes/push-settings-isolation）。
+  const candidates = buildCandidates({ nowMs: params.nowMs, settings, tasks, events: params.events })
+  for (const candidate of candidates) {
+    const won = tryClaimNotification(sub.id, candidate.notificationKey)
+    if (!won) {
+      console.log(`Skip (already sent) key=${candidate.notificationKey} sub=${sub.id}`)
+      continue
+    }
+
+    try {
+      const sent = await sendValidatedNotification(
+        sub,
+        JSON.stringify({ title: candidate.title, body: '', url: '/' })
+      )
+      if (!sent) {
+        console.warn(`Skip invalid push endpoint for sub=${sub.id}`)
+        break
+      }
+      sentCount++
+      console.log(`Sent key=${candidate.notificationKey} sub=${sub.id}`)
+    } catch (e) {
+      const statusCode = e instanceof WebPushError ? e.statusCode : undefined
+      if (statusCode === 404 || statusCode === 410) {
+        console.log(`Subscription ${sub.id} expired (status ${statusCode}); deleting subscription + log rows`)
+        deleteExpiredSubscription(sub.id)
+        expiredCleanedCount++
+        break // この購読は死んでいるので残りの candidate も送らない
+      }
+      failedCount++
+      console.error(`Failed to send key=${candidate.notificationKey} sub=${sub.id}:`, e)
+    }
+  }
+
+  return { sentCount, expiredCleanedCount, failedCount }
+}
+
+export const processSubscriptions = async (
+  subscriptions: PushSubscriptionRow[],
+  processOne: (sub: PushSubscriptionRow) => Promise<SubscriptionProcessCounts>
+): Promise<SubscriptionProcessCounts> => {
+  let sentCount = 0
+  let expiredCleanedCount = 0
+  let failedCount = 0
+
+  for (const sub of subscriptions) {
+    try {
+      const result = await processOne(sub)
+      sentCount += result.sentCount
+      expiredCleanedCount += result.expiredCleanedCount
+      failedCount += result.failedCount
+    } catch (e) {
+      failedCount++
+      console.error(`Failed to process subscription sub=${sub.id}:`, e)
+    }
+  }
+
+  return { sentCount, expiredCleanedCount, failedCount }
+}
 
 async function main() {
   const nowMs = Date.now()
@@ -321,47 +481,19 @@ async function main() {
   const events = fetchEvents()
   console.log(`Fetched ${events.length} dashboard event(s) for event-shop deadline checks`)
 
-  let sentCount = 0
-  let expiredCleanedCount = 0
-  let failedCount = 0
-
-  for (const sub of subscriptions) {
-    const { settings, tasks } = fetchUserTodoData(sub.user_id)
-
-    // D1 に購読レコードが存在すること自体が配信条件（pushEnabled は端末ローカル専用
-    // キーに分離済みのため KV からは参照しない。openspec/changes/push-settings-isolation）。
-    const candidates = buildCandidates({ nowMs, settings, tasks, events })
-    for (const candidate of candidates) {
-      const won = tryClaimNotification(sub.id, candidate.notificationKey)
-      if (!won) {
-        console.log(`Skip (already sent) key=${candidate.notificationKey} sub=${sub.id}`)
-        continue
-      }
-
-      try {
-        await sendNotification(
-          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-          JSON.stringify({ title: candidate.title, body: '', url: '/' })
-        )
-        sentCount++
-        console.log(`Sent key=${candidate.notificationKey} sub=${sub.id}`)
-      } catch (e) {
-        const statusCode = e instanceof WebPushError ? e.statusCode : undefined
-        if (statusCode === 404 || statusCode === 410) {
-          console.log(`Subscription ${sub.id} expired (status ${statusCode}); deleting subscription + log rows`)
-          deleteExpiredSubscription(sub.id)
-          expiredCleanedCount++
-          break // この購読は死んでいるので残りの candidate も送らない
-        }
-        failedCount++
-        console.error(`Failed to send key=${candidate.notificationKey} sub=${sub.id}:`, e)
-      }
+  let skippedInvalidCount = 0
+  const { sentCount, expiredCleanedCount, failedCount } = await processSubscriptions(subscriptions, (sub) => {
+    if (!isValidPushEndpoint(sub.endpoint)) {
+      console.warn(`Skip invalid push endpoint for sub=${sub.id}`)
+      skippedInvalidCount++
+      return Promise.resolve({ sentCount: 0, expiredCleanedCount: 0, failedCount: 0 })
     }
-  }
+    return processSubscription(sub, { nowMs, events })
+  })
 
   console.log(
     `[send-todo-notifications] done. subscriptions=${subscriptions.length} sent=${sentCount} ` +
-      `expiredCleaned=${expiredCleanedCount} failed=${failedCount}`
+      `expiredCleaned=${expiredCleanedCount} skippedInvalid=${skippedInvalidCount} failed=${failedCount}`
   )
 }
 

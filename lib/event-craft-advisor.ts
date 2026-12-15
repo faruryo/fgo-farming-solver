@@ -93,7 +93,55 @@ type SolverContext = {
   eligibleRecipeIds?: Set<string>
 }
 
-const baseValuesCache = new WeakMap<object, Map<string, Map<string, number>>>()
+const baseValuesCache = new WeakMap<Drops, Map<string, Map<string, number>>>()
+const singleItemUnitCostCache = new WeakMap<
+  Drops,
+  Map<string, Map<string, number>>
+>()
+
+const buildSortedQuestKey = (questIds: string[]): string =>
+  questIds
+    .slice()
+    .sort((a, b) => a.localeCompare(b))
+    .join(',')
+
+const getSingleItemCostMap = (
+  drops: Drops,
+  mode: DenominatorMode,
+  questKey: string,
+): Map<string, number> => {
+  let dropsCache = singleItemUnitCostCache.get(drops)
+  if (!dropsCache) {
+    dropsCache = new Map()
+    singleItemUnitCostCache.set(drops, dropsCache)
+  }
+  const modeQuestKey = `${mode}:${questKey}`
+  let itemCosts = dropsCache.get(modeQuestKey)
+  if (!itemCosts) {
+    itemCosts = new Map()
+    dropsCache.set(modeQuestKey, itemCosts)
+  }
+  return itemCosts
+}
+
+const getCachedSingleItemUnitCost = (
+  drops: Drops,
+  questIds: string[],
+  mode: DenominatorMode,
+  itemId: string,
+  itemsWithDropData: Set<string>,
+  itemCostMap: Map<string, number>,
+): number => {
+  if (!itemsWithDropData.has(itemId)) return 0
+  const cachedIsolated = itemCostMap.get(itemId)
+  if (cachedIsolated != null) return cachedIsolated
+  const needMap: Record<string, number> = {}
+  Reflect.set(needMap, itemId, 1)
+  const singleCost = continuousOptimalCost(drops, needMap, questIds, mode)
+  const value = Number.isFinite(singleCost) ? singleCost : 0
+  itemCostMap.set(itemId, value)
+  return value
+}
 
 export type SingleItemBaseValuesOptions = {
   recipes?: readonly EventCraftRecipe[]
@@ -107,10 +155,7 @@ export const computeSingleItemBaseValues = (
   options?: SingleItemBaseValuesOptions,
 ): Map<string, number> => {
   const recipes = options?.recipes ?? EVENT_CRAFT_RECIPES_2026
-  const questKey = questIds
-    .slice()
-    .sort((a, b) => a.localeCompare(b))
-    .join(',')
+  const questKey = buildSortedQuestKey(questIds)
   const recipeKey = recipes
     .map((r) => {
       const yields = getRecipeYields(r, recipes)
@@ -123,11 +168,10 @@ export const computeSingleItemBaseValues = (
     .join(',')
   const cacheKey = `${mode}:${questKey}:${recipeKey}`
 
-  const cacheTarget = drops.drop_rates ?? drops
-  let dropsCache = baseValuesCache.get(cacheTarget)
+  let dropsCache = baseValuesCache.get(drops)
   if (!dropsCache) {
     dropsCache = new Map()
-    baseValuesCache.set(cacheTarget, dropsCache)
+    baseValuesCache.set(drops, dropsCache)
   }
 
   const cached = dropsCache.get(cacheKey)
@@ -136,25 +180,24 @@ export const computeSingleItemBaseValues = (
   const dropDataSet =
     options?.itemsWithDropData ??
     new Set(drops.drop_rates.map((dr) => dr.item_id))
-  const isolatedCost = new Map<string, number>()
-  const costOf = (shortId: string): number => {
-    if (!dropDataSet.has(shortId)) return 0
-    const cachedIsolated = isolatedCost.get(shortId)
-    if (cachedIsolated != null) return cachedIsolated
-    const needMap: Record<string, number> = {}
-    Reflect.set(needMap, shortId, 1)
-    const singleCost = continuousOptimalCost(drops, needMap, questIds, mode)
-    const value = Number.isFinite(singleCost) ? singleCost : 0
-    isolatedCost.set(shortId, value)
-    return value
-  }
+  const itemCostMap = getSingleItemCostMap(drops, mode, questKey)
 
   const values = new Map<string, number>()
   for (const recipe of recipes) {
     const yields = getRecipeYields(recipe, recipes)
     let basket = 0
     for (const [shortId, y] of Object.entries(yields)) {
-      if (y > 0) basket += costOf(shortId) * y
+      if (y > 0) {
+        basket +=
+          getCachedSingleItemUnitCost(
+            drops,
+            questIds,
+            mode,
+            shortId,
+            dropDataSet,
+            itemCostMap,
+          ) * y
+      }
     }
     values.set(recipe.id, basket)
   }
@@ -499,20 +542,40 @@ const subtractCraftYieldsFromNeed = (
   return next
 }
 
-const calculateAllocatedDeficitSavings = (
-  ctx: SolverContext,
-  deficitCounts: Map<string, number>,
-  optimalCost: number,
-): Map<string, { totalSaved: number; unitSaved: number }> => {
-  const savings = new Map<string, { totalSaved: number; unitSaved: number }>()
-  const allowedQuestsList = Array.from(ctx.allowedQuests)
+type DeficitSaving = { totalSaved: number; unitSaved: number }
 
-  for (const recipe of ctx.recipes) {
+const hasPositiveDeficit = (deficitCounts: Map<string, number>): boolean => {
+  for (const count of deficitCounts.values()) {
+    if (count > 0) return true
+  }
+  return false
+}
+
+const createZeroSavings = (
+  recipes: readonly EventCraftRecipe[],
+): Map<string, DeficitSaving> =>
+  new Map(recipes.map((r) => [r.id, { totalSaved: 0, unitSaved: 0 }]))
+
+const evaluateDeficitSavings = (
+  ctx: SolverContext,
+  recipes: readonly EventCraftRecipe[],
+  deficitCounts: Map<string, number>,
+  residualCost: number,
+  stopOnFirstZero: boolean,
+): {
+  allocatedSavings: Map<string, DeficitSaving>
+  firstZeroSaving: EventCraftRecipe | undefined
+} => {
+  const allocatedSavings = new Map<string, DeficitSaving>()
+  const allowedQuestsList = Array.from(ctx.allowedQuests)
+  let firstZeroSaving: EventCraftRecipe | undefined
+
+  for (const recipe of recipes) {
     const count = deficitCounts.get(recipe.id) ?? 0
-    if (count > 0 && Number.isFinite(optimalCost)) {
+    if (count > 0 && Number.isFinite(residualCost)) {
       const withoutRecipeNeed = subtractCraftYieldsFromNeed(
         ctx.fullNeed,
-        ctx.recipes,
+        recipes,
         deficitCounts,
         recipe.id,
       )
@@ -522,17 +585,23 @@ const calculateAllocatedDeficitSavings = (
         allowedQuestsList,
         ctx.mode,
       )
-      const totalSaved = Math.max(0, costWithout - optimalCost)
-      savings.set(recipe.id, {
+      const totalSaved = Math.max(0, costWithout - residualCost)
+      allocatedSavings.set(recipe.id, {
         totalSaved,
         unitSaved: totalSaved / count,
       })
+      if (costWithout - residualCost <= EPSILON) {
+        firstZeroSaving ??= recipe
+        if (stopOnFirstZero) {
+          return { allocatedSavings, firstZeroSaving }
+        }
+      }
     } else {
-      savings.set(recipe.id, { totalSaved: 0, unitSaved: 0 })
+      allocatedSavings.set(recipe.id, { totalSaved: 0, unitSaved: 0 })
     }
   }
 
-  return savings
+  return { allocatedSavings, firstZeroSaving }
 }
 
 const buildAllocations = (
@@ -693,37 +762,17 @@ const dropDeficitsThatDoNotReduceResidual = (
   return { counts, dropped }
 }
 
-const findFirstZeroSavingRecipe = (
-  ctx: SolverContext,
-  recipes: readonly EventCraftRecipe[],
-  deficitCounts: Map<string, number>,
-  residualCost: number,
-): EventCraftRecipe | undefined => {
-  const allowedQuestsList = Array.from(ctx.allowedQuests)
-  for (const recipe of recipes) {
-    const count = deficitCounts.get(recipe.id) ?? 0
-    if (count <= 0) continue
-    const withoutRecipeNeed = subtractCraftYieldsFromNeed(
-      ctx.fullNeed,
-      recipes,
-      deficitCounts,
-      recipe.id,
-    )
-    const costWithout = continuousOptimalCost(
-      ctx.drops,
-      withoutRecipeNeed,
-      allowedQuestsList,
-      ctx.mode,
-    )
-    if (costWithout - residualCost <= EPSILON) return recipe
-  }
-}
-
 const evaluateDeficitPlan = (
   ctx: SolverContext,
   deficitCounts: Map<string, number>,
   recipes: readonly EventCraftRecipe[],
 ) => {
+  if (!hasPositiveDeficit(deficitCounts)) {
+    return {
+      residualCost: ctx.baselineCost,
+      allocatedSavings: createZeroSavings(recipes),
+    }
+  }
   const remainingNeed = subtractCraftYieldsFromNeed(
     ctx.fullNeed,
     recipes,
@@ -735,10 +784,12 @@ const evaluateDeficitPlan = (
     Array.from(ctx.allowedQuests),
     ctx.mode,
   )
-  const allocatedSavings = calculateAllocatedDeficitSavings(
+  const { allocatedSavings } = evaluateDeficitSavings(
     ctx,
+    recipes,
     deficitCounts,
     residualCost,
+    false,
   )
   return { residualCost, allocatedSavings }
 }
@@ -746,12 +797,21 @@ const evaluateDeficitPlan = (
 // ponytail: at most 4 Stage1 solves; do not ban unless another solve can reallocate
 const MAX_STAGE1_SOLVES = 4
 
+type Stage1RetryResult = {
+  deficitCounts: Map<string, number>
+  residualCost: number
+  allocatedSavings: Map<string, DeficitSaving>
+}
+
 const solveStage1WithRetries = (
   ctx: SolverContext,
   recipes: readonly EventCraftRecipe[],
-): Map<string, number> => {
+): Stage1RetryResult => {
   const banned = new Set<string>()
   let deficitCounts = new Map(recipes.map((r) => [r.id, 0]))
+  let residualCost = ctx.baselineCost
+  let allocatedSavings = createZeroSavings(recipes)
+
   for (let i = 0; i < MAX_STAGE1_SOLVES; i++) {
     const stageCtx: SolverContext = {
       ...ctx,
@@ -763,27 +823,36 @@ const solveStage1WithRetries = (
     deficitCounts = new Map(
       recipes.map((r) => [r.id, solved.deficitCounts.get(r.id) ?? 0]),
     )
+    if (!hasPositiveDeficit(deficitCounts)) {
+      residualCost = ctx.baselineCost
+      allocatedSavings = createZeroSavings(recipes)
+      break
+    }
     const remainingNeed = subtractCraftYieldsFromNeed(
       ctx.fullNeed,
       recipes,
       deficitCounts,
     )
-    const residualCost = continuousOptimalCost(
+    residualCost = continuousOptimalCost(
       ctx.drops,
       remainingNeed,
       Array.from(ctx.allowedQuests),
       ctx.mode,
     )
-    const zeroSaving = findFirstZeroSavingRecipe(
+    const canRetry = i + 1 < MAX_STAGE1_SOLVES
+    const evaluated = evaluateDeficitSavings(
       ctx,
       recipes,
       deficitCounts,
       residualCost,
+      canRetry,
     )
-    if (!zeroSaving || i + 1 >= MAX_STAGE1_SOLVES) break
-    banned.add(zeroSaving.id)
+    allocatedSavings = evaluated.allocatedSavings
+    if (!evaluated.firstZeroSaving || !canRetry) break
+    banned.add(evaluated.firstZeroSaving.id)
   }
-  return deficitCounts
+
+  return { deficitCounts, residualCost, allocatedSavings }
 }
 
 const executeSolveStages = (
@@ -793,16 +862,18 @@ const executeSolveStages = (
   recipes: readonly EventCraftRecipe[],
   exhaust: boolean,
 ) => {
-  let deficitCounts = solveStage1WithRetries(ctx, recipes)
-  let plan = evaluateDeficitPlan(ctx, deficitCounts, recipes)
+  let { deficitCounts, residualCost, allocatedSavings } =
+    solveStage1WithRetries(ctx, recipes)
   const pruned = dropDeficitsThatDoNotReduceResidual(
     recipes,
     deficitCounts,
-    plan.allocatedSavings,
+    allocatedSavings,
   )
   if (pruned.dropped) {
     deficitCounts = pruned.counts
-    plan = evaluateDeficitPlan(ctx, deficitCounts, recipes)
+    const reevaluated = evaluateDeficitPlan(ctx, deficitCounts, recipes)
+    residualCost = reevaluated.residualCost
+    allocatedSavings = reevaluated.allocatedSavings
   }
   const remaining = calculateRemainingIngredients(
     ownedIngredients,
@@ -819,11 +890,11 @@ const executeSolveStages = (
     recipes,
     deficitCounts,
     surplusCounts,
-    plan.allocatedSavings,
+    allocatedSavings,
     singleItemBaseValues,
     ctx.farmableNeed,
   )
-  return { allocated, optimalCost: plan.residualCost }
+  return { allocated, optimalCost: residualCost }
 }
 
 export const solveEventCraftAllocation = (
@@ -905,16 +976,24 @@ const computeSingleItemUnitCosts = (
   itemIds: Iterable<string>,
   itemsWithDropData: Set<string>,
 ): Map<string, number> => {
+  const itemCostMap = getSingleItemCostMap(
+    drops,
+    mode,
+    buildSortedQuestKey(questIds),
+  )
   const costs = new Map<string, number>()
   for (const itemId of itemIds) {
-    if (!itemsWithDropData.has(itemId)) {
-      costs.set(itemId, 0)
-      continue
-    }
-    const need: Record<string, number> = {}
-    Reflect.set(need, itemId, 1)
-    const cost = continuousOptimalCost(drops, need, questIds, mode)
-    costs.set(itemId, Number.isFinite(cost) ? cost : 0)
+    costs.set(
+      itemId,
+      getCachedSingleItemUnitCost(
+        drops,
+        questIds,
+        mode,
+        itemId,
+        itemsWithDropData,
+        itemCostMap,
+      ),
+    )
   }
   return costs
 }

@@ -76,3 +76,6 @@ jobs:
 
       - name: Build
         run: pnpm run build
+
+      - name: Smoke test Workers runtime
+        run: pnpm run smoke:worker

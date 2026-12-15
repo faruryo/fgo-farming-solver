@@ -507,7 +507,7 @@ describe('solver equivalence and edge cases', () => {
     expect(skippedRes.skipped_items).toEqual(['nonexistent_item'])
   })
 
-  it('preserves first-match actualCount semantics and drop_rates order on duplicate pairs', () => {
+  it('aggregates duplicate (quest_id, item_id) drop_rates consistently across LP, item counts, and result.drop_rates', () => {
     const drops: Drops = {
       items: [
         { id: 'i1', name: 'Item 1', category: 'bronze' },
@@ -519,11 +519,13 @@ describe('solver equivalence and edge cases', () => {
       drop_rates: [
         { quest_id: 'q1', item_id: 'i1', drop_rate: 0.5 },
         { quest_id: 'q1', item_id: 'i2', drop_rate: 0.25 },
-        // Duplicate (q1, i1) entry with a different rate; actualCount uses first match (0.5)
+        // Duplicate (q1, i1) entry sums with the first entry: 0.5 + 1.0 = 1.5
         { quest_id: 'q1', item_id: 'i1', drop_rate: 1.0 },
       ],
       campaigns: [],
     } as unknown as Drops
+
+    const originalDropRates = drops.drop_rates.map((dr) => ({ ...dr }))
 
     const res = solve(drops, {
       objective: 'ap',
@@ -531,15 +533,56 @@ describe('solver equivalence and edge cases', () => {
       quests: ['q1'],
     })
     expect(res.quests).toHaveLength(1)
-    expect(res.quests[0].lap).toBe(10)
-    // First-match rate 0.5 * 10 = 5 (not 1.0 * 10 = 10)
-    expect(res.items.find((i) => i.id === 'i1')?.count).toBe(5)
-    expect(res.items.find((i) => i.id === 'i2')?.count).toBe(3)
+    // ceil(10 / 1.5) = 7 laps
+    expect(res.quests[0].lap).toBe(7)
+    // 1.5 * 7 = 10.5 -> Math.round = 11 (>= 10 requested)
+    expect(res.items.find((i) => i.id === 'i1')?.count).toBe(11)
+    // 0.25 * 7 = 1.75 -> Math.round = 2
+    expect(res.items.find((i) => i.id === 'i2')?.count).toBe(2)
+    // Aggregated in deterministic first-seen order
     expect(res.drop_rates.map((dr) => [dr.item_id, dr.drop_rate])).toEqual([
-      ['i1', 0.5],
+      ['i1', 1.5],
       ['i2', 0.25],
-      ['i1', 1.0],
     ])
+    // Does not mutate caller's drop_rates
+    expect(drops.drop_rates).toEqual(originalDropRates)
+  })
+
+  it('preserves floating-point precision when summing duplicate rows and ignores non-positive drop_rates', () => {
+    const drops: Drops = {
+      items: [
+        { id: 'i1', name: 'Item 1', category: 'bronze' },
+        { id: 'i_zero', name: 'Zero Item', category: 'bronze' },
+        { id: 'i_neg', name: 'Neg Item', category: 'bronze' },
+      ],
+      quests: [
+        { id: 'q1', section: 'Free', area: 'A', name: 'Quest 1', ap: 40 },
+      ],
+      drop_rates: [
+        { quest_id: 'q1', item_id: 'i1', drop_rate: 29.9992 },
+        { quest_id: 'q1', item_id: 'i1', drop_rate: 0 },
+        { quest_id: 'q1', item_id: 'i1', drop_rate: -5 },
+        { quest_id: 'q1', item_id: 'i1', drop_rate: 32 },
+        { quest_id: 'q1', item_id: 'i_zero', drop_rate: 0 },
+        { quest_id: 'q1', item_id: 'i_neg', drop_rate: -2 },
+      ],
+      campaigns: [],
+    } as unknown as Drops
+
+    const both = solveBoth(drops, {
+      objective: 'both',
+      items: { i1: 600, i_zero: 10, i_neg: 5 },
+      quests: ['q1'],
+    })
+
+    for (const res of [both.ap, both.lap]) {
+      expect(res.skipped_items).toEqual(['i_zero', 'i_neg'])
+      expect(res.quests).toHaveLength(1)
+      expect(res.quests[0].lap).toBe(10)
+      expect(res.items.find((i) => i.id === 'i1')?.count).toBe(Math.round((29.9992 + 32) * 10))
+      expect(res.drop_rates).toHaveLength(1)
+      expect(res.drop_rates[0].drop_rate).toBeCloseTo(29.9992 + 32, 10)
+    }
   })
 
   it('isolates skipped_items arrays between ap and lap results in solveBoth', () => {
