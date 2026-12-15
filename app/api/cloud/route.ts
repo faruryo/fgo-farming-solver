@@ -1,4 +1,9 @@
 import { auth } from '../../../lib/auth'
+import {
+  MAX_CLOUD_PAYLOAD_BYTES,
+  parseJsonObject,
+  readLimitedUtf8,
+} from '../../../lib/http/read-limited-utf8'
 import { saveSnapshot } from '../../../lib/progress/snapshot'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
 import { NextRequest } from 'next/server'
@@ -26,7 +31,11 @@ export async function GET() {
   if (data == null) {
     return Response.json({})
   }
-  const parsed = JSON.parse(data) as Record<string, unknown>
+  const parsed = parseJsonObject(data)
+  if (parsed === null) {
+    console.error('[api/cloud GET] corrupted KV data for key:', key)
+    return Response.json({ error: 'Corrupted cloud data' }, { status: 500 })
+  }
   console.log('[api/cloud GET] keys returned:', Object.keys(parsed))
   return Response.json(parsed)
 }
@@ -38,8 +47,16 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  const body = await readLimitedUtf8(req.body, MAX_CLOUD_PAYLOAD_BYTES)
+  if (body === null) {
+    return Response.json({ error: 'Payload too large' }, { status: 413 })
+  }
+  const parsed = parseJsonObject(body)
+  if (parsed === null) {
+    return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
+  }
+
   const key = `cloud:${session.user.id}`
-  const body = await req.text()
   console.log('[api/cloud POST] userId:', session.user.id, 'key:', key, 'body length:', body.length)
 
   const { env } = (await getCloudflareContext({ async: true })) as unknown as {

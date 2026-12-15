@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
-import { selectBaselineRow, fetchAllSnapshotsByPeriod } from './snapshot'
+import { describe, it, expect, vi } from 'vitest'
+import { selectBaselineRow, fetchAllSnapshotsByPeriod, saveSnapshot } from './snapshot'
+import { MAX_CLOUD_PAYLOAD_BYTES } from '../http/read-limited-utf8'
 import type { D1Database } from '@cloudflare/workers-types'
 
 // nowMs を固定して「targetMs に最も近い」行が選ばれることを検証する。
@@ -94,5 +95,37 @@ describe('fetchAllSnapshotsByPeriod (30/60/90日それぞれの候補選定)', (
     const db = makeMockDb([])
     const result = await fetchAllSnapshotsByPeriod(db, 'u1', NOW)
     expect(result).toEqual({ d30: null, d60: null, d90: null })
+  })
+})
+
+describe('saveSnapshot (ペイロードサイズ上限ガード)', () => {
+  it('上限以内のスナップショットは D1 に保存する', async () => {
+    const run = vi.fn().mockResolvedValue({ success: true })
+    const bind = vi.fn().mockReturnValue({ run })
+    const prepare = vi.fn().mockReturnValue({ bind })
+    const db = { prepare } as unknown as D1Database
+
+    await saveSnapshot(db, 'u1', { storage: { material: '{}' } })
+
+    expect(prepare).toHaveBeenCalledTimes(1)
+    expect(bind).toHaveBeenCalledTimes(1)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('上限を超える文字列・オブジェクトは D1 を呼ばずに拒否する', async () => {
+    const prepare = vi.fn()
+    const db = { prepare } as unknown as D1Database
+
+    const oversizedString = 'a'.repeat(MAX_CLOUD_PAYLOAD_BYTES + 1)
+    await expect(saveSnapshot(db, 'u1', oversizedString)).rejects.toThrow(
+      `Snapshot payload exceeds maximum size of ${MAX_CLOUD_PAYLOAD_BYTES} bytes`,
+    )
+
+    const oversizedObj = { pad: 'あ'.repeat(Math.ceil(MAX_CLOUD_PAYLOAD_BYTES / 3)) }
+    await expect(saveSnapshot(db, 'u1', oversizedObj)).rejects.toThrow(
+      `Snapshot payload exceeds maximum size of ${MAX_CLOUD_PAYLOAD_BYTES} bytes`,
+    )
+
+    expect(prepare).not.toHaveBeenCalled()
   })
 })

@@ -1,4 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types'
+import { MAX_CLOUD_PAYLOAD_BYTES } from '../http/read-limited-utf8'
 
 export type Snapshot = {
   id: string
@@ -41,6 +42,9 @@ export const saveSnapshot = async (
 ): Promise<void> => {
   const id = snapshotId(userId)
   const json = typeof data === 'string' ? data : JSON.stringify(data)
+  if (new TextEncoder().encode(json).byteLength > MAX_CLOUD_PAYLOAD_BYTES) {
+    throw new Error(`Snapshot payload exceeds maximum size of ${MAX_CLOUD_PAYLOAD_BYTES} bytes`)
+  }
   await db
     .prepare(
       `INSERT INTO state_snapshots (id, user_id, data, created_at)
