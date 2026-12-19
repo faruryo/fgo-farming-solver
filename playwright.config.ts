@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000'
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined
+
 export default defineConfig({
   testDir: './e2e',
   snapshotDir: './e2e/__snapshots__',
@@ -7,8 +10,11 @@ export default defineConfig({
   retries: 0,
   reporter: 'html',
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL,
     trace: 'on-first-retry',
+    launchOptions: executablePath
+      ? { executablePath, args: ['--no-sandbox', '--disable-setuid-sandbox'] }
+      : undefined,
   },
   projects: [
     {
@@ -18,7 +24,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'pnpm dev',
-    url: 'http://localhost:3000',
+    url: baseURL,
     reuseExistingServer: true,
     timeout: 120000,
   },

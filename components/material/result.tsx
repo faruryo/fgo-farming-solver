@@ -556,7 +556,7 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
                   <span
                     style={{
                       fontSize: 12,
-                      color: 'var(--gold2)',
+                      color: 'var(--gold)',
                       fontWeight: 600,
                       letterSpacing: '0.02em',
                     }}
@@ -566,7 +566,7 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
                 )}
                 {totalShort === 0 && totalStockShort === 0 && totalMet > 0 && (
                   <span
-                    style={{ fontSize: 12, color: '#60c890', fontWeight: 600 }}
+                    style={{ fontSize: 12, color: 'var(--green)', fontWeight: 600 }}
                   >
                     充足 {totalMet}種
                   </span>
@@ -610,7 +610,7 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
                   className="c-back-btn"
                   style={
                     stockEnabled
-                      ? { color: 'var(--gold2)', borderColor: 'var(--gold-dim)' }
+                      ? { color: 'var(--gold)', borderColor: 'var(--gold)' }
                       : undefined
                   }
                   onClick={() => setStockOpen(true)}

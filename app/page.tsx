@@ -64,7 +64,7 @@ function HomePageContent() {
                     alignItems: 'center',
                     padding: '6px 14px',
                     background: 'var(--gold)',
-                    color: '#1a1a2e',
+                    color: '#ffffff',
                     borderRadius: '6px',
                     fontSize: '13px',
                     fontWeight: 700,

@@ -113,7 +113,7 @@ const BoardViewSummary: React.FC<{
         <Badge variant="outline" className="font-mono">
           {unlockedCount} / {totalSquares} {t('board.summary.unlocked-unit', '解放')}
         </Badge>
-        <Badge variant="default" className="font-mono bg-amber-600 hover:bg-amber-600">
+        <Badge variant="default" className="font-mono bg-[var(--gold)] hover:bg-[var(--gold)] text-white">
           +{activeTargetCount} {t('board.summary.target-unit', '目標')}
         </Badge>
       </div>
