@@ -12,6 +12,7 @@ import {
   FarmingHistoryChart,
   HistoryItem,
   StockFilter,
+  isPartialSolve,
   isStock,
 } from '../../../components/farming/FarmingHistoryChart'
 import { formatDate, parseUtcDate } from '../../../lib/format-date'
@@ -323,6 +324,24 @@ export default function HistoryPage() {
                           >
                             {t('ストック込み')}
                           </Badge>
+                        ) : null}
+                        {isPartialSolve(item) || (item.stockSibling && isPartialSolve(item.stockSibling)) ? (
+                          <Tooltip>
+                            <TooltipTrigger render={<span />}>
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] whitespace-nowrap border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                              >
+                                {t('history-partial-badge', '一部素材を除外')}
+                              </Badge>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {t(
+                                'history-partial-badge-tooltip',
+                                '選択クエストでドロップしない一部素材を除いて計算した結果です。合計AP・周回数が少なくなるため、グラフの推移や達成予想日には含めていません。',
+                              )}
+                            </TooltipContent>
+                          </Tooltip>
                         ) : null}
                       </div>
                     </TableCell>

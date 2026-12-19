@@ -12,8 +12,10 @@ import { ResultAccordion } from './result-accordion'
 import { HistoryGraph } from '../dashboard/HistoryGraph'
 import { ResultStatsBar } from './ResultStatsBar'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs'
+import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
+import { AlertTriangle } from 'lucide-react'
 import { Item, Quest } from '../../interfaces/fgodrop'
 import { Result } from '../../interfaces/api'
 import { formatDate } from '../../lib/format-date'
@@ -28,9 +30,86 @@ const useIsMounted = () => {
   )
 }
 
+export type SkippedItemDisplay = {
+  id: string
+  name: string
+}
+
 type LocalResult = Omit<Result, 'items' | 'quests'> & {
   items: (Item & { count: number })[]
   quests: (Quest & { lap: number })[]
+  skippedItems?: SkippedItemDisplay[]
+}
+
+type SkippedItemEntry = {
+  id: string
+  name: string
+  count?: number
+}
+
+const resolveSkippedItemEntries = (result: LocalResult): SkippedItemEntry[] => {
+  const baseItems: SkippedItemDisplay[] =
+    result.skippedItems && result.skippedItems.length > 0
+      ? result.skippedItems
+      : (result.skipped_items ?? []).map((id) => ({ id, name: id }))
+
+  return baseItems.map((item) => {
+    const rawCount = result.params?.items?.[item.id]
+    const count = typeof rawCount === 'number' && rawCount > 0 ? rawCount : undefined
+    return {
+      id: item.id,
+      name: item.name || item.id,
+      count,
+    }
+  })
+}
+
+const SkippedItemsBanner = ({
+  entries,
+  allSkipped,
+}: {
+  entries: SkippedItemEntry[]
+  allSkipped: boolean
+}) => {
+  const { t } = useTranslation(['farming', 'common'])
+  if (entries.length === 0) return null
+
+  return (
+    <Alert className="rounded-xl border-amber-400/60 bg-amber-50/80 px-5 py-4 text-foreground dark:border-amber-500/40 dark:bg-amber-950/30 [&>svg]:text-amber-700 dark:[&>svg]:text-amber-400">
+      <AlertTriangle className="size-5 shrink-0" />
+      <AlertTitle className="font-semibold">
+        {t('skipped-items-title', '計算から除外されたアイテムがあります')}
+      </AlertTitle>
+      <AlertDescription className="mt-1 space-y-2 text-muted-foreground">
+        <p>
+          {allSkipped
+            ? t(
+                'skipped-items-all-excluded-description',
+                '選択したクエストでドロップする対象アイテムがなかったため、以下のアイテムが計算から除外されました。'
+              )
+            : t(
+                'skipped-items-description',
+                '選択したクエストでドロップしないため、以下のアイテムを除外して計算しました。'
+              )}
+        </p>
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          {entries.map((item) => (
+            <span
+              key={item.id}
+              className="inline-flex items-center rounded-md border border-border bg-card px-2.5 py-0.5 text-xs font-medium text-foreground tabular-nums"
+            >
+              {item.count != null
+                ? t('skipped-items-chip-with-count', '{{name}} (必要数: {{count}})', {
+                    name: item.name,
+                    count: item.count,
+                  })
+                : item.name}
+            </span>
+          ))}
+        </div>
+      </AlertDescription>
+    </Alert>
+  )
 }
 
 type CommonProps = {
@@ -82,12 +161,18 @@ const ResultPanel = ({
     yen
   )
 
+  const skippedEntries = resolveSkippedItemEntries(result)
+
   if (!result.quests || result.quests.length === 0) {
     return (
-      <>
-        <h1 className="text-2xl font-semibold my-8">{t('結果が見つかりませんでした')}</h1>
-        <p>{t('新しく追加された素材のためドロップ率のデータがない場合などがあります。')}</p>
-      </>
+      <div className="flex flex-col gap-6">
+        <h1 className="text-2xl font-semibold mt-8 mb-2">{t('結果が見つかりませんでした')}</h1>
+        {skippedEntries.length > 0 ? (
+          <SkippedItemsBanner entries={skippedEntries} allSkipped />
+        ) : (
+          <p>{t('新しく追加された素材のためドロップ率のデータがない場合などがあります。')}</p>
+        )}
+      </div>
     )
   }
 
@@ -102,6 +187,8 @@ const ResultPanel = ({
       )}
 
       {progressPanel}
+
+      <SkippedItemsBanner entries={skippedEntries} allSkipped={false} />
 
       <div className="c-card p-6 overflow-x-auto">
         <div className="c-settings-section-label mb-4 flex">

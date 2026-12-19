@@ -167,7 +167,13 @@
     "farming-result-visibility-toggle-aria": "公開・非公開の切り替え",
     "farming-result-visibility-update-error": "公開設定の更新に失敗しました",
     "farming-history-login-required": "計算履歴はログインすると使えます。ログインすると、周回計算の結果がアカウントに記録され、ここで一覧と推移を確認できます。",
-    "farming-history-login-link": "ログインする"
+    "farming-history-login-link": "ログインする",
+    "skipped-items-title": "計算から除外されたアイテムがあります",
+    "skipped-items-description": "選択したクエストでドロップしないため、以下のアイテムを除外して計算しました。",
+    "skipped-items-all-excluded-description": "選択したクエストでドロップする対象アイテムがなかったため、以下のアイテムが計算から除外されました。",
+    "skipped-items-chip-with-count": "{{name}} (必要数: {{count}})",
+    "history-partial-badge": "一部素材を除外",
+    "history-partial-badge-tooltip": "選択クエストでドロップしない一部素材を除いて計算した結果です。合計AP・周回数が少なくなるため、グラフの推移や達成予想日には含めていません。"
   },
   "items": {
     "title": "{{name}}のドロップ"
@@ -402,7 +408,8 @@
     "ストーム・ポッド消費なし期間中": "ストーム・ポッド消費なし期間中",
     "event-page-link": "イベントページ",
     "期限間近のタスク": "期限間近のタスク",
-    "history-period-insufficient": "この期間は記録が1件以下です"
+    "history-period-insufficient": "この期間は記録が1件以下です",
+    "history-partial-excluded-note": "一部素材を除いて計算した {{count}}件は、推移グラフ・予測に含めていません"
   },
   "quests": {
     "クエスト効率": "クエスト効率",

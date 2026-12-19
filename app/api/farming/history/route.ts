@@ -29,9 +29,10 @@ export async function GET() {
   try {
     const results = await db.prepare(
       // stock_included は result_data(常に BothResult)の params から抽出。マイグレーション不要。
-      // 旧データ(stockIncluded 無し)は NULL=falsy として扱われる。
+      // skipped_items_count は部分解判定用(BothResult: $.ap.skipped_items / 旧単一結果: $.skipped_items)。
+      // 旧データ(skipped_items 無し)は 0 として扱われる。
       // batch_id: 同一 UUID を持つ2行(目標A/B)をクライアント側でグルーピングするために返す。
-      "SELECT id, objective, target_items, total_ap, total_lap, quest_selection, batch_id, created_at, json_extract(result_data, '$.ap.params.stockIncluded') AS stock_included FROM farming_results WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 50"
+      "SELECT id, objective, target_items, total_ap, total_lap, quest_selection, batch_id, created_at, json_extract(result_data, '$.ap.params.stockIncluded') AS stock_included, COALESCE(json_array_length(result_data, '$.ap.skipped_items'), json_array_length(result_data, '$.skipped_items'), 0) AS skipped_items_count FROM farming_results WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 50"
     )
       .bind(session.user.id)
       .all()
