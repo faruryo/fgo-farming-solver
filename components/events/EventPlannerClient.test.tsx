@@ -606,6 +606,32 @@ describe('箱計画の入力の保存', () => {
   })
 })
 
+describe('箱計画の保存値にある、今の箱に無い素材', () => {
+  const event: EventPlannerEvent = {
+    ...boxEvent,
+    id: 80004,
+    lotteries: [0, 1, 2].map(boxIndex => ({ boxIndex, costPerBox: 250, contents: [{ itemId: 6501, num: 5, name: '英雄の証' }], rareRewards: [] })),
+  }
+  const store = (itemDemandInput: Record<string, string>) =>
+    localStorage.setItem(STORAGE_KEYS.EVENTS_BOX_PLAN, JSON.stringify({ 80004: { mode: 'items', itemDemandInput } }))
+
+  beforeEach(() => localStorage.clear())
+  afterEach(() => localStorage.clear())
+
+  it('欄に出ない素材の保存値は逆算の需要に数えない', async () => {
+    store({ 99999: '50' })
+    const stale = render(<EventPlannerClient event={event} />)
+    await waitFor(() => expect(screen.getByText('欲しい素材の個数')).toBeInTheDocument())
+    expect(screen.queryByText(/^必要最小箱数: /)).not.toBeInTheDocument()
+    stale.unmount()
+
+    store({ 6501: '7', 99999: '50' })
+    render(<EventPlannerClient event={event} />)
+    // 7 個は 5 個/箱の 2 箱で足りる。99999 が数えられていれば 3 箱（上限）になる
+    await waitFor(() => expect(screen.getByText('必要最小箱数: 2 箱')).toBeInTheDocument())
+  })
+})
+
 describe('readBoxPlan', () => {
   it('壊れた項目だけ初期値にし、ほかの項目の保存値は使う', () => {
     const plan = readBoxPlan({ ownedCurrency: 'x', openedBoxes: 2, mode: 'zzz', targetBoxes: 150.7 }, 11, true)

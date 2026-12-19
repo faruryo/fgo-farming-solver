@@ -140,12 +140,14 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
   // Parsed item demand Map (atlasId → qty), positive entries only
   const itemDemand = useMemo<Map<number, number>>(() => {
     const m = new Map<number, number>()
+    // 取り込み直しで箱の中身から消えた素材の保存値は、欄に出ないので需要にも数えない。
+    const selectable = new Set(selectableItems.map(i => i.id))
     for (const [idStr, qtyStr] of Object.entries(itemDemandInput)) {
       const qty = Number(qtyStr)
-      if (qty > 0) m.set(Number(idStr), qty)
+      if (qty > 0 && selectable.has(Number(idStr))) m.set(Number(idStr), qty)
     }
     return m
-  }, [itemDemandInput])
+  }, [itemDemandInput, selectableItems])
 
   // ── Derived: effective drop override ─────────────────────────────────────────
   const hasAtlasDrops = event.farmingNodes.some(n => n.drops.length > 0)
