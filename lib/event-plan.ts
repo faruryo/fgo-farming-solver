@@ -589,8 +589,9 @@ export const evaluateBoxes = (
   boxCount: number,
   ownedCurrency: number,
   itemDemand: Map<number, number>,
+  openedBoxes = 0,
 ): Omit<ReverseCalcResult, 'minBoxes'> => {
-  const boxLayer = calcBoxLayer(event, boxCount, ownedCurrency)
+  const boxLayer = calcBoxLayer(event, boxCount, ownedCurrency, openedBoxes)
   return { boxLayer, residualDemand: residualAfterBoxes(itemDemand, boxLayer.confirmedMaterials) }
 }
 
@@ -598,22 +599,34 @@ export const reverseCalcBoxes = (
   event: EventPlannerEvent,
   itemDemand: Map<number, number>,
   ownedCurrency = 0,
+  openedBoxes = 0,
 ): ReverseCalcResult => {
-  const maxBoxes = event.lotteries.length
+  const distinctCount = event.lotteries.length
+  const opened = Math.max(0, Math.floor(openedBoxes))
+  // minBoxes は開封済みを含む総箱数。種類数の範囲は 1 箱ずつ線形探索する。
+  const baseBoxes = Math.max(opened, distinctCount)
 
-  // 最小箱数を線形探索（ロト箱は最大でも 10〜20 程度なので O(N)で十分）
-  for (let n = 0; n <= maxBoxes; n++) {
-    const evaluation = evaluateBoxes(event, n, ownedCurrency, itemDemand)
+  for (let n = opened; n <= baseBoxes; n++) {
+    const evaluation = evaluateBoxes(event, n, ownedCurrency, itemDemand, opened)
     if (evaluation.residualDemand.size === 0) {
       return { minBoxes: n, ...evaluation }
     }
   }
 
-  // 最大箱数でも満たせない場合は最大箱数を返す
-  return {
-    minBoxes: maxBoxes,
-    ...evaluateBoxes(event, maxBoxes, ownedCurrency, itemDemand),
+  // 種類数を超える箱は最終箱の繰り返し。1 箱あたりの量から必要な追加箱数を閉形式で求める。
+  // 最終箱に無い素材は何箱開けても満たせないので、満たせる素材だけを基準にして残りは残余需要に残す。
+  let minBoxes = baseBoxes
+  if (event.unlimitedBoxes) {
+    const perBox = calcBoxLayer(event, distinctCount + 1, 0, distinctCount).confirmedMaterials
+    const shortage = evaluateBoxes(event, baseBoxes, ownedCurrency, itemDemand, opened).residualDemand
+    for (const [atlasId, remaining] of shortage) {
+      const amount = perBox.get(atlasId) ?? 0
+      if (amount > 0) minBoxes = Math.max(minBoxes, baseBoxes + Math.ceil(remaining / amount))
+    }
   }
+
+  // 満たせない素材が残る場合は、その時点の箱数と残余需要を返す。
+  return { minBoxes, ...evaluateBoxes(event, minBoxes, ownedCurrency, itemDemand, opened) }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -774,6 +774,7 @@
     "event-planner-eyebrow": "EVENT PLANNER",
     "目標箱数": "Target boxes",
     "箱数": "{{count}} boxes total",
+    "箱数無制限": "Unlimited boxes (same contents from box {{count}})",
     "箱": "boxes",
     "所持通貨": "Owned currency",
     "今開けた箱数": "Boxes already opened",

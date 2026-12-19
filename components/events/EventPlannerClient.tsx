@@ -125,8 +125,8 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
   // 直接指定モード(US-2): 欲しいアイテム数 → 最小箱数を逆算。
   const reverseResult = useMemo(() => {
     if (inputMode !== 'items' || itemDemand.size === 0) return null
-    return reverseCalcBoxes(effectiveEvent, itemDemand, ownedCurrency)
-  }, [inputMode, itemDemand, effectiveEvent, ownedCurrency])
+    return reverseCalcBoxes(effectiveEvent, itemDemand, ownedCurrency, openedBoxes)
+  }, [inputMode, itemDemand, effectiveEvent, ownedCurrency, openedBoxes])
 
   // 実効箱数: items モードでは逆算結果、それ以外はスライダー値。
   const effectiveBoxes = inputMode === 'items' && reverseResult
