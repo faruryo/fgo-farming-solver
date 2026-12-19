@@ -117,21 +117,25 @@ export const ApBudgetInputs: React.FC = () => {
   )
 }
 
-/** AP予算内訳（回復の回数 → 黄金の果実 → 聖晶石 → 課金額）。箱計画と交換所で同じ項目・並び。 */
 const noopSubscribe = () => () => {}
 // getSnapshot は続けて呼ばれても同じ値を返す必要があるので分単位に丸める。SSR/hydration 中は 0（未判定）。
 const getNowSec = () => Math.floor(Date.now() / 60_000) * 60
 
-/** 残りの会期で必要AP を割った1日あたりのペース。会期が終わっているときは出さない。 */
-const ApPaceLine: React.FC<{ apBudget: ApBudget; endedAt: number }> = ({ apBudget, endedAt }) => {
+type EventPeriod = { startedAt: number; endedAt: number }
+const ceil1 = (x: number) => (Math.ceil(x * 10) / 10).toFixed(1)
+
+/** 残りの会期で必要AP を割った1日あたりのペース。開催中のイベントでだけ出す。 */
+const ApPaceLine: React.FC<{ apBudget: ApBudget; period: EventPeriod }> = ({ apBudget, period }) => {
   const { t } = useTranslation('events')
   const nowSec = useSyncExternalStore(noopSubscribe, getNowSec, () => 0)
-  const pace = nowSec > 0 ? computeApPace(apBudget.needAp, apBudget.maxAp, endedAt, nowSec) : null
+  // 開催前は、周回できない開始までの日数まで数えてしまうので出さない。
+  const pace = nowSec >= period.startedAt && nowSec > 0 ? computeApPace(apBudget.needAp, apBudget.maxAp, period.endedAt, nowSec) : null
   if (!pace) return null
   const values = {
-    days: (Math.ceil(pace.daysLeft * 10) / 10).toFixed(1), // 切り上げ: 終了間際に「0.0 日」と出さない
+    // 切り上げ: 終了間際の「0.0 日」と、わずかに足りないときの「回復 約 0.0 回」を出さない。
+    days: ceil1(pace.daysLeft),
     ap: pace.apPerDay.toLocaleString(),
-    restores: pace.restoresPerDay.toFixed(1),
+    restores: ceil1(pace.restoresPerDay),
   }
   return (
     <p data-testid="ap-pace" className="text-xs" style={{ color: 'var(--text2)' }}>
@@ -142,8 +146,11 @@ const ApPaceLine: React.FC<{ apBudget: ApBudget; endedAt: number }> = ({ apBudge
   )
 }
 
-/** `endedAt`（イベント終了の秒）を渡すと、会期内に終えるための1日あたりのペースも出す。 */
-export const ApBudgetBreakdown: React.FC<{ apBudget: ApBudget; endedAt?: number }> = ({ apBudget, endedAt }) => {
+/**
+ * AP予算内訳（回復の回数 → 黄金の果実 → 聖晶石 → 課金額）。箱計画と交換所で同じ項目・並び。
+ * `period`（イベントの開始と終了の秒）を渡すと、会期内に終えるための1日あたりのペースも出す。
+ */
+export const ApBudgetBreakdown: React.FC<{ apBudget: ApBudget; period?: EventPeriod }> = ({ apBudget, period }) => {
   const { t } = useTranslation('events')
   return (
     <div className="flex flex-col gap-2">
@@ -180,7 +187,7 @@ export const ApBudgetBreakdown: React.FC<{ apBudget: ApBudget; endedAt?: number 
           value={`¥${apBudget.yen.toLocaleString()}`}
         />
       </div>
-      {endedAt !== undefined && <ApPaceLine apBudget={apBudget} endedAt={endedAt} />}
+      {period && <ApPaceLine apBudget={apBudget} period={period} />}
     </div>
   )
 }

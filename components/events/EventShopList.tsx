@@ -966,7 +966,7 @@ const PlanBreakdown: React.FC<{
 }
 
 /** 周回の合計 AP を回復するのに要る数（箱計画と同じ規則・同じ保存先の値）。 */
-const ShopApBudget: React.FC<{ totalAp: number; partial: boolean; endedAt: number }> = ({ totalAp, partial, endedAt }) => {
+const ShopApBudget: React.FC<{ totalAp: number; partial: boolean; period: { startedAt: number; endedAt: number } }> = ({ totalAp, partial, period }) => {
   const { t } = useTranslation('events')
   const { maxAp, goldenFruitOwned, loaded } = useApBudgetProfile()
   const apBudget = useMemo(() => computeApBudget(totalAp, maxAp, goldenFruitOwned), [totalAp, maxAp, goldenFruitOwned])
@@ -977,7 +977,7 @@ const ShopApBudget: React.FC<{ totalAp: number; partial: boolean; endedAt: numbe
         style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}
       >
         {loaded ? (
-          <ApBudgetBreakdown apBudget={apBudget} endedAt={endedAt} />
+          <ApBudgetBreakdown apBudget={apBudget} period={period} />
         ) : (
           <div aria-busy="true">
             <Skeleton className="h-20 w-full" />
@@ -1862,7 +1862,7 @@ export const EventShopList: React.FC<{
       <PerRunTable base={event} bonused={bonused.event} targets={targets} bonus={effectiveBonus} />
       <FarmingPlan plan={plan} groups={groups} needs={needs} bonusApplied={bonusApplied} />
       {plan.status === 'planned' && plan.result && plan.result.total_ap > 0 && (
-        <ShopApBudget totalAp={plan.result.total_ap} partial={plan.unfarmable.length > 0} endedAt={event.endedAt} />
+        <ShopApBudget totalAp={plan.result.total_ap} partial={plan.unfarmable.length > 0} period={event} />
       )}
     </div>
   )
