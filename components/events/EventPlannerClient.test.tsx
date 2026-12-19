@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { EventPlannerClient, collectSelectableItems } from './EventPlannerClient'
+import { EventPlannerClient, collectSelectableItems, readBoxPlan } from './EventPlannerClient'
 import { EventPlanResultCard } from './EventPlanResultCard'
 import type { EventPlannerEvent } from '../../lib/master-data/types'
 import { calcBoxLayer, runEventSolver } from '../../lib/event-plan'
@@ -603,5 +603,26 @@ describe('箱計画の入力の保存', () => {
       rerender(<EventPlannerClient event={boxEvent} />)
       expect(inRosterMode()).toBe(true)
     })
+  })
+})
+
+describe('readBoxPlan', () => {
+  it('壊れた項目だけ初期値にし、ほかの項目の保存値は使う', () => {
+    const plan = readBoxPlan({ ownedCurrency: 'x', openedBoxes: 2, mode: 'zzz', targetBoxes: 150.7 }, 11, true)
+    expect(plan.ownedCurrency).toBe(0)
+    expect(plan.openedBoxes).toBe(2)
+    expect(plan.mode).toBeUndefined()
+    // 無制限箱は上限なしの整数にする
+    expect(plan.targetBoxes).toBe(150)
+  })
+
+  it('箱の数に上限があるイベントでは、保存した目標箱数を箱の数までにする', () => {
+    expect(readBoxPlan({ targetBoxes: 150 }, 11, false).targetBoxes).toBe(11)
+  })
+
+  it('欲しい素材の個数とボーナスは、壊れた品目だけ除く', () => {
+    const plan = readBoxPlan({ itemDemandInput: { 3: '5', 4: 'abc', 5: 7 }, bonus: { 100: 2, 200: -1, x: 3 } }, 11, true)
+    expect(plan.itemDemandInput).toEqual({ 3: '5' })
+    expect([...plan.bonus]).toEqual([[100, 2]])
   })
 })
