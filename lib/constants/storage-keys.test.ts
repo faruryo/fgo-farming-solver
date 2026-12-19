@@ -17,6 +17,11 @@ describe('storage-keys', () => {
     expect(isCloudSyncKey(eventShopInputsKey(80632))).toBe(false)
   })
 
+  it('keeps the per-event box plan inputs on the device only', () => {
+    expect(STORAGE_KEYS.EVENTS_BOX_PLAN).toBe('events/boxPlan')
+    expect(isCloudSyncKey(STORAGE_KEYS.EVENTS_BOX_PLAN)).toBe(false)
+  })
+
   it('syncs the per-item want setting', () => {
     expect(isCloudSyncKey(STORAGE_KEYS.EVENTS_SHOP_WANTED_ITEMS)).toBe(true)
   })

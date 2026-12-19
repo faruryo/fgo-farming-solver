@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -24,6 +24,8 @@ import { EventPurposeIndicator } from './EventPurposeIndicator'
 import { ApBudgetInputs, useApBudgetProfile } from './ApBudget'
 import { computeApBudget } from '../../lib/ap-budget'
 import { DropBonusInputs } from './DropBonusInputs'
+import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
+import { recordOrEmpty, useLocalStorage } from '../../hooks/use-local-storage'
 
 interface Props {
   event: EventPlannerEvent
@@ -32,6 +34,38 @@ interface Props {
 }
 
 type InputMode = 'roster' | 'boxes' | 'items'
+
+const INPUT_MODES: readonly InputMode[] = ['roster', 'boxes', 'items']
+
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+/** 入力欄の文字列として読める 0 以上の数（空欄を含む）。 */
+const isCountText = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Number(v)) && Number(v) >= 0
+
+/**
+ * 端末に保存した、このイベントの入力を読む。保存値は信用せず、項目ごとに壊れていれば今までの初期値にする。
+ * mode は未保存（または不正）なら undefined で、呼び出し側が育成計画の有無から決める。
+ */
+export const readBoxPlan = (raw: unknown, maxBoxes: number, unlimitedBoxes: boolean) => {
+  const r = isRecord(raw) ? raw : {}
+  const target = isCount(r.targetBoxes) ? r.targetBoxes : maxBoxes
+  return {
+    mode: INPUT_MODES.find(m => m === r.mode),
+    targetBoxes: unlimitedBoxes ? Math.floor(target) : Math.min(maxBoxes, target),
+    ownedCurrency: isCount(r.ownedCurrency) ? r.ownedCurrency : 0,
+    openedBoxes: isCount(r.openedBoxes) ? Math.floor(r.openedBoxes) : 0,
+    manualDropPerRun: isCountText(r.manualDropPerRun) ? r.manualDropPerRun : '',
+    itemDemandInput: Object.fromEntries(
+      Object.entries(isRecord(r.itemDemandInput) ? r.itemDemandInput : {}).filter(([, v]) => isCountText(v)),
+    ) as Record<string, string>,
+    // Map は JSON にできないので、保存は { 通貨の atlasId: +N } の object で持つ。
+    bonus: new Map<number, number>(
+      Object.entries(isRecord(r.bonus) ? r.bonus : {}).flatMap(([id, n]) =>
+        Number.isInteger(Number(id)) && isCount(n) ? [[Number(id), Math.floor(n)] as [number, number]] : [],
+      ),
+    ),
+  }
+}
 
 /**
  * 直接指定モードで選べる素材候補 (通常箱の確定報酬の atlasId を集約)。
@@ -50,6 +84,33 @@ export const collectSelectableItems = (event: EventPlannerEvent): { id: number; 
     .map(([id, meta]) => ({ id, ...meta }))
 }
 
+/** 未選択は育成計画があれば roster・無ければ boxes。保存値が roster でも育成計画が無ければ boxes で表示する（保存値は触らない）。 */
+const effectiveMode = (saved: InputMode | undefined, hasRoster: boolean): InputMode => {
+  const preferred = saved ?? 'roster'
+  return preferred === 'roster' && !hasRoster ? 'boxes' : preferred
+}
+
+/**
+ * このイベントの入力を端末から読み書きする。開いただけでは書かず、書き込みは前の値に重ねる関数形で行う
+ * （マウント時の読み込みと競合して保存値が消えないように）。
+ * edit は、update が返した項目だけを書き換える（ほかの項目・ほかのイベントは変えない）。
+ */
+const useBoxPlan = (eventId: number, maxBoxes: number, unlimitedBoxes: boolean) => {
+  const key = String(eventId)
+  const [stored, setStored] = useLocalStorage<Record<string, unknown>>(STORAGE_KEYS.EVENTS_BOX_PLAN, {}, {
+    lazyWrite: true,
+    onGet: recordOrEmpty,
+  })
+  const plan = useMemo(() => readBoxPlan(new Map(Object.entries(stored)).get(key), maxBoxes, unlimitedBoxes), [stored, key, maxBoxes, unlimitedBoxes])
+  const edit = (update: (cur: Record<string, unknown>) => Record<string, unknown>) =>
+    setStored(prev => {
+      const cur = new Map(Object.entries(prev)).get(key)
+      const base = isRecord(cur) ? cur : {}
+      return { ...prev, [key]: { ...base, ...update(base) } }
+    })
+  return { plan, edit }
+}
+
 export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
   const { t } = useTranslation('events')
 
@@ -61,21 +122,18 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
   const hasRoster = rosterNeed.status !== 'empty' && rosterNeed.status !== 'unread'
   const materialsLoading = rosterNeed.status === 'loading'
 
+  // ── Saved inputs (device-local, per event) ─────────────────────────────────
+  const maxBoxes = event.lotteries.length
+  const { plan, edit } = useBoxPlan(event.id, maxBoxes, event.unlimitedBoxes)
+
   // ── Mode ────────────────────────────────────────────────────────────────────
-  const [inputMode, setInputMode] = useState<InputMode>(hasRoster ? 'roster' : 'boxes')
+  // 選んだ入力モードが保存されるまでは、育成計画の有無から描画のたびに決める（読み込み完了で roster に変わる）。
+  // 保存値が roster でも育成計画が無ければ、保存値は残したまま箱数で表示する。
+  const inputMode = effectiveMode(plan.mode, hasRoster)
+  const setInputMode = (mode: InputMode) => edit(() => ({ mode }))
 
   // ── Inputs ──────────────────────────────────────────────────────────────────
-  const maxBoxes = event.lotteries.length
-  const [targetBoxes, setTargetBoxes] = useState(maxBoxes)
-  const [ownedCurrency, setOwnedCurrency] = useState(0)
-  // 会期途中: 既に開封済みの箱数（その分の通貨は払い済みなので残り計算から除く）。
-  const [openedBoxes, setOpenedBoxes] = useState(0)
-  // Manual drop input (US-5)
-  const [manualDropPerRun, setManualDropPerRun] = useState<string>('')
-  // Direct item demand input (US-2): atlasId(string) → desired quantity(string)
-  const [itemDemandInput, setItemDemandInput] = useState<Record<string, string>>({})
-  // ドロップ増加礼装のボーナス（通貨の atlasId → +N）。画面を開いている間だけ持つ。
-  const [bonus, setBonus] = useState<ReadonlyMap<number, number>>(() => new Map())
+  const { targetBoxes, ownedCurrency, openedBoxes, manualDropPerRun, itemDemandInput, bonus } = plan
 
   const selectableItems = useMemo(() => collectSelectableItems(event), [event])
 
@@ -253,13 +311,12 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                       min={0}
                       {...(event.unlimitedBoxes ? {} : { max: maxBoxes })}
                       value={targetBoxes}
-                      onChange={e =>
-                        setTargetBoxes(
-                          event.unlimitedBoxes
-                            ? Math.max(0, Math.floor(Number(e.target.value)))
-                            : Math.min(maxBoxes, Math.max(0, Number(e.target.value)))
-                        )
-                      }
+                      onChange={e => {
+                        const value = event.unlimitedBoxes
+                          ? Math.max(0, Math.floor(Number(e.target.value)))
+                          : Math.min(maxBoxes, Math.max(0, Number(e.target.value)))
+                        edit(() => ({ targetBoxes: value }))
+                      }}
                       className="w-24 text-sm"
                     />
                     <span className="text-sm" style={{ color: 'var(--text3)' }}>
@@ -297,7 +354,9 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                           min={0}
                           value={itemDemandInput[String(id)] ?? ''}
                           onChange={e =>
-                            setItemDemandInput(prev => ({ ...prev, [String(id)]: e.target.value }))
+                            edit(cur => ({
+                              itemDemandInput: { ...(isRecord(cur.itemDemandInput) ? cur.itemDemandInput : {}), [String(id)]: e.target.value },
+                            }))
                           }
                           className="w-24 text-sm flex-shrink-0"
                           placeholder="0"
@@ -334,7 +393,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                     type="number"
                     min={0}
                     value={ownedCurrency}
-                    onChange={e => setOwnedCurrency(Math.max(0, Number(e.target.value)))}
+                    onChange={e => edit(() => ({ ownedCurrency: Math.max(0, Number(e.target.value)) }))}
                     className="w-28 text-sm"
                     placeholder="0"
                   />
@@ -350,7 +409,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                     type="number"
                     min={0}
                     value={openedBoxes}
-                    onChange={e => setOpenedBoxes(Math.max(0, Math.floor(Number(e.target.value))))}
+                    onChange={e => edit(() => ({ openedBoxes: Math.max(0, Math.floor(Number(e.target.value))) }))}
                     className="w-28 text-sm"
                     placeholder="0"
                   />
@@ -370,7 +429,9 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                     'event-planner-bonus-description',
                     '編成した礼装の 1ドロップにつき +N を入れると、周回数と AP がボーナス込みになります',
                   )}
-                  onChange={(itemId, value) => setBonus(prev => new Map(prev).set(itemId, value))}
+                  onChange={(itemId, value) =>
+                    edit(cur => ({ bonus: { ...(isRecord(cur.bonus) ? cur.bonus : {}), [itemId]: value } }))
+                  }
                 />
               )}
 
@@ -398,7 +459,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                       min={0}
                       step={0.1}
                       value={manualDropPerRun}
-                      onChange={e => setManualDropPerRun(e.target.value)}
+                      onChange={e => edit(() => ({ manualDropPerRun: e.target.value }))}
                       className="w-28 text-sm"
                       placeholder="54.0"
                     />

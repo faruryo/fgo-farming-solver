@@ -226,7 +226,7 @@ describe('箱計画のドロップ増加礼装のボーナス', () => {
     expect(bonusInputOf('武蔵うどん')).toBeNull()
   })
 
-  it('所持数とボーナスは保存せず、開き直すと初期値に戻り、交換所の保存値も使わない', () => {
+  it('所持数とボーナスは端末に保存し、開き直しても残る。交換所の保存値は読まず書かない', () => {
     localStorage.setItem(`events/shopInputs/${bonusEvent.id}`, JSON.stringify({ counts: {}, owned: {}, bonus: { 94001: 3 } }))
     const ownedInput = () => screen.getByText('所持通貨').parentElement?.querySelector('input') as HTMLInputElement
     const shopInputs = () => Object.keys(localStorage).filter(key => key.startsWith('events/shopInputs/'))
@@ -241,9 +241,9 @@ describe('箱計画のドロップ増加礼装のボーナス', () => {
     unmount()
 
     render(<EventPlannerClient event={bonusEvent} />)
-    expect(bonusInputOf('武蔵うどん')?.value).toBe('0')
-    expect(ownedInput()).toHaveValue(0)
-    expect(screen.getByText('30 周 / 1,200 AP')).toBeInTheDocument()
+    expect(bonusInputOf('武蔵うどん')?.value).toBe('2')
+    expect(ownedInput()).toHaveValue(100)
+    expect(screen.getByText('入れたドロップ増加礼装のボーナス（1ドロップにつき +N）を足して計算しています。')).toBeInTheDocument()
   })
 
   it('-3 と 2.5 はそれぞれ 0 と 2 として扱う', () => {
@@ -427,5 +427,181 @@ describe('箱計画の不足（クラススコアと周回目的）', () => {
     expect(await screen.findByText('不足は今の育成で計算')).toBeInTheDocument()
     expect(screen.getByText('不足素材 1 種')).toBeInTheDocument()
     expect(localStorage.getItem(STORAGE_KEYS.FARMING_PURPOSE)).toBe(JSON.stringify('all'))
+  })
+})
+
+describe('箱計画の入力の保存', () => {
+  const eventB: EventPlannerEvent = { ...bonusEvent, id: 80002 }
+  const ownedInput = () => screen.getByText('所持通貨').parentElement?.querySelector('input') as HTMLInputElement
+  const openedInput = () => screen.getByText('今開けた箱数').nextElementSibling?.querySelector('input') as HTMLInputElement
+  const demandInput = () =>
+    screen.getAllByText('英雄の証').map(el => el.closest('div.justify-between')?.querySelector('input')).find(Boolean) as HTMLInputElement
+  const targetInput = () => screen.getByText('目標箱数').nextElementSibling?.querySelector('input') as HTMLInputElement
+  const stored = () => JSON.parse(localStorage.getItem(STORAGE_KEYS.EVENTS_BOX_PLAN) ?? 'null') as unknown
+  // 箱が 3 つあり、ドロップの統計が無い（手入力の欄が出る）イベント。
+  const manualEvent: EventPlannerEvent = {
+    ...boxEvent,
+    id: 80003,
+    lotteries: [0, 1, 2].map(boxIndex => ({ boxIndex, costPerBox: 250, contents: [{ itemId: 6501, num: 5, name: '英雄の証' }], rareRewards: [] })),
+    farmingNodes: [{ questId: 1, name: '上級', ap: 40, drops: [] }],
+  }
+
+  beforeEach(() => localStorage.clear())
+  afterEach(() => {
+    localStorage.clear()
+    rosterMock.value = undefined
+    vi.restoreAllMocks()
+  })
+
+  it('モード・箱数・所持通貨・開けた箱数・ボーナス・手入力ドロップ・欲しい素材が、開き直しても残る', () => {
+    const first = render(<EventPlannerClient event={manualEvent} />)
+    fireEvent.change(targetInput(), { target: { value: '2' } })
+    fireEvent.change(ownedInput(), { target: { value: '120' } })
+    fireEvent.change(openedInput(), { target: { value: '1' } })
+    fireEvent.change(screen.getByPlaceholderText('54.0'), { target: { value: '12.5' } })
+    first.unmount()
+
+    const second = render(<EventPlannerClient event={manualEvent} />)
+    expect(targetInput()).toHaveValue(2)
+    expect(ownedInput()).toHaveValue(120)
+    expect(openedInput()).toHaveValue(1)
+    expect(screen.getByPlaceholderText('54.0')).toHaveValue(12.5)
+    fireEvent.click(screen.getByText('欲しい素材で指定'))
+    fireEvent.change(demandInput(), { target: { value: '7' } })
+    second.unmount()
+
+    render(<EventPlannerClient event={manualEvent} />)
+    expect(screen.getByText('欲しい素材の個数')).toBeInTheDocument()
+    expect(demandInput()).toHaveValue(7)
+    expect(ownedInput()).toHaveValue(120)
+  })
+
+  it('ボーナスは通貨の atlasId をキーにした object で保存し、開き直すと Map に戻って計算に効く', () => {
+    const first = render(<EventPlannerClient event={bonusEvent} />)
+    setBonus('2')
+    expect(stored()).toEqual({ [bonusEvent.id]: { bonus: { 94001: 2 } } })
+    first.unmount()
+
+    render(<EventPlannerClient event={bonusEvent} />)
+    expect(bonusInputOf('武蔵うどん')?.value).toBe('2')
+    expect(screen.getByText('15 周 / 600 AP')).toBeInTheDocument()
+  })
+
+  it('イベントごとに別の値を持ち、片方の保存がもう片方を消さない', () => {
+    const a = render(<EventPlannerClient event={bonusEvent} />)
+    fireEvent.change(ownedInput(), { target: { value: '100' } })
+    a.unmount()
+    const b = render(<EventPlannerClient event={eventB} />)
+    expect(ownedInput()).toHaveValue(0)
+    fireEvent.change(ownedInput(), { target: { value: '300' } })
+    b.unmount()
+
+    render(<EventPlannerClient event={bonusEvent} />)
+    expect(ownedInput()).toHaveValue(100)
+    expect(stored()).toEqual({ [bonusEvent.id]: { ownedCurrency: 100 }, [eventB.id]: { ownedCurrency: 300 } })
+  })
+
+  it('保存済みの値があるイベントを開いても、読み込みで上書きされず、その値を出す（開いただけでは書かない）', () => {
+    const saved = JSON.stringify({ [bonusEvent.id]: { mode: 'items', ownedCurrency: 80, openedBoxes: 2, bonus: { 94001: 1 } } })
+    localStorage.setItem(STORAGE_KEYS.EVENTS_BOX_PLAN, saved)
+    render(<EventPlannerClient event={bonusEvent} />)
+
+    expect(screen.getByText('欲しい素材の個数')).toBeInTheDocument()
+    expect(ownedInput()).toHaveValue(80)
+    expect(openedInput()).toHaveValue(2)
+    expect(bonusInputOf('武蔵うどん')?.value).toBe('1')
+    expect(localStorage.getItem(STORAGE_KEYS.EVENTS_BOX_PLAN)).toBe(saved)
+  })
+
+  it('保存値が壊れている項目は今までの初期値に戻し、ほかの項目と不明な項目は影響しない', () => {
+    localStorage.setItem(
+      STORAGE_KEYS.EVENTS_BOX_PLAN,
+      JSON.stringify({
+        [manualEvent.id]: {
+          mode: 'zzz',
+          targetBoxes: -1,
+          ownedCurrency: 'x',
+          openedBoxes: null,
+          manualDropPerRun: 5,
+          itemDemandInput: { 6501: '-3', 6502: 'abc' },
+          bonus: { 94001: -2 },
+          unknown: 1,
+        },
+        [eventB.id]: { ownedCurrency: 40 },
+      }),
+    )
+    render(<EventPlannerClient event={manualEvent} />)
+
+    expect(screen.queryByText('欲しい素材の個数')).not.toBeInTheDocument()
+    expect(targetInput()).toHaveValue(3)
+    expect(ownedInput()).toHaveValue(0)
+    expect(openedInput()).toHaveValue(0)
+    expect(screen.getByPlaceholderText('54.0')).toHaveValue(null)
+  })
+
+  it.each(['null', '[]', '"x"', '{"80003":[]}'])('保存値全体が %s でも落ちず初期値で出す', raw => {
+    localStorage.setItem(STORAGE_KEYS.EVENTS_BOX_PLAN, raw)
+    render(<EventPlannerClient event={manualEvent} />)
+
+    expect(targetInput()).toHaveValue(3)
+    expect(ownedInput()).toHaveValue(0)
+  })
+
+  it('JSON として読めない保存値でも落ちず初期値で出す', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(STORAGE_KEYS.EVENTS_BOX_PLAN, '{broken')
+    render(<EventPlannerClient event={manualEvent} />)
+
+    expect(ownedInput()).toHaveValue(0)
+  })
+
+  it('箱数の保存値が上限を超えていれば、箱数の上限に丸める', () => {
+    localStorage.setItem(STORAGE_KEYS.EVENTS_BOX_PLAN, JSON.stringify({ [manualEvent.id]: { targetBoxes: 99 } }))
+    render(<EventPlannerClient event={manualEvent} />)
+
+    expect(targetInput()).toHaveValue(3)
+  })
+
+  describe('入力モードの初期値', () => {
+    const ready: RosterNeed = { status: 'ready', chaldeaState: {}, materialsForServants: {}, totalNeed: new Map() }
+    const inRosterMode = () => !!screen.queryByTestId('event-purpose')
+
+    it('選ぶまでは育成計画の有無で描画のたびに決め、読み込みが終わったら育成ロスターになる（保存しない）', () => {
+      rosterMock.value = { status: 'unread' }
+      const { rerender } = render(<EventPlannerClient event={boxEvent} />)
+      expect(inRosterMode()).toBe(false)
+
+      rosterMock.value = ready
+      rerender(<EventPlannerClient event={boxEvent} />)
+      expect(inRosterMode()).toBe(true)
+      expect(localStorage.getItem(STORAGE_KEYS.EVENTS_BOX_PLAN)).toBeNull()
+    })
+
+    it('自分で選んだモードは、育成計画の読み込みが終わっても、開き直しても変わらない', () => {
+      rosterMock.value = { status: 'unread' }
+      const first = render(<EventPlannerClient event={boxEvent} />)
+      fireEvent.click(screen.getByRole('button', { name: '箱数直接指定' }))
+      rosterMock.value = ready
+      first.rerender(<EventPlannerClient event={boxEvent} />)
+      expect(inRosterMode()).toBe(false)
+      first.unmount()
+
+      render(<EventPlannerClient event={boxEvent} />)
+      expect(inRosterMode()).toBe(false)
+      expect(stored()).toEqual({ [boxEvent.id]: { mode: 'boxes' } })
+    })
+
+    it('保存したモードが育成ロスターでも、育成計画が無ければ箱数で出し、保存値は書き換えない', () => {
+      const saved = JSON.stringify({ [boxEvent.id]: { mode: 'roster' } })
+      localStorage.setItem(STORAGE_KEYS.EVENTS_BOX_PLAN, saved)
+      rosterMock.value = { status: 'empty' }
+      const { rerender } = render(<EventPlannerClient event={boxEvent} />)
+      expect(inRosterMode()).toBe(false)
+      expect(localStorage.getItem(STORAGE_KEYS.EVENTS_BOX_PLAN)).toBe(saved)
+
+      rosterMock.value = ready
+      rerender(<EventPlannerClient event={boxEvent} />)
+      expect(inRosterMode()).toBe(true)
+    })
   })
 })

@@ -56,6 +56,8 @@ export const STORAGE_KEYS = {
   EVENTS_SHOP_WANTED_ITEMS: 'events/shopWantedItems',
   /** 交換所の周回計算の入力。後ろにイベント ID を付けてイベントごとに保存する（`eventShopInputsKey`）。 */
   EVENTS_SHOP_INPUTS_PREFIX: 'events/shopInputs/',
+  /** 箱計画の入力。イベント ID をキーにした object で持つ。端末だけに置き、クラウド同期しない（同期はキーの値を丸ごと置き換えるため、別の端末の別イベントの入力を消してしまう）。 */
+  EVENTS_BOX_PLAN: 'events/boxPlan',
   FARMING_RESULT_DEFAULT_PUBLIC: 'farming/defaultPublic',
 
   // Quest efficiency filters
