@@ -59,7 +59,7 @@ const Header: React.FC<{ summary: EventSummary; box?: EventPlannerEvent }> = ({ 
           <>
             <span className="text-xs" style={{ color: 'var(--text3)' }}>
               {box.unlimitedBoxes
-                ? t('箱数無制限', { count: box.lotteries.length })
+                ? t('箱数無制限', '箱数無制限（{{count}}箱目から同じ中身）', { count: box.lotteries.length })
                 : t('箱数', { count: box.lotteries.length })}
             </span>
             <span className="text-xs" style={{ color: 'var(--text3)' }}>
