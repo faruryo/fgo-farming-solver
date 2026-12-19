@@ -343,7 +343,25 @@ describe('reverseCalcBoxes', () => {
     // itemId=2000 は boxIndex 0〜4 の rareReward。5 箱開封済みなら残余需要になる
     const rare = reverseCalcBoxes(mockEvent, new Map([[2000, 1]]), 0, 5)
     expect(rare.residualDemand.get(2000)).toBe(1)
-    expect(rare.minBoxes).toBeGreaterThanOrEqual(5)
+    expect(rare.minBoxes).toBe(11)
+  })
+
+  it('巨大な需要・開封済み箱数でも箱数ぶん回さずに答える', () => {
+    // 75 個/箱で 1e15 個 → 箱数は 1e13 を超える。1 箱ずつ回す実装だと終わらない
+    const huge = reverseCalcBoxes(mockEvent, new Map([[3, 1e15]]), 0, 0)
+    expect(huge.minBoxes).toBe(11 + Math.ceil((1e15 - 75 * 11) / 75))
+    expect(huge.residualDemand.size).toBe(0)
+    expect(huge.boxLayer.confirmedMaterials.get(3)).toBeGreaterThanOrEqual(1e15)
+
+    // 開封済みが 2^53 を超えても止まる（n++ が進まない値）
+    const opened = reverseCalcBoxes(mockEvent, new Map([[99999, 1]]), 0, 1e16)
+    expect(opened.minBoxes).toBe(1e16)
+    expect(opened.residualDemand.get(99999)).toBe(1)
+
+    // 有限でない需要は箱数を伸ばさず残余に残す
+    const inf = reverseCalcBoxes(mockEvent, new Map([[3, Infinity]]), 0, 0)
+    expect(inf.minBoxes).toBe(11)
+    expect(inf.residualDemand.get(3)).toBe(Infinity)
   })
 
   it('openedBoxes が需要充足後でも minBoxes は開封数以上（需要 0 → 開封数）', () => {

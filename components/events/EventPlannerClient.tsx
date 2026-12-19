@@ -307,7 +307,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                   </div>
                   {reverseResult && (
                     <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                      {t('逆算結果説明', { boxes: reverseResult.minBoxes })}
+                      {t('逆算結果説明', { boxes: boxLayer.boxesToOpen })}
                     </p>
                   )}
                 </div>
