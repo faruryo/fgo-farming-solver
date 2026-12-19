@@ -28,18 +28,6 @@ const NON_MATERIAL_OBJ_TYPES = new Set(['servant', 'svt', 'equip', 'commandCode'
 const isMaterialObjType = (objType: string): boolean =>
   !NON_MATERIAL_OBJ_TYPES.has(objType)
 
-/**
- * Map<atlasId, num> に { itemId, num } を加算する。
- */
-const addToMap = (
-  acc: Map<number, number>,
-  items: { itemId: number; num: number }[],
-): void => {
-  for (const { itemId, num } of items) {
-    acc.set(itemId, (acc.get(itemId) ?? 0) + num)
-  }
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // ボックス層
 // ─────────────────────────────────────────────────────────────────────────────
@@ -79,33 +67,43 @@ export const calcBoxLayer = (
   const distinctCount = event.lotteries.length
   // unlimitedBoxes（最終箱が無限ループ）のとき箱種類数を超えて指定でき、
   // 超過分は最終箱を繰り返す。limited のときは箱種類数で頭打ち。
-  const requested = Math.max(0, Math.floor(targetBoxes))
+  // 有限でない入力（1e400 など）は 0 箱として扱う。
+  const requested = Number.isFinite(targetBoxes) ? Math.max(0, Math.floor(targetBoxes)) : 0
   const cap = event.unlimitedBoxes
     ? requested
     : Math.min(requested, distinctCount)
   // 既開封分は通貨を払い済みなので集計の開始位置にする（[start, cap) を計算）。
-  const start = Math.max(0, Math.min(Math.floor(openedBoxes), cap))
+  const opened = Number.isFinite(openedBoxes) ? Math.floor(openedBoxes) : 0
+  const start = Math.max(0, Math.min(opened, cap))
 
   let totalCurrencyNeeded = 0
   const confirmedMaterials = new Map<number, number>()
   const rareNonMaterials: BoxLayerResult['rareNonMaterials'] = []
 
-  for (let i = start; i < cap; i++) {
-    // 箱種類数を超えた分は最終箱（boxIndex 最大）を繰り返す。
-    const box = event.lotteries[Math.min(i, distinctCount - 1)]
-    if (!box) break
-    totalCurrencyNeeded += box.costPerBox
-    addToMap(confirmedMaterials, box.contents)
-
+  const addBox = (box: EventPlannerEvent['lotteries'][number], times: number) => {
+    totalCurrencyNeeded += box.costPerBox * times
+    for (const { itemId, num } of box.contents) {
+      confirmedMaterials.set(itemId, (confirmedMaterials.get(itemId) ?? 0) + num * times)
+    }
     // rareRewards: 素材 → 充当計算に含める、非素材 → 別リストへ
     for (const rr of box.rareRewards) {
       if (isMaterialObjType(rr.objType)) {
-        confirmedMaterials.set(rr.itemId, (confirmedMaterials.get(rr.itemId) ?? 0) + rr.num)
+        confirmedMaterials.set(rr.itemId, (confirmedMaterials.get(rr.itemId) ?? 0) + rr.num * times)
       } else {
-        rareNonMaterials.push({ boxIndex: box.boxIndex, itemId: rr.itemId, num: rr.num, objType: rr.objType })
+        rareNonMaterials.push({ boxIndex: box.boxIndex, itemId: rr.itemId, num: rr.num * times, objType: rr.objType })
       }
     }
   }
+
+  for (let i = start; i < Math.min(cap, distinctCount); i++) {
+    const box = event.lotteries[i]
+    if (box) addBox(box, 1)
+  }
+  // 箱種類数を超えた分は最終箱（boxIndex 最大）の繰り返し。
+  // 箱数は入力しだいでいくらでも大きくなるので、1 箱ずつ回さず掛け算で求める。
+  const repeats = cap - Math.max(start, distinctCount)
+  const lastBox = event.lotteries[distinctCount - 1]
+  if (repeats > 0 && lastBox) addBox(lastBox, repeats)
 
   const remainingCurrency = Math.max(0, totalCurrencyNeeded - ownedCurrency)
 
@@ -589,8 +587,9 @@ export const evaluateBoxes = (
   boxCount: number,
   ownedCurrency: number,
   itemDemand: Map<number, number>,
+  openedBoxes = 0,
 ): Omit<ReverseCalcResult, 'minBoxes'> => {
-  const boxLayer = calcBoxLayer(event, boxCount, ownedCurrency)
+  const boxLayer = calcBoxLayer(event, boxCount, ownedCurrency, openedBoxes)
   return { boxLayer, residualDemand: residualAfterBoxes(itemDemand, boxLayer.confirmedMaterials) }
 }
 
@@ -598,22 +597,35 @@ export const reverseCalcBoxes = (
   event: EventPlannerEvent,
   itemDemand: Map<number, number>,
   ownedCurrency = 0,
+  openedBoxes = 0,
 ): ReverseCalcResult => {
-  const maxBoxes = event.lotteries.length
+  const distinctCount = event.lotteries.length
+  const opened = Number.isFinite(openedBoxes) ? Math.max(0, Math.floor(openedBoxes)) : 0
+  // minBoxes は開封済みを含む総箱数。種類数の範囲は 1 箱ずつ線形探索する。
+  const baseBoxes = Math.max(opened, distinctCount)
 
-  // 最小箱数を線形探索（ロト箱は最大でも 10〜20 程度なので O(N)で十分）
-  for (let n = 0; n <= maxBoxes; n++) {
-    const evaluation = evaluateBoxes(event, n, ownedCurrency, itemDemand)
+  // baseBoxes 自体は下でまとめて評価する（開封済みが巨大でも n++ が進まず回り続けることがないように）。
+  for (let n = opened; n < baseBoxes; n++) {
+    const evaluation = evaluateBoxes(event, n, ownedCurrency, itemDemand, opened)
     if (evaluation.residualDemand.size === 0) {
       return { minBoxes: n, ...evaluation }
     }
   }
 
-  // 最大箱数でも満たせない場合は最大箱数を返す
-  return {
-    minBoxes: maxBoxes,
-    ...evaluateBoxes(event, maxBoxes, ownedCurrency, itemDemand),
+  // 種類数を超える箱は最終箱の繰り返し。1 箱あたりの量から必要な追加箱数を閉形式で求める。
+  // 最終箱に無い素材は何箱開けても満たせないので、満たせる素材だけを基準にして残りは残余需要に残す。
+  let minBoxes = baseBoxes
+  if (event.unlimitedBoxes) {
+    const perBox = calcBoxLayer(event, distinctCount + 1, 0, distinctCount).confirmedMaterials
+    const shortage = evaluateBoxes(event, baseBoxes, ownedCurrency, itemDemand, opened).residualDemand
+    for (const [atlasId, remaining] of shortage) {
+      const amount = perBox.get(atlasId) ?? 0
+      if (amount > 0 && Number.isFinite(remaining)) minBoxes = Math.max(minBoxes, baseBoxes + Math.ceil(remaining / amount))
+    }
   }
+
+  // 満たせない素材が残る場合は、その時点の箱数と残余需要を返す。
+  return { minBoxes, ...evaluateBoxes(event, minBoxes, ownedCurrency, itemDemand, opened) }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

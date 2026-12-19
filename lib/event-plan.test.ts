@@ -313,6 +313,72 @@ describe('reverseCalcBoxes', () => {
     expect(residualDemand.get(99999)).toBe(1) // 残需要として残る
   })
 
+  it('unlimited: 箱種類数(11)を超える需要は最終箱の繰り返しで閉形式に求める', () => {
+    // itemId=3 は全箱 75 個/箱。1000 個 = ceil(1000/75) = 14 箱（> 11）
+    const { minBoxes, boxLayer, residualDemand } = reverseCalcBoxes(mockEvent, new Map([[3, 1000]]))
+    expect(minBoxes).toBe(14)
+    expect(residualDemand.size).toBe(0)
+    expect(boxLayer.confirmedMaterials.get(3)).toBe(14 * 75)
+  })
+
+  it('unlimited: 最終箱に無い素材は箱数を伸ばさず残余需要に残し、満たせる素材だけで箱数を決める', () => {
+    // 99999 はどの箱にも無い。種類数(11)以上には伸ばさず、全量が残余需要になる。
+    const only = reverseCalcBoxes(mockEvent, new Map([[99999, 1]]))
+    expect(only.minBoxes).toBe(mockEvent.lotteries.length)
+    expect(only.residualDemand.get(99999)).toBe(1)
+
+    // 最終箱に無い 7999（boxIndex 9 のみ）を 2 個: 1 個しか出ないので 1 個残り、itemId=3 の 14 箱は満たす
+    const mixed = reverseCalcBoxes(mockEvent, new Map([[3, 1000], [7999, 2]]))
+    expect(mixed.minBoxes).toBe(14)
+    expect([...mixed.residualDemand]).toEqual([[7999, 1]])
+  })
+
+  it('openedBoxes: 開封済みの箱の報酬は数えず、minBoxes は開封数を含む総箱数', () => {
+    // 5 箱開封済み: [5, n) の 75 個/箱で 1000 個 → 14 箱ぶん必要 → 総箱数 19
+    const { minBoxes, boxLayer, residualDemand } = reverseCalcBoxes(mockEvent, new Map([[3, 1000]]), 0, 5)
+    expect(minBoxes).toBe(19)
+    expect(boxLayer.boxesToOpen).toBe(14)
+    expect(residualDemand.size).toBe(0)
+
+    // itemId=2000 は boxIndex 0〜4 の rareReward。5 箱開封済みなら残余需要になる
+    const rare = reverseCalcBoxes(mockEvent, new Map([[2000, 1]]), 0, 5)
+    expect(rare.residualDemand.get(2000)).toBe(1)
+    expect(rare.minBoxes).toBe(11)
+  })
+
+  it('巨大な需要・開封済み箱数でも箱数ぶん回さずに答える', () => {
+    // 75 個/箱で 1e15 個 → 箱数は 1e13 を超える。1 箱ずつ回す実装だと終わらない
+    const huge = reverseCalcBoxes(mockEvent, new Map([[3, 1e15]]), 0, 0)
+    expect(huge.minBoxes).toBe(11 + Math.ceil((1e15 - 75 * 11) / 75))
+    expect(huge.residualDemand.size).toBe(0)
+    expect(huge.boxLayer.confirmedMaterials.get(3)).toBeGreaterThanOrEqual(1e15)
+
+    // 開封済みが 2^53 を超えても止まる（n++ が進まない値）
+    const opened = reverseCalcBoxes(mockEvent, new Map([[99999, 1]]), 0, 1e16)
+    expect(opened.minBoxes).toBe(1e16)
+    expect(opened.residualDemand.get(99999)).toBe(1)
+
+    // 有限でない需要は箱数を伸ばさず残余に残す
+    const inf = reverseCalcBoxes(mockEvent, new Map([[3, Infinity]]), 0, 0)
+    expect(inf.minBoxes).toBe(11)
+    expect(inf.residualDemand.get(3)).toBe(Infinity)
+  })
+
+  it('openedBoxes が需要充足後でも minBoxes は開封数以上（需要 0 → 開封数）', () => {
+    expect(reverseCalcBoxes(mockEvent, new Map(), 0, 7).minBoxes).toBe(7)
+  })
+
+  it('limited: 箱種類数で頭打ち。openedBoxes は報酬から除外される', () => {
+    const limited: EventPlannerEvent = { ...mockEvent, unlimitedBoxes: false }
+    const capped = reverseCalcBoxes(limited, new Map([[3, 1000]]))
+    expect(capped.minBoxes).toBe(11)
+    expect(capped.residualDemand.get(3)).toBe(1000 - 11 * 75)
+
+    const opened = reverseCalcBoxes(limited, new Map([[3, 150]]), 0, 3)
+    expect(opened.minBoxes).toBe(5) // [3, 5) の 2 箱 = 150
+    expect(opened.residualDemand.size).toBe(0)
+  })
+
   it('交換所の品目は充当に使わず、箱の確定報酬に無い分はすべて残余需要になる', () => {
     const shop2: EventPlannerEvent = {
       ...mockEvent,
