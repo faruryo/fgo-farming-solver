@@ -31,7 +31,7 @@ export const FarmingWizard: React.FC = () => {
       style={{ background: 'var(--navy)', color: 'white' }}
     >
       <div className="u-section-header">
-        <h2 className="u-section-header-title" style={{ color: 'var(--gold)' }}>{t('QUICK_START_WIZARD')}</h2>
+        <h2 className="u-section-header-title" style={{ color: 'var(--gold-on-dark)' }}>{t('QUICK_START_WIZARD')}</h2>
         <div className="u-section-header-line" style={{ background: 'var(--gold-dim)' }} />
       </div>
 
@@ -52,7 +52,7 @@ export const FarmingWizard: React.FC = () => {
                 <div className="flex flex-col w-full gap-3">
                   <Button
                     variant="outline"
-                    className="justify-between border-yellow-400 text-yellow-400 hover:bg-yellow-400/10"
+                    className="justify-between bg-transparent border-[var(--gold-on-dark)] text-[var(--gold-on-dark)] hover:bg-yellow-400/10 hover:text-[var(--gold-on-dark)]"
                     onClick={nextStep}
                   >
                     {t('育成素材の必要数を計算したい')}
@@ -60,7 +60,7 @@ export const FarmingWizard: React.FC = () => {
                   </Button>
                   <Button
                     variant="outline"
-                    className="justify-between border-blue-400 text-blue-400 hover:bg-blue-400/10"
+                    className="justify-between bg-transparent border-blue-300 text-blue-200 hover:bg-blue-400/10 hover:text-blue-100"
                     onClick={() => router.push('/farming/manual')}
                   >
                     {t('今の素材状況で最適な周回場所を探したい')}
