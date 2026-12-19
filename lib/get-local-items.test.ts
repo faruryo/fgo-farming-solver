@@ -59,4 +59,123 @@ describe('getLocalItems', () => {
     expect(result[0].name).toBe('Item A')
     expect(result[1].name).toBe('Item B')
   })
+
+  it('short-circuits without calling getItems when locale is ja and all items have complete metadata', async () => {
+    const items = [
+      {
+        id: '6001',
+        category: '銅素材',
+        largeCategory: '強化素材',
+        shortName: '証',
+        name: '英雄の証',
+        icon: 'https://static.atlasacademy.io/JP/Items/6503.png',
+        atlasId: 6503,
+      },
+      {
+        id: '6002',
+        category: '銀素材',
+        largeCategory: '強化素材',
+        name: '鳳凰の羽根',
+        icon: 'https://static.atlasacademy.io/JP/Items/6501.png',
+        atlasId: 6501,
+      },
+    ]
+
+    const result = await getLocalItems(items, 'ja')
+
+    expect(mockGetItems).not.toHaveBeenCalled()
+    expect(result).toEqual([
+      {
+        id: '6001',
+        category: '銅素材',
+        largeCategory: '強化素材',
+        shortName: '証',
+        name: '英雄の証',
+        icon: 'https://static.atlasacademy.io/JP/Items/6503.png',
+        atlasId: 6503,
+      },
+      {
+        id: '6002',
+        category: '銀素材',
+        largeCategory: '強化素材',
+        shortName: '鳳凰の羽根',
+        name: '鳳凰の羽根',
+        icon: 'https://static.atlasacademy.io/JP/Items/6501.png',
+        atlasId: 6501,
+      },
+    ])
+  })
+
+  it('calls getItems when locale is en even if all items have complete metadata', async () => {
+    mockGetItems.mockResolvedValue([
+      {
+        id: 6503,
+        name: "Proof of Hero",
+        type: 'skillLvUp',
+        uses: 'skill',
+        detail: '',
+        icon: 'https://static.atlasacademy.io/NA/Items/6503.png',
+        background: 'bronze',
+        priority: 201,
+        dropPriority: 1,
+        largeCategory: 'Common Items',
+        category: 'Bronze',
+      },
+    ])
+
+    const items = [
+      {
+        id: '6001',
+        category: '銅素材',
+        largeCategory: '強化素材',
+        shortName: '証',
+        name: '英雄の証',
+        icon: 'https://static.atlasacademy.io/JP/Items/6503.png',
+        atlasId: 6503,
+      },
+    ]
+
+    const result = await getLocalItems(items, 'en')
+
+    expect(mockGetItems).toHaveBeenCalledTimes(1)
+    expect(mockGetItems).toHaveBeenCalledWith('en')
+    expect(result[0].name).toBe('Proof of Hero')
+    expect(result[0].category).toBe('Bronze')
+  })
+
+  it.each([
+    ['missing icon', { icon: undefined }],
+    ['blank icon', { icon: '   ' }],
+    ['missing largeCategory', { largeCategory: '' }],
+    ['missing atlasId', { atlasId: undefined }],
+    ['non-positive atlasId', { atlasId: 0 }],
+    ['blank name', { name: '  ' }],
+  ])('calls getItems when any item has %s', async (_label, override) => {
+    mockGetItems.mockResolvedValue([])
+
+    const items = [
+      {
+        id: '6001',
+        category: '銅素材',
+        largeCategory: '強化素材',
+        name: '英雄の証',
+        icon: 'https://static.atlasacademy.io/JP/Items/6503.png',
+        atlasId: 6503,
+      },
+      {
+        id: '6002',
+        category: '銀素材',
+        largeCategory: '強化素材',
+        name: '鳳凰の羽根',
+        icon: 'https://static.atlasacademy.io/JP/Items/6501.png',
+        atlasId: 6501,
+        ...override,
+      },
+    ]
+
+    await getLocalItems(items, 'ja')
+
+    expect(mockGetItems).toHaveBeenCalledTimes(1)
+    expect(mockGetItems).toHaveBeenCalledWith('ja')
+  })
 })
