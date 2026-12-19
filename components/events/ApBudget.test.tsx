@@ -89,4 +89,25 @@ describe('ApBudgetBreakdown', () => {
     )
     expect(labels).toEqual(['回復の回数', '黄金の果実', '必要聖晶石', '課金額目安'])
   })
+
+  it('会期中はペースを出し、終了後・終了の時刻なしでは出さない', () => {
+    const nowSec = 1_800_000_000 // 分の境目ちょうど
+    vi.useFakeTimers({ toFake: ['Date'], now: nowSec * 1000 })
+    const big = computeApBudget(10080, 144)
+    const { unmount } = render(<ApBudgetBreakdown apBudget={big} endedAt={nowSec + 10 * 86400} />)
+    expect(screen.getByTestId('ap-pace')).toHaveTextContent(/終了まで 10\.0 日。1日あたり 1,008 AP（自然回復のほかに、回復 約 5\.0 回）/)
+    unmount()
+
+    const small = render(<ApBudgetBreakdown apBudget={computeApBudget(1000, 144)} endedAt={nowSec + 10 * 86400} />)
+    expect(screen.getByTestId('ap-pace')).toHaveTextContent('自然回復で足ります')
+    small.unmount()
+
+    const ended = render(<ApBudgetBreakdown apBudget={big} endedAt={nowSec} />)
+    expect(screen.queryByTestId('ap-pace')).toBeNull()
+    ended.unmount()
+
+    render(<ApBudgetBreakdown apBudget={big} />)
+    expect(screen.queryByTestId('ap-pace')).toBeNull()
+    vi.useRealTimers()
+  })
 })

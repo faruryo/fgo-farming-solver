@@ -91,7 +91,7 @@ export const EventPlanResultCard: React.FC<Props> = ({
       {totalAp > 0 && (
         <>
           <Separator />
-          <ApBudgetBreakdown apBudget={apBudget} />
+          <ApBudgetBreakdown apBudget={apBudget} endedAt={event.endedAt} />
         </>
       )}
 

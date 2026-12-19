@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeApBudget, QUARTZ_UNIT_YEN } from './ap-budget'
+import { computeApPace, computeApBudget, QUARTZ_UNIT_YEN } from './ap-budget'
 
 describe('computeApBudget', () => {
   it('需要0なら全て0', () => {
@@ -49,5 +49,26 @@ describe('computeApBudget', () => {
   it('maxAp 不正値はクランプ', () => {
     expect(computeApBudget(100, 0, 0).maxAp).toBe(1)
     expect(computeApBudget(100, -10, 0).maxAp).toBe(1)
+  })
+})
+
+describe('computeApPace', () => {
+  const DAY = 86400
+  it('必要APを残り日数で割り、自然回復で足りない分を回復回数にする', () => {
+    // 10日で 10,080 AP。自然回復 2,880 を引いた 7,200 を最大AP 144 で割ると 50 回、1日 5 回。
+    expect(computeApPace(10080, 144, 10 * DAY, 0)).toEqual({ daysLeft: 10, apPerDay: 1008, restoresPerDay: 5 })
+  })
+  it('自然回復で足りるなら回復回数は 0', () => {
+    expect(computeApPace(1000, 144, 10 * DAY, 0)?.restoresPerDay).toBe(0)
+  })
+  it('残りが1日未満なら、1日あたりは残り全部', () => {
+    const pace = computeApPace(1000, 100, DAY / 2, 0)
+    expect(pace?.apPerDay).toBe(1000)
+    expect(pace?.restoresPerDay).toBeCloseTo(8.56)
+  })
+  it('会期が終わっている・必要APが無い・値が壊れているときは null', () => {
+    expect(computeApPace(1000, 144, 100, 100)).toBeNull()
+    expect(computeApPace(0, 144, DAY, 0)).toBeNull()
+    expect(computeApPace(1000, 144, NaN, 0)).toBeNull()
   })
 })

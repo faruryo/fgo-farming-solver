@@ -63,3 +63,33 @@ export const computeApBudget = (
     yen,
   }
 }
+
+/** 自然回復で1日に貯まる AP（5分に1）。 */
+export const NATURAL_AP_PER_DAY = 288
+
+export type ApPace = {
+  /** 終了までの残り日数（小数）。 */
+  daysLeft: number
+  /** 1日あたりに使う必要のある AP。残りが1日未満なら残り全部。 */
+  apPerDay: number
+  /** 自然回復で足りない分を埋める、1日あたりの全回復回数（小数。足りるなら 0）。 */
+  restoresPerDay: number
+}
+
+/**
+ * 必要AP を残りの会期で割った1日あたりのペース。会期が終わっている・必要AP が無いときは null。
+ * 今貯まっている AP とレベルアップ回復は数えない。
+ */
+export const computeApPace = (needAp: number, maxAp: number, endedAtSec: number, nowSec: number): ApPace | null => {
+  const daysLeft = (endedAtSec - nowSec) / 86400
+  // NaN もここで落とすため、「正である」の否定で判定する。
+  const valid = daysLeft > 0 && needAp > 0
+  if (!valid) return null
+  const days = Math.max(1, daysLeft)
+  const shortAp = Math.max(0, needAp - daysLeft * NATURAL_AP_PER_DAY)
+  return {
+    daysLeft,
+    apPerDay: Math.ceil(needAp / days),
+    restoresPerDay: shortAp / Math.max(1, Math.floor(maxAp)) / days,
+  }
+}
