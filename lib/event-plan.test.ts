@@ -582,6 +582,9 @@ describe('交換券（選択式アイテム）の充当 #350', () => {
   it('巨大な需要でも止まる', () => {
     expect(reverseCalcBoxes(ticketOnly, new Map([[6507, 2e15]])).minBoxes).toBe(1e15)
     expect(reverseCalcBoxes(ticketOnly, new Map([[6507, 1e300]])).minBoxes).toBeGreaterThan(1e15)
+    // 追加箱数が 2^52 を超えても二分探索が止まる（券の無い箱で 1 個/箱）。
+    const plain: EventPlannerEvent = { ...ticketEvent, lotteries: [{ boxIndex: 0, costPerBox: 100, contents: [box.contents[1]], rareRewards: [] }] }
+    expect(reverseCalcBoxes(plain, new Map([[6507, 4503599627370499]])).minBoxes).toBe(4503599627370499)
   })
 
   it('computeRosterImpact の残余は券の分だけ減る', () => {

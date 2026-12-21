@@ -587,7 +587,8 @@ const selectOptionsByTicket = (event: EventPlannerEvent) =>
  * 箱の確定報酬にある交換券を、直接の報酬を引いてもまだ不足している選択肢へ、選択肢の並び順に割り当てる。
  * 返すのは割り当て後の確定報酬（余った券は券の atlasId のまま）。
  *
- * shortcut: 券ごとに順に割り当てる。選択肢が重なる券が2種類以上あると最適にならないことがある。
+ * shortcut: 券ごとに順に割り当てる。選択肢が重なる券が2種類以上ある、または最終箱に券が無いと、
+ * 埋まる不足を「埋まらない」と判定することがある（割り当てが最適でないため）。
  * そういうイベントが出たら割り当て順を見直す。
  */
 export const allocateSelectItems = (
@@ -671,7 +672,8 @@ export const reverseCalcBoxes = (
     let low = 0
     let high = Math.min(bound, Number.MAX_SAFE_INTEGER)
     while (low < high) {
-      const mid = Math.floor(low + (high - low) / 2)
+      // 2^52 を超えると low + 0.5 が丸められて mid === high になり止まらないので、整数どうしで足す。
+      const mid = low + Math.floor((high - low) / 2)
       const { residualDemand } = evaluateBoxes(event, baseBoxes + mid, ownedCurrency, itemDemand, opened)
       if (targets.some(([atlasId]) => residualDemand.has(atlasId))) low = mid + 1
       else high = mid
