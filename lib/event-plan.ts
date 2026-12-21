@@ -697,3 +697,73 @@ export const computeRosterImpact = (
     solverDemand: residualShortfall,
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 箱で埋まる不足素材
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type BoxFillRow = {
+  atlasId: number
+  /** 不足数 */
+  deficit: number
+  /** 最終箱（繰り返される箱）1 つあたりの個数 */
+  perBox: number
+  /** その素材の不足だけを埋める最小の総箱数（開封済みを含む）。箱だけでは埋まらないとき null */
+  boxesToFill: number | null
+  /** 今の目標箱数でもらえる個数 */
+  gained: number
+  /** gained が不足を満たしているか */
+  filled: boolean
+}
+
+export type BoxFillResult = {
+  /** 箱から出る不足素材。boxesToFill の少ない順（null は最後、同数は atlasId 順） */
+  rows: BoxFillRow[]
+  /** どの箱にも無い不足素材の種類数（フリクエで集める） */
+  notInBoxCount: number
+}
+
+/** 不足素材ごとに、箱で埋まるまでの箱数と今の目標でもらえる個数を求める（純粋関数）。 */
+export const computeBoxFillRows = (
+  event: EventPlannerEvent,
+  shortfall: ShortfallMap,
+  openedBoxes: number,
+  boxLayer: BoxLayerResult,
+): BoxFillResult => {
+  const inBox = new Set<number>()
+  for (const box of event.lotteries) {
+    for (const { itemId } of box.contents) inBox.add(itemId)
+    for (const rr of box.rareRewards) if (isMaterialObjType(rr.objType)) inBox.add(rr.itemId)
+  }
+  const n = event.lotteries.length
+  const perBoxMap = calcBoxLayer(event, n + 1, 0, n).confirmedMaterials
+
+  const rows: BoxFillRow[] = []
+  let notInBoxCount = 0
+  for (const [atlasId, deficit] of shortfall) {
+    if (deficit <= 0) continue
+    if (!inBox.has(atlasId)) {
+      notInBoxCount++
+      continue
+    }
+    const { minBoxes, residualDemand } = reverseCalcBoxes(event, new Map([[atlasId, deficit]]), 0, openedBoxes)
+    const gained = boxLayer.confirmedMaterials.get(atlasId) ?? 0
+    rows.push({
+      atlasId,
+      deficit,
+      perBox: perBoxMap.get(atlasId) ?? 0,
+      boxesToFill: residualDemand.size === 0 ? minBoxes : null,
+      gained,
+      filled: gained >= deficit,
+    })
+  }
+  rows.sort((a, b) => {
+    if (a.boxesToFill !== b.boxesToFill) {
+      if (a.boxesToFill === null) return 1
+      if (b.boxesToFill === null) return -1
+      return a.boxesToFill - b.boxesToFill
+    }
+    return a.atlasId - b.atlasId
+  })
+  return { rows, notInBoxCount }
+}

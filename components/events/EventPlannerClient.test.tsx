@@ -291,7 +291,7 @@ describe('育成計画を読む前の入力モード', () => {
   })
 })
 
-describe('箱計画の育成インパクトの所持数 #267', () => {
+describe('箱計画の不足素材の所持数 #267', () => {
   // サーヴァント 1 の再臨 0→1 に素材 6001（Atlas ID）が 10 個要る。
   const ready: RosterNeed = {
     status: 'ready',
@@ -330,7 +330,7 @@ describe('箱計画の育成インパクトの所持数 #267', () => {
     render(<EventPlannerClient event={boxEvent} />)
 
     expect(await screen.findByText('最大AP 144')).toBeInTheDocument()
-    expect(screen.queryByText('育成インパクト')).not.toBeInTheDocument()
+    expect(screen.queryByText('箱で埋まる不足素材（少ない箱で埋まる順）')).not.toBeInTheDocument()
   })
 
   it('実所持数が足りなければ不足に数え、周回目標（items）の値は所持数として読まない', async () => {
@@ -338,7 +338,59 @@ describe('箱計画の育成インパクトの所持数 #267', () => {
     localStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify({ '6001': '10' }))
     render(<EventPlannerClient event={boxEvent} />)
 
-    expect(await screen.findByText('不足素材 1 種')).toBeInTheDocument()
+    expect(await screen.findByText('箱から出ない不足: 1種（フリクエで集める）')).toBeInTheDocument()
+  })
+})
+
+describe('箱で埋まる不足素材の表 #349', () => {
+  // 6501 は不足 10 で 1 箱 2 個（5 箱）、6502 は不足 4 で 1 箱 2 個（2 箱）、6503 は箱に無い。
+  const tableEvent: EventPlannerEvent = {
+    ...boxEvent,
+    id: 80349,
+    unlimitedBoxes: true,
+    lotteries: [
+      {
+        boxIndex: 0,
+        costPerBox: 250,
+        contents: [{ itemId: 6501, num: 2, name: '英雄の証' }, { itemId: 6502, num: 2, name: '蛇の宝玉' }],
+        rareRewards: [],
+      },
+    ],
+  }
+  const targetValue = () => (screen.getByText('目標箱数').nextElementSibling?.querySelector('input') as HTMLInputElement | null)?.value
+
+  beforeEach(() => {
+    localStorage.clear()
+    rosterMock.value = {
+      status: 'ready',
+      chaldeaState: {},
+      materialsForServants: {},
+      totalNeed: new Map([[6501, 10], [6502, 4], [6503, 7]]),
+    }
+  })
+  afterEach(() => {
+    localStorage.clear()
+    rosterMock.value = undefined
+  })
+
+  it('不足素材ごとに埋まる箱数の少ない順で出し、割合は出さず、箱から出ない不足は種類数だけ出す', () => {
+    render(<EventPlannerClient event={tableEvent} />)
+
+    const names = screen.getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[0]?.textContent)
+    expect(names).toEqual(['蛇の宝玉', '英雄の証'])
+    expect(screen.getByRole('button', { name: /蛇の宝玉.*2箱/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /英雄の証.*5箱/ })).toBeInTheDocument()
+    expect(screen.getByText('箱から出ない不足: 1種（フリクエで集める）')).toBeInTheDocument()
+    expect(screen.queryByText(/%$/)).not.toBeInTheDocument()
+  })
+
+  it('行を選ぶとその箱数が目標箱数に入り、足りている行には「解消」が付く', () => {
+    render(<EventPlannerClient event={tableEvent} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /英雄の証.*5箱/ }))
+
+    expect(targetValue()).toBe('5')
+    expect(screen.getAllByText(/解消/)).toHaveLength(2)
   })
 })
 
@@ -368,7 +420,7 @@ describe('箱計画から交換所を外す', () => {
   it('育成ロスターで交換所の品目に不足があっても、交換所の行・在庫上限の警告を出さず、必要通貨は箱の分だけ', () => {
     render(<EventPlannerClient event={shopEvent} />)
 
-    expect(screen.getByText('育成インパクト')).toBeInTheDocument()
+    expect(screen.getByText('箱で埋まる不足素材（少ない箱で埋まる順）')).toBeInTheDocument()
     expect(screen.queryByText(/^交換所/)).not.toBeInTheDocument()
     expect(screen.queryByText('交換所の在庫上限に達したアイテムがあります')).not.toBeInTheDocument()
     expect(screen.getByText('250')).toBeInTheDocument()
@@ -405,14 +457,14 @@ describe('箱計画の不足（クラススコアと周回目的）', () => {
     render(<EventPlannerClient event={boxEvent} items={items} />)
 
     await waitFor(() => expect(screen.getByRole('button', { name: '今の育成を進める' })).toBeInTheDocument())
-    expect(screen.queryByText('育成インパクト')).not.toBeInTheDocument()
+    expect(screen.queryByText('箱で埋まる不足素材（少ない箱で埋まる順）')).not.toBeInTheDocument()
 
     act(() => {
       localStorage.setItem(STORAGE_KEYS.FARMING_PURPOSE, JSON.stringify('reserve'))
       window.dispatchEvent(new CustomEvent('ls-sync', { detail: { key: STORAGE_KEYS.FARMING_PURPOSE } }))
     })
 
-    expect(await screen.findByText('不足素材 1 種')).toBeInTheDocument()
+    expect(await screen.findByText('箱から出ない不足: 1種（フリクエで集める）')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新規サーヴァントに備える' })).toBeInTheDocument()
     expect(screen.queryByText('不足は今の育成で計算')).not.toBeInTheDocument()
   })
@@ -425,7 +477,7 @@ describe('箱計画の不足（クラススコアと周回目的）', () => {
     render(<EventPlannerClient event={boxEvent} items={items} />)
 
     expect(await screen.findByText('不足は今の育成で計算')).toBeInTheDocument()
-    expect(screen.getByText('不足素材 1 種')).toBeInTheDocument()
+    expect(screen.getByText('箱から出ない不足: 1種（フリクエで集める）')).toBeInTheDocument()
     expect(localStorage.getItem(STORAGE_KEYS.FARMING_PURPOSE)).toBe(JSON.stringify('all'))
   })
 })

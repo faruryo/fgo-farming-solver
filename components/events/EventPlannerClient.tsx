@@ -11,11 +11,13 @@ import {
   calcBoxLayer,
   computeShortfall,
   computeRosterImpact,
+  computeBoxFillRows,
   reverseCalcBoxes,
   runEventSolver,
   applyDropBonus,
   type BoxLayerResult,
   type RosterImpactResult,
+  type BoxFillResult,
   type EventSolverResult,
 } from '../../lib/event-plan'
 import { useEffectiveShortfall } from '../../hooks/use-effective-shortfall'
@@ -110,6 +112,10 @@ const useBoxPlan = (eventId: number, maxBoxes: number, unlimitedBoxes: boolean) 
     })
   return { plan, edit }
 }
+
+// QP は億単位になり表の幅を押し広げるので、大きな数は「14.5億」の形に縮める。
+const fmtCount = (n: number) =>
+  n >= 100_000 ? n.toLocaleString('ja-JP', { notation: 'compact', maximumFractionDigits: 1 }) : n.toLocaleString('ja-JP')
 
 export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
   const { t } = useTranslation('events')
@@ -208,6 +214,19 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
     if (inputMode !== 'roster' || shortfallSize === 0 || !effective) return null
     return computeRosterImpact(effective, boxLayer)
   }, [inputMode, shortfallSize, effective, boxLayer])
+
+  // 不足素材ごとの、箱で埋まるまでの箱数。素材名は箱の中身から引く。
+  const boxFill = useMemo<BoxFillResult | null>(() => {
+    if (!rosterImpact) return null
+    return computeBoxFillRows(effectiveEvent, rosterImpact.shortfall, openedBoxes, boxLayer)
+  }, [rosterImpact, effectiveEvent, openedBoxes, boxLayer])
+  const boxFillItems = useMemo(() => {
+    const map = new Map<number, { name: string; icon?: string }>()
+    for (const box of event.lotteries) {
+      for (const c of [...box.contents, ...box.rareRewards]) if (!map.has(c.itemId)) map.set(c.itemId, { name: c.name, icon: c.icon })
+    }
+    return map
+  }, [event])
 
   const solverResult = useMemo<EventSolverResult | null>(() => {
     // 箱を開ける通貨だけを集める。交換所の対価は足さない。
@@ -473,31 +492,79 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
             {/* Result panel */}
             <div className="lg:col-span-2 flex flex-col gap-4">
 
-              {/* Roster impact (mode=roster only) */}
-              {inputMode === 'roster' && rosterImpact && (
+              {/* 箱で埋まる不足素材 (mode=roster only) */}
+              {inputMode === 'roster' && boxFill && (
                 <div
                   className="rounded-lg p-4 flex flex-col gap-3"
                   style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}
                 >
                   <p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
-                    {t('育成インパクト')}
+                    {t('box-fill-heading', '箱で埋まる不足素材（少ない箱で埋まる順）')}
                   </p>
-                  <div className="flex items-center gap-4">
-                    <div className="text-3xl font-bold" style={{ color: 'var(--gold)' }}>
-                      {Math.round(rosterImpact.coverageRate * 100)}%
+                  {boxFill.rows.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="text-right" style={{ color: 'var(--text3)' }}>
+                            <th className="text-left font-normal pr-2 py-1">{t('box-fill-col-item', '素材')}</th>
+                            <th className="font-normal px-1 py-1">{t('box-fill-col-boxes', '埋まる箱数')}</th>
+                            <th className="font-normal px-1 py-1">{t('box-fill-col-deficit', '不足')}</th>
+                            <th className="font-normal px-1 py-1 whitespace-nowrap">{t('box-fill-col-per-box', '1箱分')}</th>
+                            <th className="font-normal pl-1 py-1">
+                              {t('box-fill-col-gained', 'いまの{{count}}箱で', { count: boxLayer.targetBoxes })}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {boxFill.rows.map(row => {
+                            const meta = boxFillItems.get(row.atlasId)
+                            const name = meta?.name || `#${row.atlasId}`
+                            return (
+                              <tr key={row.atlasId} className="text-right" style={{ borderTop: '1px solid var(--border)', color: 'var(--text2)' }}>
+                                <td className="text-left pr-2 py-1">
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    {meta?.icon && (
+                                      <img src={meta.icon} alt="" className="w-5 h-5 object-contain flex-shrink-0" onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
+                                    )}
+                                    <span className="truncate max-w-[6.5rem] sm:max-w-none">{name}</span>
+                                  </div>
+                                </td>
+                                <td className="px-1 py-1">
+                                  {row.boxesToFill === null ? (
+                                    <span style={{ color: 'var(--text3)' }}>{t('box-fill-unreachable', '箱だけでは埋まらない')}</span>
+                                  ) : (
+                                    <Button
+                                      size="sm"
+                                      variant={targetBoxes === row.boxesToFill ? 'default' : 'outline'}
+                                      className="h-7 px-2 text-xs tabular-nums"
+                                      aria-pressed={targetBoxes === row.boxesToFill}
+                                      aria-label={t('box-fill-select', '{{name}}の不足を埋める{{count}}箱を目標箱数にする', { name, count: row.boxesToFill })}
+                                      onClick={() => edit(() => ({ targetBoxes: row.boxesToFill }))}
+                                    >
+                                      {t('box-fill-boxes', '{{count}}箱', { count: row.boxesToFill })}
+                                    </Button>
+                                  )}
+                                </td>
+                                <td className="px-1 py-1 tabular-nums">{fmtCount(row.deficit)}</td>
+                                <td className="px-1 py-1 tabular-nums">{fmtCount(row.perBox)}</td>
+                                <td className="pl-1 py-1 tabular-nums">
+                                  {fmtCount(row.gained)}
+                                  {row.filled && (
+                                    <span className="block whitespace-nowrap font-semibold" style={{ color: 'var(--gold)' }}>
+                                      ✓ {t('box-fill-filled', '解消')}
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
                     </div>
-                    <div>
-                      <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                        {t('育成カバー率説明')}
-                      </p>
-                      <p className="text-xs mt-0.5" style={{ color: 'var(--text3)' }}>
-                        {t('不足素材N種', { count: rosterImpact.shortfall.size })}
-                      </p>
-                    </div>
-                  </div>
-                  {rosterImpact.residualShortfall.size > 0 && (
+                  )}
+                  {boxFill.notInBoxCount > 0 && (
                     <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                      {t('残余不足説明', { count: rosterImpact.residualShortfall.size })}
+                      {t('box-fill-not-in-box', '箱から出ない不足: {{count}}種（フリクエで集める）', { count: boxFill.notInBoxCount })}
                     </p>
                   )}
                 </div>
