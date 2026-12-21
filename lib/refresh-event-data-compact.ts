@@ -11,6 +11,7 @@ import type {
   EventCurrency,
   EventFarmingNode,
   EventGift,
+  EventLotteryBox,
   EventMission,
   EventPlannerEvent,
   EventPointReward,
@@ -22,7 +23,31 @@ import type {
  * Atlas nice_item の id → 表示名・アイコン・品目の種類（Atlas の type。eventPoint 等）・
  * individuality の id（ボーナス礼装の対象との突き合わせに使う）。
  */
-export type ItemMap = Map<number, { name: string; icon: string; type: string; individuality?: number[] }>
+export type ItemMap = Map<
+  number,
+  { name: string; icon: string; type: string; individuality?: number[]; itemSelects?: AtlasItemSelect[] }
+>
+
+/** Atlas nice_item の選択式アイテムの選択肢1つ。 */
+export interface AtlasItemSelect {
+  requireNum: number
+  gifts: AtlasRewardGift[]
+}
+
+/** 箱の中身のうち選択式アイテム（交換券）の選択肢。券1枚でアイテム1種を受け取る選択肢だけを残す。 */
+export function compactSelectItems(itemIds: number[], itemMap: ItemMap): NonNullable<EventLotteryBox['selectItems']> {
+  return itemIds.flatMap(itemId => {
+    const item = itemMap.get(itemId)
+    if (item?.type !== 'itemSelect') return []
+    const options = (item.itemSelects ?? []).flatMap(({ requireNum, gifts }) => {
+      const [gift] = gifts
+      if (requireNum !== 1 || gifts.length !== 1 || gift.type !== 'item') return []
+      const meta = itemMap.get(gift.objectId)
+      return [{ itemId: gift.objectId, num: gift.num, name: meta?.name ?? '', ...(meta?.icon ? { icon: meta.icon } : {}) }]
+    })
+    return options.length > 0 ? [{ itemId, options }] : []
+  })
+}
 
 /**
  * Atlas basic_svt の id → 表示名・レア度・アイコン（face の URL）・種類（Atlas の type。servantEquip が礼装）・図鑑番号。

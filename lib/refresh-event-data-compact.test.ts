@@ -6,6 +6,7 @@ import {
   compactDrops,
   compactMissions,
   compactPointRewards,
+  compactSelectItems,
   compactShop,
   decideBonusRarities,
   decideEventImport,
@@ -45,6 +46,39 @@ const shopItem = (costItemId: number): EventShopItem => ({
   costItemId,
   costAmount: 10,
   limitNum: 5,
+})
+
+describe('compactSelectItems', () => {
+  const item = (type: string, objectId: number) => ({ type, objectId, num: 1 })
+  const ticketMap: ItemMap = new Map([
+    [6507, { name: '素材B', icon: 'b.png', type: 'skillLvUp' }],
+    [
+      94165406,
+      {
+        name: '交換券',
+        icon: 't.png',
+        type: 'itemSelect',
+        itemSelects: [
+          { requireNum: 1, gifts: [item('item', 6507)] },
+          { requireNum: 2, gifts: [item('item', 6523)] },
+          { requireNum: 1, gifts: [item('servant', 100)] },
+          { requireNum: 1, gifts: [item('item', 6539), item('item', 6532)] },
+        ],
+      },
+    ],
+  ])
+
+  it('券の選択肢のうち、1枚でアイテム1種を受け取るものだけを残す', () => {
+    expect(compactSelectItems([6507, 94165406], ticketMap)).toEqual([
+      { itemId: 94165406, options: [{ itemId: 6507, num: 1, name: '素材B', icon: 'b.png' }] },
+    ])
+  })
+
+  it('選択肢が残らない券と券でない品目は出さない', () => {
+    const empty: ItemMap = new Map([[1, { name: '券', icon: '', type: 'itemSelect', itemSelects: [] }]])
+    expect(compactSelectItems([1], empty)).toEqual([])
+    expect(compactSelectItems([6507], ticketMap)).toEqual([])
+  })
 })
 
 describe('compactShop', () => {

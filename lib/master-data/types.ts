@@ -92,6 +92,8 @@ export interface EventLotteryBox {
    * サーヴァント/礼装/コマンドコード（objType で判定）は別バッジ表示する。
    */
   rareRewards: { itemId: number; num: number; objType: string; name: string; icon?: string }[]
+  /** 箱から出る選択式アイテム（交換券）。1枚で options のどれか1つを選べる。旧データには無い。 */
+  selectItems?: { itemId: number; options: { itemId: number; num: number; name: string; icon?: string }[] }[]
 }
 
 /**

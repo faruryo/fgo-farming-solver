@@ -718,6 +718,7 @@
     "box-fill-unreachable": "箱だけでは埋まらない",
     "box-fill-select": "{{name}}の不足を埋める{{count}}箱を目標箱数にする",
     "box-fill-not-in-box": "箱から出ない不足: {{count}}種（フリクエで集める）",
+    "box-fill-ticket-group": "交換券で選べる素材",
     "レアボックス報酬": "レアボックス報酬（非素材）",
     "N箱目確定": "第{{box}}箱",
     "サーヴァント": "サーヴァント",

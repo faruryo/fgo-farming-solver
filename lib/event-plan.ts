@@ -579,6 +579,38 @@ const residualAfterBoxes = (
   return residual
 }
 
+/** 券の atlasId → 選択肢。同じ券はどの箱でも同じ選択肢とみなす。 */
+const selectOptionsByTicket = (event: EventPlannerEvent) =>
+  new Map(event.lotteries.flatMap((box) => (box.selectItems ?? []).map((s) => [s.itemId, s.options] as const)))
+
+/**
+ * 箱の確定報酬にある交換券を、直接の報酬を引いてもまだ不足している選択肢へ、選択肢の並び順に割り当てる。
+ * 返すのは割り当て後の確定報酬（余った券は券の atlasId のまま）。
+ *
+ * shortcut: 券ごとに順に割り当てる。選択肢が重なる券が2種類以上あると最適にならないことがある。
+ * そういうイベントが出たら割り当て順を見直す。
+ */
+export const allocateSelectItems = (
+  event: EventPlannerEvent,
+  demand: ReadonlyMap<number, number>,
+  confirmedMaterials: ReadonlyMap<number, number>,
+): Map<number, number> => {
+  const result = new Map(confirmedMaterials)
+  for (const [ticketId, options] of selectOptionsByTicket(event)) {
+    // 券そのものが欲しいと指定された分は使わずに残す。
+    let tickets = (result.get(ticketId) ?? 0) - (demand.get(ticketId) ?? 0)
+    for (const { itemId, num } of options) {
+      const remaining = (demand.get(itemId) ?? 0) - (result.get(itemId) ?? 0)
+      if (tickets <= 0 || remaining <= 0 || !Number.isFinite(remaining)) continue
+      const used = Math.min(tickets, Math.ceil(remaining / num))
+      result.set(itemId, (result.get(itemId) ?? 0) + used * num)
+      result.set(ticketId, (result.get(ticketId) ?? 0) - used)
+      tickets -= used
+    }
+  }
+  return result
+}
+
 /**
  * 指定したボックス数におけるボックス確定報酬充当後の残余需要を評価する。
  */
@@ -590,7 +622,21 @@ export const evaluateBoxes = (
   openedBoxes = 0,
 ): Omit<ReverseCalcResult, 'minBoxes'> => {
   const boxLayer = calcBoxLayer(event, boxCount, ownedCurrency, openedBoxes)
-  return { boxLayer, residualDemand: residualAfterBoxes(itemDemand, boxLayer.confirmedMaterials) }
+  const supplied = allocateSelectItems(event, itemDemand, boxLayer.confirmedMaterials)
+  return { boxLayer, residualDemand: residualAfterBoxes(itemDemand, supplied) }
+}
+
+/** 繰り返される最終箱 1 つで増やせる素材（atlasId → 個数）。直接入っていない素材は交換券で選べる分。 */
+const finalBoxSupply = (event: EventPlannerEvent): Map<number, number> => {
+  const n = event.lotteries.length
+  const perBox = calcBoxLayer(event, n + 1, 0, n).confirmedMaterials
+  const supply = new Map<number, number>()
+  for (const [ticketId, options] of selectOptionsByTicket(event)) {
+    const tickets = perBox.get(ticketId) ?? 0
+    if (tickets > 0) for (const { itemId, num } of options) supply.set(itemId, tickets * num)
+  }
+  for (const [atlasId, amount] of perBox) if (amount > 0) supply.set(atlasId, amount)
+  return supply
 }
 
 export const reverseCalcBoxes = (
@@ -612,16 +658,25 @@ export const reverseCalcBoxes = (
     }
   }
 
-  // 種類数を超える箱は最終箱の繰り返し。1 箱あたりの量から必要な追加箱数を閉形式で求める。
-  // 最終箱に無い素材は何箱開けても満たせないので、満たせる素材だけを基準にして残りは残余需要に残す。
+  // 種類数を超える箱は最終箱の繰り返し。箱数は巨大になりうるので、1 箱ずつ回さず二分探索する。
+  // 最終箱（の中身か交換券の選択肢）に無い素材は何箱開けても満たせないので、満たせる素材だけを基準にして残りは残余需要に残す。
   let minBoxes = baseBoxes
   if (event.unlimitedBoxes) {
-    const perBox = calcBoxLayer(event, distinctCount + 1, 0, distinctCount).confirmedMaterials
-    const shortage = evaluateBoxes(event, baseBoxes, ownedCurrency, itemDemand, opened).residualDemand
-    for (const [atlasId, remaining] of shortage) {
-      const amount = perBox.get(atlasId) ?? 0
-      if (amount > 0 && Number.isFinite(remaining)) minBoxes = Math.max(minBoxes, baseBoxes + Math.ceil(remaining / amount))
+    const supply = finalBoxSupply(event)
+    const targets = [...evaluateBoxes(event, baseBoxes, ownedCurrency, itemDemand, opened).residualDemand].filter(
+      ([atlasId, remaining]) => supply.has(atlasId) && Number.isFinite(remaining),
+    )
+    // 素材ごとに専用の箱を開ければ必ず足りるので、その合計が追加箱数の上限。
+    const bound = targets.reduce((sum, [atlasId, remaining]) => sum + Math.ceil(remaining / (supply.get(atlasId) ?? 1)), 0)
+    let low = 0
+    let high = Math.min(bound, Number.MAX_SAFE_INTEGER)
+    while (low < high) {
+      const mid = Math.floor(low + (high - low) / 2)
+      const { residualDemand } = evaluateBoxes(event, baseBoxes + mid, ownedCurrency, itemDemand, opened)
+      if (targets.some(([atlasId]) => residualDemand.has(atlasId))) low = mid + 1
+      else high = mid
     }
+    minBoxes = baseBoxes + low
   }
 
   // 満たせない素材が残る場合は、その時点の箱数と残余需要を返す。
@@ -659,16 +714,20 @@ export type RosterImpactResult = {
 }
 
 /**
- * 育成インパクトを計算する（純粋関数）。充当は箱の確定報酬だけで、交換所の品目は含めない。
+ * 育成インパクトを計算する（純粋関数）。充当は箱の確定報酬（交換券は不足している選択肢に割り当てる）だけで、
+ * 交換所の品目は含めない。
  *
  * @param effective 周回目的で求めた実効不足（`computeEffectiveShortfall`）
  * @param boxLayer  calcBoxLayer の結果（N 箱分の確定報酬）
+ * @param event     交換券の選択肢を引くイベント
  */
 export const computeRosterImpact = (
   effective: Pick<EffectiveShortfall, 'shortfall'>,
   boxLayer: BoxLayerResult,
+  event: EventPlannerEvent,
 ): RosterImpactResult => {
   const shortfall = computeShortfall(effective)
+  const supplied = allocateSelectItems(event, shortfall, boxLayer.confirmedMaterials)
 
   let totalShortfall = 0
   let totalCovered = 0
@@ -676,7 +735,7 @@ export const computeRosterImpact = (
   const residualShortfall = new Map<number, number>()
 
   for (const [atlasId, deficit] of shortfall) {
-    const supply = boxLayer.confirmedMaterials.get(atlasId) ?? 0
+    const supply = supplied.get(atlasId) ?? 0
     const covered = Math.min(deficit, supply)
     const residual = deficit - covered
 
@@ -721,7 +780,50 @@ export type BoxFillResult = {
   rows: BoxFillRow[]
   /** どの箱にも無い不足素材の種類数（フリクエで集める） */
   notInBoxCount: number
+  /** 交換券で選べる不足素材のまとめ（券の種類ごと）。不足のある選択肢が無い券は含めない */
+  ticketGroups: {
+    ticketId: number
+    /** 繰り返される最終箱1つあたりの枚数。箱数に上限がある、または最終箱に無いとき null */
+    perBox: number | null
+    /** 不足している選択肢 */
+    items: { atlasId: number; deficit: number }[]
+    totalDeficit: number
+    /** items の不足をすべて埋める最小の総箱数（開封済みを含む）。埋まらないとき null */
+    boxesToFill: number | null
+    /** 今の目標箱数でもらえる券の枚数 */
+    gained: number
+    filled: boolean
+  }[]
 }
+
+/** 券ごとに、選択肢の不足をまとめて埋めるまでの箱数と今の目標でもらえる券の枚数を求める。 */
+const computeTicketGroups = (
+  event: EventPlannerEvent,
+  shortfall: ShortfallMap,
+  openedBoxes: number,
+  boxLayer: BoxLayerResult,
+  perBoxMap: ReadonlyMap<number, number>,
+): BoxFillResult['ticketGroups'] =>
+  [...selectOptionsByTicket(event)].flatMap(([ticketId, options]) => {
+    const demand = new Map(
+      options.flatMap(({ itemId }) => {
+        const deficit = shortfall.get(itemId) ?? 0
+        return deficit > 0 ? [[itemId, deficit] as const] : []
+      }),
+    )
+    if (demand.size === 0) return []
+    const { minBoxes, residualDemand } = reverseCalcBoxes(event, demand, 0, openedBoxes)
+    const supplied = allocateSelectItems(event, demand, boxLayer.confirmedMaterials)
+    return [{
+      ticketId,
+      perBox: perBoxMap.get(ticketId) ?? null,
+      items: [...demand].map(([atlasId, deficit]) => ({ atlasId, deficit })),
+      totalDeficit: [...demand.values()].reduce((a, b) => a + b, 0),
+      boxesToFill: residualDemand.size === 0 ? minBoxes : null,
+      gained: boxLayer.confirmedMaterials.get(ticketId) ?? 0,
+      filled: residualAfterBoxes(demand, supplied).size === 0,
+    }]
+  })
 
 /** 不足素材ごとに、箱で埋まるまでの箱数と今の目標でもらえる個数を求める（純粋関数）。 */
 export const computeBoxFillRows = (
@@ -739,10 +841,13 @@ export const computeBoxFillRows = (
   // 箱数に上限があると繰り返す箱が無く、calcBoxLayer は空を返す。
   const perBoxMap = calcBoxLayer(event, n + 1, 0, n).confirmedMaterials
 
+  const selectable = new Set([...selectOptionsByTicket(event).values()].flat().map((option) => option.itemId))
+  const ticketGroups = computeTicketGroups(event, shortfall, openedBoxes, boxLayer, perBoxMap)
+
   const rows: BoxFillRow[] = []
   let notInBoxCount = 0
   for (const [atlasId, deficit] of shortfall) {
-    if (deficit <= 0) continue
+    if (deficit <= 0 || selectable.has(atlasId)) continue
     if (!inBox.has(atlasId)) {
       notInBoxCount++
       continue
@@ -766,5 +871,5 @@ export const computeBoxFillRows = (
     }
     return a.atlasId - b.atlasId
   })
-  return { rows, notInBoxCount }
+  return { rows, notInBoxCount, ticketGroups }
 }

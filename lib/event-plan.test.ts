@@ -15,6 +15,7 @@ import {
   computeShortfall,
   computeRosterImpact,
   computeBoxFillRows,
+  allocateSelectItems,
   planShopCurrencies,
   splitUnfarmable,
   applyDropBonus,
@@ -422,7 +423,7 @@ describe('reverseCalcBoxes', () => {
     expect(withShopDemand.residualDemand.get(shopOnly.itemId)).toBe(shopOnly.qty)
 
     // 育成ロスターでも、交換所の品目で充当せず周回ドロップの需要に残す。
-    const impact = computeRosterImpact({ shortfall: new Map([[shopOnly.itemId, 3]]) }, calcBoxLayer(indra, 5))
+    const impact = computeRosterImpact({ shortfall: new Map([[shopOnly.itemId, 3]]) }, calcBoxLayer(indra, 5), indra)
     expect(impact.coverage.has(shopOnly.itemId)).toBe(false)
     expect(impact.solverDemand.get(shopOnly.itemId)).toBe(3)
   })
@@ -443,7 +444,7 @@ describe('computeRosterImpact', () => {
   it('ボックス報酬が不足を充当する（coverage 計算）', () => {
     // 5 箱: 6001 は 2個/箱 → 合計 10個。shortfall=10 → coverage=10
     const boxLayer = calcBoxLayer(mockEvent, 5, 0)
-    const impact = computeRosterImpact({ shortfall: new Map([[6001, 10], [1, 100000]]) }, boxLayer)
+    const impact = computeRosterImpact({ shortfall: new Map([[6001, 10], [1, 100000]]) }, boxLayer, mockEvent)
 
     expect(impact.shortfall.get(6001)).toBe(10)
     expect(impact.coverage.get(6001)).toBe(10)
@@ -452,12 +453,12 @@ describe('computeRosterImpact', () => {
 
   it('coverageRate は総充当 / 総不足', () => {
     // 0 箱: ボックス報酬なし → coverage=0, coverageRate=0
-    const impact = computeRosterImpact({ shortfall: new Map([[6001, 10]]) }, calcBoxLayer(mockEvent, 0))
+    const impact = computeRosterImpact({ shortfall: new Map([[6001, 10]]) }, calcBoxLayer(mockEvent, 0), mockEvent)
     expect(impact.coverageRate).toBe(0)
   })
 
   it('不足ゼロなら coverageRate=1.0', () => {
-    const impact = computeRosterImpact({ shortfall: new Map() }, calcBoxLayer(mockEvent, 0))
+    const impact = computeRosterImpact({ shortfall: new Map() }, calcBoxLayer(mockEvent, 0), mockEvent)
     expect(impact.shortfall.size).toBe(0)
     expect(impact.coverageRate).toBe(1.0)
   })
@@ -472,13 +473,14 @@ describe('computeRosterImpact', () => {
     const impact = computeRosterImpact(
       { shortfall: new Map([[shopItemId, 4]]) },
       calcBoxLayer({ ...mockEvent, lotteries }, 11),
+      mockEvent,
     )
     expect(impact.coverage.has(shopItemId)).toBe(false)
     expect(impact.residualShortfall.get(shopItemId)).toBe(4)
   })
 
   it('solverDemand は residualShortfall と同一オブジェクト', () => {
-    const impact = computeRosterImpact({ shortfall: new Map([[6001, 10]]) }, calcBoxLayer(mockEvent, 0))
+    const impact = computeRosterImpact({ shortfall: new Map([[6001, 10]]) }, calcBoxLayer(mockEvent, 0), mockEvent)
     expect(impact.solverDemand).toBe(impact.residualShortfall)
   })
 })
@@ -532,6 +534,84 @@ describe('computeBoxFillRows', () => {
     // 1 箱開封済み → 2 箱目から数える。6001 の不足 4 は 2 箱目(2)と以降(2/箱) → 総 3 箱。
     const { rows } = fill(boxes(true), [[6001, 4]], 1, 3)
     expect(rows[0]).toMatchObject({ boxesToFill: 3, gained: 4, filled: true })
+  })
+})
+
+describe('交換券（選択式アイテム）の充当 #350', () => {
+  const TICKET = 94000350
+  const options = [6507, 6523, 6539].map((itemId) => ({ itemId, num: 1, name: `m${itemId}` }))
+  // 1 種類の箱に券 2 枚と 6507 が 1 個。
+  const box = {
+    boxIndex: 0,
+    costPerBox: 100,
+    contents: [{ itemId: TICKET, num: 2, name: '券' }, { itemId: 6507, num: 1, name: 'm6507' }],
+    rareRewards: [],
+    selectItems: [{ itemId: TICKET, options }],
+  }
+  const ticketEvent: EventPlannerEvent = { ...mockEvent, unlimitedBoxes: true, lotteries: [box] }
+  // 券だけの箱。
+  const ticketOnly: EventPlannerEvent = { ...ticketEvent, lotteries: [{ ...box, contents: [box.contents[0]] }] }
+
+  it('直接の報酬を引いた不足に、選択肢の並び順で割り当て、余った券は残す', () => {
+    const result = allocateSelectItems(ticketEvent, new Map([[6507, 5], [6523, 2]]), new Map([[TICKET, 10], [6507, 3]]))
+    expect(result.get(6507)).toBe(5)
+    expect(result.get(6523)).toBe(2)
+    expect(result.get(TICKET)).toBe(6)
+  })
+
+  it('券が足りないときは先の選択肢から埋める', () => {
+    const result = allocateSelectItems(ticketEvent, new Map([[6507, 3], [6523, 3]]), new Map([[TICKET, 4]]))
+    expect([result.get(6507), result.get(6523), result.get(TICKET)]).toEqual([3, 1, 0])
+  })
+
+  it('無制限箱では券込みで最小の箱数を返す', () => {
+    // 40 + 12 + 18 = 70 枚。1 箱 2 枚なので 35 箱。
+    const demand = new Map([[6507, 40], [6523, 12], [6539, 18]])
+    const only = reverseCalcBoxes(ticketOnly, demand)
+    expect(only.minBoxes).toBe(35)
+    expect(only.residualDemand.size).toBe(0)
+    // 6507 が直接 1 個/箱出ると、n 箱で (40 - n) + 30 ≤ 2n → 24 箱。
+    expect(reverseCalcBoxes(ticketEvent, demand).minBoxes).toBe(24)
+    // 開封済み 10 箱の分は数えないので総箱数は 10 + 35。
+    expect(reverseCalcBoxes(ticketOnly, demand, 0, 10).minBoxes).toBe(45)
+    // どの箱からも出ない素材は残余に残す。
+    const mixed = reverseCalcBoxes(ticketOnly, new Map([...demand, [9999, 1]]))
+    expect([mixed.minBoxes, [...mixed.residualDemand]]).toEqual([35, [[9999, 1]]])
+  })
+
+  it('巨大な需要でも止まる', () => {
+    expect(reverseCalcBoxes(ticketOnly, new Map([[6507, 2e15]])).minBoxes).toBe(1e15)
+    expect(reverseCalcBoxes(ticketOnly, new Map([[6507, 1e300]])).minBoxes).toBeGreaterThan(1e15)
+  })
+
+  it('computeRosterImpact の残余は券の分だけ減る', () => {
+    const impact = computeRosterImpact({ shortfall: new Map([[6523, 7]]) }, calcBoxLayer(ticketEvent, 2), ticketEvent)
+    expect(impact.coverage.get(6523)).toBe(4)
+    expect([...impact.solverDemand]).toEqual([[6523, 3]])
+  })
+
+  it('computeBoxFillRows は券で選べる不足素材をまとめ、行と箱に無い数には入れない', () => {
+    const shortfall = new Map([[6507, 4], [6523, 2], [9999, 1]])
+    const result = computeBoxFillRows(ticketEvent, shortfall, 0, calcBoxLayer(ticketEvent, 1))
+    expect(result.rows).toEqual([])
+    expect(result.notInBoxCount).toBe(1)
+    expect(result.ticketGroups).toEqual([
+      {
+        ticketId: TICKET,
+        perBox: 2,
+        items: [{ atlasId: 6507, deficit: 4 }, { atlasId: 6523, deficit: 2 }],
+        totalDeficit: 6,
+        boxesToFill: 2,
+        gained: 2,
+        filled: false,
+      },
+    ])
+    expect(computeBoxFillRows(ticketEvent, shortfall, 0, calcBoxLayer(ticketEvent, 2)).ticketGroups[0].filled).toBe(true)
+    // 有限箱で埋まらないときは boxesToFill と perBox が null。
+    const limited = { ...ticketEvent, unlimitedBoxes: false }
+    expect(computeBoxFillRows(limited, shortfall, 0, calcBoxLayer(limited, 1)).ticketGroups[0]).toMatchObject({ boxesToFill: null, perBox: null })
+    // 不足のある選択肢が無い券は出さない。
+    expect(computeBoxFillRows(ticketEvent, new Map([[9999, 1]]), 0, calcBoxLayer(ticketEvent, 1)).ticketGroups).toEqual([])
   })
 })
 

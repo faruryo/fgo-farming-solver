@@ -212,8 +212,8 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
   // 育成インパクト: 箱の確定報酬で不足をどれだけ充当するか。交換所の品目は充当に使わない。
   const rosterImpact = useMemo<RosterImpactResult | null>(() => {
     if (inputMode !== 'roster' || shortfallSize === 0 || !effective) return null
-    return computeRosterImpact(effective, boxLayer)
-  }, [inputMode, shortfallSize, effective, boxLayer])
+    return computeRosterImpact(effective, boxLayer, effectiveEvent)
+  }, [inputMode, shortfallSize, effective, boxLayer, effectiveEvent])
 
   // 不足素材ごとの、箱で埋まるまでの箱数。素材名は箱の中身から引く。
   const boxFill = useMemo<BoxFillResult | null>(() => {
@@ -223,10 +223,50 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
   const boxFillItems = useMemo(() => {
     const map = new Map<number, { name: string; icon?: string }>()
     for (const box of event.lotteries) {
-      for (const c of [...box.contents, ...box.rareRewards]) if (!map.has(c.itemId)) map.set(c.itemId, { name: c.name, icon: c.icon })
+      const options = (box.selectItems ?? []).flatMap(s => s.options)
+      for (const c of [...box.contents, ...box.rareRewards, ...options]) if (!map.has(c.itemId)) map.set(c.itemId, { name: c.name, icon: c.icon })
     }
     return map
   }, [event])
+
+  // 表の1行と交換券のまとめで同じ形のセルを使う。
+  const boxFillName = (atlasId: number) => boxFillItems.get(atlasId)?.name || `#${atlasId}`
+  const itemCell = (atlasId: number) => {
+    const icon = boxFillItems.get(atlasId)?.icon
+    return (
+      <div className="flex items-center gap-1 min-w-0">
+        {icon && (
+          <img src={icon} alt="" className="w-5 h-5 object-contain flex-shrink-0" onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
+        )}
+        <span className="truncate max-w-[6.5rem] sm:max-w-none">{boxFillName(atlasId)}</span>
+      </div>
+    )
+  }
+  const boxesCell = (boxesToFill: number | null, name: string) =>
+    boxesToFill === null ? (
+      <span style={{ color: 'var(--text3)' }}>{t('box-fill-unreachable', '箱だけでは埋まらない')}</span>
+    ) : (
+      <Button
+        size="sm"
+        variant={targetBoxes === boxesToFill ? 'default' : 'outline'}
+        className="h-7 px-2 text-xs tabular-nums"
+        aria-pressed={targetBoxes === boxesToFill}
+        aria-label={t('box-fill-select', '{{name}}の不足を埋める{{count}}箱を目標箱数にする', { name, count: boxesToFill })}
+        onClick={() => edit(() => ({ targetBoxes: boxesToFill }))}
+      >
+        {t('box-fill-boxes', '{{count}}箱', { count: boxesToFill })}
+      </Button>
+    )
+  const gainedCell = (gained: number, filled: boolean) => (
+    <>
+      {fmtCount(gained)}
+      {filled && (
+        <span className="block whitespace-nowrap font-semibold" style={{ color: 'var(--gold)' }}>
+          ✓ {t('box-fill-filled', '解消')}
+        </span>
+      )}
+    </>
+  )
 
   const solverResult = useMemo<EventSolverResult | null>(() => {
     // 箱を開ける通貨だけを集める。交換所の対価は足さない。
@@ -501,7 +541,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                   <p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
                     {t('box-fill-heading', '箱で埋まる不足素材（少ない箱で埋まる順）')}
                   </p>
-                  {boxFill.rows.length > 0 && (
+                  {(boxFill.rows.length > 0 || boxFill.ticketGroups.length > 0) && (
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs">
                         <thead>
@@ -517,45 +557,39 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                         </thead>
                         <tbody>
                           {boxFill.rows.map(row => {
-                            const meta = boxFillItems.get(row.atlasId)
-                            const name = meta?.name || `#${row.atlasId}`
+                            const name = boxFillName(row.atlasId)
                             return (
                               <tr key={row.atlasId} className="text-right" style={{ borderTop: '1px solid var(--border)', color: 'var(--text2)' }}>
-                                <td className="text-left pr-2 py-1">
-                                  <div className="flex items-center gap-1 min-w-0">
-                                    {meta?.icon && (
-                                      <img src={meta.icon} alt="" className="w-5 h-5 object-contain flex-shrink-0" onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
-                                    )}
-                                    <span className="truncate max-w-[6.5rem] sm:max-w-none">{name}</span>
-                                  </div>
-                                </td>
-                                <td className="px-1 py-1">
-                                  {row.boxesToFill === null ? (
-                                    <span style={{ color: 'var(--text3)' }}>{t('box-fill-unreachable', '箱だけでは埋まらない')}</span>
-                                  ) : (
-                                    <Button
-                                      size="sm"
-                                      variant={targetBoxes === row.boxesToFill ? 'default' : 'outline'}
-                                      className="h-7 px-2 text-xs tabular-nums"
-                                      aria-pressed={targetBoxes === row.boxesToFill}
-                                      aria-label={t('box-fill-select', '{{name}}の不足を埋める{{count}}箱を目標箱数にする', { name, count: row.boxesToFill })}
-                                      onClick={() => edit(() => ({ targetBoxes: row.boxesToFill }))}
-                                    >
-                                      {t('box-fill-boxes', '{{count}}箱', { count: row.boxesToFill })}
-                                    </Button>
-                                  )}
-                                </td>
+                                <td className="text-left pr-2 py-1">{itemCell(row.atlasId)}</td>
+                                <td className="px-1 py-1">{boxesCell(row.boxesToFill, name)}</td>
                                 <td className="px-1 py-1 tabular-nums">{fmtCount(row.deficit)}</td>
                                 <td className="px-1 py-1 tabular-nums">{row.perBox === null ? '—' : fmtCount(row.perBox)}</td>
-                                <td className="pl-1 py-1 tabular-nums">
-                                  {fmtCount(row.gained)}
-                                  {row.filled && (
-                                    <span className="block whitespace-nowrap font-semibold" style={{ color: 'var(--gold)' }}>
-                                      ✓ {t('box-fill-filled', '解消')}
-                                    </span>
-                                  )}
-                                </td>
+                                <td className="pl-1 py-1 tabular-nums">{gainedCell(row.gained, row.filled)}</td>
                               </tr>
+                            )
+                          })}
+                          {boxFill.ticketGroups.map(group => {
+                            const label = t('box-fill-ticket-group', '交換券で選べる素材')
+                            return (
+                              <React.Fragment key={group.ticketId}>
+                                <tr className="text-right" style={{ borderTop: '1px solid var(--border)', color: 'var(--text2)' }}>
+                                  <td className="text-left pr-2 py-1 font-semibold">
+                                    <div className="max-w-[6.5rem] sm:max-w-none">{label}</div>
+                                  </td>
+                                  <td className="px-1 py-1">{boxesCell(group.boxesToFill, label)}</td>
+                                  <td className="px-1 py-1 tabular-nums">{fmtCount(group.totalDeficit)}</td>
+                                  <td className="px-1 py-1 tabular-nums">{group.perBox === null ? '—' : fmtCount(group.perBox)}</td>
+                                  <td className="pl-1 py-1 tabular-nums">{gainedCell(group.gained, group.filled)}</td>
+                                </tr>
+                                {group.items.map(item => (
+                                  <tr key={item.atlasId} className="text-right" style={{ color: 'var(--text2)' }}>
+                                    <td className="text-left pl-2 pr-1 py-1">{itemCell(item.atlasId)}</td>
+                                    <td />
+                                    <td className="px-1 py-1 tabular-nums">{fmtCount(item.deficit)}</td>
+                                    <td colSpan={2} />
+                                  </tr>
+                                ))}
+                              </React.Fragment>
                             )
                           })}
                         </tbody>

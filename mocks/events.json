@@ -11745,6 +11745,43 @@
               "objType": "servant",
               "name": ""
             }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
+            }
           ]
         },
         {
@@ -11969,6 +12006,43 @@
               "num": 30,
               "objType": "servant",
               "name": ""
+            }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
             }
           ]
         },
@@ -12195,6 +12269,43 @@
               "objType": "servant",
               "name": ""
             }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
+            }
           ]
         },
         {
@@ -12419,6 +12530,43 @@
               "num": 30,
               "objType": "servant",
               "name": ""
+            }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
             }
           ]
         },
@@ -12645,6 +12793,43 @@
               "objType": "servant",
               "name": ""
             }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
+            }
           ]
         },
         {
@@ -12870,6 +13055,43 @@
               "objType": "servant",
               "name": ""
             }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
+            }
           ]
         },
         {
@@ -13093,6 +13315,43 @@
               "num": 30,
               "objType": "servant",
               "name": ""
+            }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
             }
           ]
         },
@@ -13318,6 +13577,43 @@
               "objType": "servant",
               "name": ""
             }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
+            }
           ]
         },
         {
@@ -13541,6 +13837,43 @@
               "num": 30,
               "objType": "servant",
               "name": ""
+            }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
             }
           ]
         },
@@ -13767,6 +14100,43 @@
               "objType": "servant",
               "name": ""
             }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
+            }
           ]
         },
         {
@@ -13972,6 +14342,43 @@
               "num": 30,
               "objType": "servant",
               "name": ""
+            }
+          ],
+          "selectItems": [
+            {
+              "itemId": 94138506,
+              "options": [
+                {
+                  "itemId": 6546,
+                  "num": 1,
+                  "name": "悠久の実",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6546.png"
+                },
+                {
+                  "itemId": 6523,
+                  "num": 1,
+                  "name": "封魔のランプ",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6523.png"
+                },
+                {
+                  "itemId": 6521,
+                  "num": 1,
+                  "name": "黒獣脂",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6521.png"
+                },
+                {
+                  "itemId": 6537,
+                  "num": 1,
+                  "name": "巨人の指輪",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6537.png"
+                },
+                {
+                  "itemId": 6556,
+                  "num": 1,
+                  "name": "エーテル収光体",
+                  "icon": "https://static.atlasacademy.io/JP/Items/6556.png"
+                }
+              ]
             }
           ]
         }
