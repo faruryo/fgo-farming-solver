@@ -686,6 +686,8 @@
     "event-shop-catalog-error": "Could not load the material list, so items outside the plan cannot be identified.",
     "event-shop-catalog-reload": "Reload",
     "event-shop-ap-budget-partial": "Calculated from the AP for the currencies that can be farmed.",
+    "event-ap-pace": "{{days}} days left: {{ap}} AP per day (natural regen plus about {{restores}} refills)",
+    "event-ap-pace-natural": "{{days}} days left: {{ap}} AP per day (natural regen is enough)",
     "event-ap-restores": "AP restores",
     "event-shop-owned": "Owned",
     "event-shop-owned-label": "Owned {{name}}",

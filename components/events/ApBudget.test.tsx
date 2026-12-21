@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import { ApBudgetBreakdown, ApBudgetInputs } from './ApBudget'
 import { computeApBudget } from '../../lib/ap-budget'
@@ -88,5 +88,57 @@ describe('ApBudgetBreakdown', () => {
       c => c.firstElementChild?.textContent,
     )
     expect(labels).toEqual(['回復の回数', '黄金の果実', '必要聖晶石', '課金額目安'])
+  })
+
+  describe('1日あたりのペース', () => {
+    const nowSec = 1_800_000_000 // 分の境目ちょうど
+    const DAY = 86400
+    const active = { startedAt: nowSec - DAY, endedAt: nowSec + 10 * DAY }
+    const big = computeApBudget(10080, 144)
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: nowSec * 1000 }))
+    afterEach(() => vi.useRealTimers())
+    const pace = () => screen.queryByTestId('ap-pace')
+
+    it('開催中は、終了までの日数・1日あたりのAP・自然回復のほかに要る回復の回数を出す', () => {
+      render(<ApBudgetBreakdown apBudget={big} period={active} />)
+      expect(pace()).toHaveTextContent('終了まで 10.0 日。1日あたり 1,008 AP（自然回復のほかに、回復 約 5.0 回）')
+    })
+
+    it('自然回復で足りるなら、そう書く', () => {
+      render(<ApBudgetBreakdown apBudget={computeApBudget(2880, 144)} period={active} />)
+      expect(pace()).toHaveTextContent('自然回復で足ります')
+    })
+
+    it('開いたまま会期が終わると、操作しなくても行が消える', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: nowSec * 1000 })
+      render(<ApBudgetBreakdown apBudget={big} period={{ startedAt: nowSec - DAY, endedAt: nowSec + 60 }} />)
+      expect(pace()).toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(120_000)
+      })
+      expect(pace()).toBeNull()
+    })
+
+    it('わずかに足りないときも「約 0.0 回」とは出さない', () => {
+      render(<ApBudgetBreakdown apBudget={computeApBudget(2881, 144)} period={active} />)
+      expect(pace()).toHaveTextContent('回復 約 0.1 回')
+    })
+
+    it.each([
+      ['終了後', { startedAt: nowSec - 2 * DAY, endedAt: nowSec }],
+      ['開催前', { startedAt: nowSec + 3 * DAY, endedAt: nowSec + 13 * DAY }],
+    ])('%sは出さない', (_, period) => {
+      render(<ApBudgetBreakdown apBudget={big} period={period} />)
+      expect(pace()).toBeNull()
+    })
+
+    it('会期を渡さなければ出さない', () => {
+      render(<ApBudgetBreakdown apBudget={big} />)
+      expect(pace()).toBeNull()
+    })
+
+    it('サーバー側の描画では出さない（hydration で食い違わせない）', () => {
+      expect(renderToString(<ApBudgetBreakdown apBudget={big} period={active} />)).not.toContain('ap-pace')
+    })
   })
 })

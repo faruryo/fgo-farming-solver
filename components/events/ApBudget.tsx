@@ -1,6 +1,6 @@
 'use client'
 
-import React from 'react'
+import React, { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Info } from 'lucide-react'
 import { Input } from '@/components/ui/input'
@@ -11,7 +11,7 @@ import { useLocalStorage } from '../../hooks/use-local-storage'
 import { useMasterLevel } from '../../hooks/use-master-level'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 import { MAX_MASTER_LEVEL } from '../../lib/master-profile/max-ap'
-import type { ApBudget } from '../../lib/ap-budget'
+import { computeApPace, type ApBudget } from '../../lib/ap-budget'
 
 /** 所持黄金の果実数の localStorage キー（端末ローカル: KEYS 非登録）。 */
 const GOLDEN_FRUIT_KEY = STORAGE_KEYS.EVENTS_GOLDEN_FRUIT
@@ -117,8 +117,44 @@ export const ApBudgetInputs: React.FC = () => {
   )
 }
 
-/** AP予算内訳（回復の回数 → 黄金の果実 → 聖晶石 → 課金額）。箱計画と交換所で同じ項目・並び。 */
-export const ApBudgetBreakdown: React.FC<{ apBudget: ApBudget }> = ({ apBudget }) => {
+// 開いたまま操作しなくても、残り日数と終了後の非表示が追いつくよう1分ごとに読み直す。
+const subscribeMinute = (onChange: () => void) => {
+  const id = setInterval(onChange, 60_000)
+  return () => clearInterval(id)
+}
+// getSnapshot は続けて呼ばれても同じ値を返す必要があるので分単位に丸める。SSR/hydration 中は 0（未判定）。
+const getNowSec = () => Math.floor(Date.now() / 60_000) * 60
+
+type EventPeriod = { startedAt: number; endedAt: number }
+const ceil1 = (x: number) => (Math.ceil(x * 10) / 10).toFixed(1)
+
+/** 残りの会期で必要AP を割った1日あたりのペース。開催中のイベントでだけ出す。 */
+const ApPaceLine: React.FC<{ apBudget: ApBudget; period: EventPeriod }> = ({ apBudget, period }) => {
+  const { t } = useTranslation('events')
+  const nowSec = useSyncExternalStore(subscribeMinute, getNowSec, () => 0)
+  // 開催前は、周回できない開始までの日数まで数えてしまうので出さない。
+  const pace = nowSec >= period.startedAt && nowSec > 0 ? computeApPace(apBudget.needAp, apBudget.maxAp, period.endedAt, nowSec) : null
+  if (!pace) return null
+  const values = {
+    // 切り上げ: 終了間際の「0.0 日」と、わずかに足りないときの「回復 約 0.0 回」を出さない。
+    days: ceil1(pace.daysLeft),
+    ap: pace.apPerDay.toLocaleString(),
+    restores: ceil1(pace.restoresPerDay),
+  }
+  return (
+    <p data-testid="ap-pace" className="text-xs" style={{ color: 'var(--text2)' }}>
+      {pace.restoresPerDay > 0
+        ? t('event-ap-pace', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復のほかに、回復 約 {{restores}} 回）', values)
+        : t('event-ap-pace-natural', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復で足ります）', values)}
+    </p>
+  )
+}
+
+/**
+ * AP予算内訳（回復の回数 → 黄金の果実 → 聖晶石 → 課金額）。箱計画と交換所で同じ項目・並び。
+ * `period`（イベントの開始と終了の秒）を渡すと、会期内に終えるための1日あたりのペースも出す。
+ */
+export const ApBudgetBreakdown: React.FC<{ apBudget: ApBudget; period?: EventPeriod }> = ({ apBudget, period }) => {
   const { t } = useTranslation('events')
   return (
     <div className="flex flex-col gap-2">
@@ -155,6 +191,7 @@ export const ApBudgetBreakdown: React.FC<{ apBudget: ApBudget }> = ({ apBudget }
           value={`¥${apBudget.yen.toLocaleString()}`}
         />
       </div>
+      {period && <ApPaceLine apBudget={apBudget} period={period} />}
     </div>
   )
 }
