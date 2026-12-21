@@ -14,6 +14,7 @@ import {
   reverseCalcBoxes,
   computeShortfall,
   computeRosterImpact,
+  computeBoxFillRows,
   planShopCurrencies,
   splitUnfarmable,
   applyDropBonus,
@@ -479,6 +480,58 @@ describe('computeRosterImpact', () => {
   it('solverDemand は residualShortfall と同一オブジェクト', () => {
     const impact = computeRosterImpact({ shortfall: new Map([[6001, 10]]) }, calcBoxLayer(mockEvent, 0))
     expect(impact.solverDemand).toBe(impact.residualShortfall)
+  })
+})
+
+describe('computeBoxFillRows', () => {
+  // 箱 2 種。6001 は最終箱で 2 個/箱、6002 は最初の箱だけ 5 個、6003 は最終箱で 1 個/箱。
+  const boxes = (unlimitedBoxes: boolean): EventPlannerEvent => ({
+    ...mockEvent,
+    unlimitedBoxes,
+    lotteries: [
+      { boxIndex: 0, costPerBox: 100, contents: [{ itemId: 6001, num: 1, name: 'a' }, { itemId: 6002, num: 5, name: 'b' }], rareRewards: [] },
+      { boxIndex: 1, costPerBox: 100, contents: [{ itemId: 6001, num: 2, name: 'a' }, { itemId: 6003, num: 1, name: 'c' }], rareRewards: [] },
+    ],
+  })
+  const fill = (event: EventPlannerEvent, shortfall: [number, number][], opened = 0, targetBoxes = 0) =>
+    computeBoxFillRows(event, new Map(shortfall), opened, calcBoxLayer(event, targetBoxes, 0, opened))
+
+  it('無制限箱では 不足 ÷ 1箱あたり から箱数が出て、少ない箱で埋まる順に並ぶ', () => {
+    const { rows } = fill(boxes(true), [[6003, 10], [6001, 5]])
+    // 6001: 1 箱目 1 + 以降 2/箱 → 3 箱で 5。6003: 1 箱目に無く 2 箱目以降 1/箱 → 11 箱。
+    expect(rows.map(r => [r.atlasId, r.boxesToFill, r.perBox])).toEqual([[6001, 3, 2], [6003, 11, 1]])
+  })
+
+  it('どの箱にも無い不足素材は行にせず notInBoxCount に数える', () => {
+    const { rows, notInBoxCount } = fill(boxes(true), [[6001, 2], [9999, 3], [8888, 1]])
+    expect(rows.map(r => r.atlasId)).toEqual([6001])
+    expect(notInBoxCount).toBe(2)
+  })
+
+  it('今の目標箱数でもらえる個数と解消済みを返す', () => {
+    const { rows } = fill(boxes(true), [[6001, 3], [6003, 5]], 0, 2)
+    expect(rows).toEqual([
+      expect.objectContaining({ atlasId: 6001, gained: 3, filled: true }),
+      expect.objectContaining({ atlasId: 6003, gained: 1, filled: false }),
+    ])
+  })
+
+  it('有限箱で埋めきれないと boxesToFill は null で、最後に並ぶ', () => {
+    // 6002 は最初の箱で 5 個。不足 9 は埋まらない。atlasId が小さい 6001 より後ろ。
+    const { rows } = fill(boxes(false), [[6002, 9], [6003, 1], [6001, 3]])
+    expect(rows.map(r => [r.atlasId, r.boxesToFill])).toEqual([[6001, 2], [6003, 2], [6002, null]])
+  })
+
+  it('繰り返す箱が無い（有限箱）とき、または最終箱に無い素材は perBox が null', () => {
+    expect(fill(boxes(false), [[6001, 3]]).rows[0]?.perBox).toBeNull()
+    // 6002 は最初の箱にしか無い。
+    expect(fill(boxes(true), [[6002, 1]]).rows[0]?.perBox).toBeNull()
+  })
+
+  it('開封済み箱数があると、開封済みを含む総箱数で返す', () => {
+    // 1 箱開封済み → 2 箱目から数える。6001 の不足 4 は 2 箱目(2)と以降(2/箱) → 総 3 箱。
+    const { rows } = fill(boxes(true), [[6001, 4]], 1, 3)
+    expect(rows[0]).toMatchObject({ boxesToFill: 3, gained: 4, filled: true })
   })
 })
 
