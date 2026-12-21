@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import { ApBudgetBreakdown, ApBudgetInputs } from './ApBudget'
 import { computeApBudget } from '../../lib/ap-budget'
@@ -107,6 +107,16 @@ describe('ApBudgetBreakdown', () => {
     it('自然回復で足りるなら、そう書く', () => {
       render(<ApBudgetBreakdown apBudget={computeApBudget(2880, 144)} period={active} />)
       expect(pace()).toHaveTextContent('自然回復で足ります')
+    })
+
+    it('開いたまま会期が終わると、操作しなくても行が消える', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: nowSec * 1000 })
+      render(<ApBudgetBreakdown apBudget={big} period={{ startedAt: nowSec - DAY, endedAt: nowSec + 60 }} />)
+      expect(pace()).toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(120_000)
+      })
+      expect(pace()).toBeNull()
     })
 
     it('わずかに足りないときも「約 0.0 回」とは出さない', () => {

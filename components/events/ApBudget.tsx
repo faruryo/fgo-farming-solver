@@ -117,7 +117,11 @@ export const ApBudgetInputs: React.FC = () => {
   )
 }
 
-const noopSubscribe = () => () => {}
+// 開いたまま操作しなくても、残り日数と終了後の非表示が追いつくよう1分ごとに読み直す。
+const subscribeMinute = (onChange: () => void) => {
+  const id = setInterval(onChange, 60_000)
+  return () => clearInterval(id)
+}
 // getSnapshot は続けて呼ばれても同じ値を返す必要があるので分単位に丸める。SSR/hydration 中は 0（未判定）。
 const getNowSec = () => Math.floor(Date.now() / 60_000) * 60
 
@@ -127,7 +131,7 @@ const ceil1 = (x: number) => (Math.ceil(x * 10) / 10).toFixed(1)
 /** 残りの会期で必要AP を割った1日あたりのペース。開催中のイベントでだけ出す。 */
 const ApPaceLine: React.FC<{ apBudget: ApBudget; period: EventPeriod }> = ({ apBudget, period }) => {
   const { t } = useTranslation('events')
-  const nowSec = useSyncExternalStore(noopSubscribe, getNowSec, () => 0)
+  const nowSec = useSyncExternalStore(subscribeMinute, getNowSec, () => 0)
   // 開催前は、周回できない開始までの日数まで数えてしまうので出さない。
   const pace = nowSec >= period.startedAt && nowSec > 0 ? computeApPace(apBudget.needAp, apBudget.maxAp, period.endedAt, nowSec) : null
   if (!pace) return null
