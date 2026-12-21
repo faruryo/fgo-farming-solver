@@ -546,7 +546,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                                   )}
                                 </td>
                                 <td className="px-1 py-1 tabular-nums">{fmtCount(row.deficit)}</td>
-                                <td className="px-1 py-1 tabular-nums">{fmtCount(row.perBox)}</td>
+                                <td className="px-1 py-1 tabular-nums">{row.perBox === null ? '—' : fmtCount(row.perBox)}</td>
                                 <td className="pl-1 py-1 tabular-nums">
                                   {fmtCount(row.gained)}
                                   {row.filled && (

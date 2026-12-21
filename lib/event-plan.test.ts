@@ -522,6 +522,12 @@ describe('computeBoxFillRows', () => {
     expect(rows.map(r => [r.atlasId, r.boxesToFill])).toEqual([[6001, 2], [6003, 2], [6002, null]])
   })
 
+  it('繰り返す箱が無い（有限箱）とき、または最終箱に無い素材は perBox が null', () => {
+    expect(fill(boxes(false), [[6001, 3]]).rows[0]?.perBox).toBeNull()
+    // 6002 は最初の箱にしか無い。
+    expect(fill(boxes(true), [[6002, 1]]).rows[0]?.perBox).toBeNull()
+  })
+
   it('開封済み箱数があると、開封済みを含む総箱数で返す', () => {
     // 1 箱開封済み → 2 箱目から数える。6001 の不足 4 は 2 箱目(2)と以降(2/箱) → 総 3 箱。
     const { rows } = fill(boxes(true), [[6001, 4]], 1, 3)

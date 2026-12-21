@@ -706,8 +706,8 @@ export type BoxFillRow = {
   atlasId: number
   /** 不足数 */
   deficit: number
-  /** 最終箱（繰り返される箱）1 つあたりの個数 */
-  perBox: number
+  /** 繰り返される最終箱 1 つあたりの個数。箱数に上限がある、または最終箱に無いとき null */
+  perBox: number | null
   /** その素材の不足だけを埋める最小の総箱数（開封済みを含む）。箱だけでは埋まらないとき null */
   boxesToFill: number | null
   /** 今の目標箱数でもらえる個数 */
@@ -736,6 +736,7 @@ export const computeBoxFillRows = (
     for (const rr of box.rareRewards) if (isMaterialObjType(rr.objType)) inBox.add(rr.itemId)
   }
   const n = event.lotteries.length
+  // 箱数に上限があると繰り返す箱が無く、calcBoxLayer は空を返す。
   const perBoxMap = calcBoxLayer(event, n + 1, 0, n).confirmedMaterials
 
   const rows: BoxFillRow[] = []
@@ -751,7 +752,7 @@ export const computeBoxFillRows = (
     rows.push({
       atlasId,
       deficit,
-      perBox: perBoxMap.get(atlasId) ?? 0,
+      perBox: perBoxMap.get(atlasId) ?? null,
       boxesToFill: residualDemand.size === 0 ? minBoxes : null,
       gained,
       filled: gained >= deficit,
