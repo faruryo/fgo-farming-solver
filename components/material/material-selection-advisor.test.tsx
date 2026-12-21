@@ -213,6 +213,12 @@ describe('MaterialSelectionAdvisor Component', () => {
 
     // IME 変換確定の Enter では追加しない。
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    // Safari: 確定 Enter は compositionend の直後に isComposing=false で届く。
+    fireEvent.compositionEnd(input)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    // 変換終了から十分に経ったあとの Enter は通常の確定として扱う。
+    await new Promise((resolve) => setTimeout(resolve, 150))
     expect(screen.getAllByRole('option')).toHaveLength(2)
 
     const pickedId = options[1].id.replace('material-picker-opt-', '')

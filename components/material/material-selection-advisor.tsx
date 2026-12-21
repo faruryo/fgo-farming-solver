@@ -147,6 +147,8 @@ export const MaterialSelectionAdvisor = ({
   // キーボード操作(↑↓ + Enter)で選択中の検索結果の位置。
   const [activeIndex, setActiveIndex] = useState(0)
   const pickerListRef = useRef<HTMLDivElement>(null)
+  // IME の変換が最後に終わった時刻(Event.timeStamp)。
+  const compositionEndAtRef = useRef(Number.NEGATIVE_INFINITY)
 
   // autoFocus だと Portal が body 先頭にレンダリングされる都合でページ最上部へスクロールしてしまうため、
   // Popover が開いた後にプログラムでフォーカスする。
@@ -684,9 +686,18 @@ export const MaterialSelectionAdvisor = ({
                   setQuery(e.target.value)
                   setActiveIndex(0)
                 }}
+                onCompositionEnd={(e) => {
+                  compositionEndAtRef.current = e.timeStamp
+                }}
                 onKeyDown={(e) => {
                   // IME 変換確定の Enter / 変換候補移動の矢印キーは素通しする。
-                  if (e.nativeEvent.isComposing || filteredAddable.length === 0)
+                  // Safari は確定 Enter の keydown を compositionend の直後に isComposing=false で送るため、
+                  // 変換終了から 100ms 以内のキーも変換中として扱う。
+                  if (
+                    e.nativeEvent.isComposing ||
+                    e.timeStamp - compositionEndAtRef.current < 100 ||
+                    filteredAddable.length === 0
+                  )
                     return
                   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                     e.preventDefault()
@@ -738,7 +749,7 @@ export const MaterialSelectionAdvisor = ({
                       type="button"
                       role="option"
                       aria-selected={i === activeIndex}
-                      onMouseEnter={() => setActiveIndex(i)}
+                      onMouseMove={() => setActiveIndex(i)}
                       onClick={() => {
                         addCandidate(id)
                         setPickerOpen(false)
