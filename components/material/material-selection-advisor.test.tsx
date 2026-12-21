@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MaterialSelectionAdvisor } from './material-selection-advisor'
 import { latestCraftEventId } from '../../lib/event-features'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
@@ -185,6 +185,54 @@ describe('MaterialSelectionAdvisor Component', () => {
       expect(
         screen.getByText(`(育成 100 / 在庫基準 ${bronzeBuffer} の大きい方)`),
       ).toBeInTheDocument()
+    })
+  })
+
+  it('picks a search result with arrow keys + Enter, and ignores IME-composing Enter', async () => {
+    render(
+      <MaterialSelectionAdvisor
+        items={mockItems}
+        amounts={{ '6533': 10, '6522': 10 }}
+        possession={{}}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '候補素材を追加' }))
+    const input = await screen.findByRole('combobox', { name: '素材名で検索' })
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(2)
+    expect(options[0]).toHaveAttribute('aria-selected', 'true')
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(options[1]).toHaveAttribute('aria-selected', 'true')
+    // 末尾から ↓ で先頭へ、先頭から ↑ で末尾へ循環する。
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(options[0]).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(input, { key: 'ArrowUp' })
+    expect(options[1]).toHaveAttribute('aria-selected', 'true')
+
+    // IME 変換確定の Enter では追加しない。
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    // Safari: 確定 Enter は compositionend の直後に isComposing=false で届く。
+    fireEvent.compositionEnd(input)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    // 変換終了から十分に経ったあとの Enter は通常の確定として扱う。
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+
+    const pickedId = options[1].id.replace('material-picker-opt-', '')
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => {
+      const saved = JSON.parse(
+        localStorage.getItem(STORAGE_KEYS.MATERIAL_SELECTION_ADVISOR) ?? '{}',
+      ) as { candidateIds?: string[] }
+      expect(saved.candidateIds).toEqual([pickedId])
+    })
+    // 確定後はピッカーが閉じる。
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).toBeNull()
     })
   })
 })

@@ -144,6 +144,11 @@ export const MaterialSelectionAdvisor = ({
   const [pickerOpen, setPickerOpen] = useState(false)
   const [query, setQuery] = useState('')
   const searchInputRef = useRef<HTMLInputElement>(null)
+  // キーボード操作(↑↓ + Enter)で選択中の検索結果の位置。
+  const [activeIndex, setActiveIndex] = useState(0)
+  const pickerListRef = useRef<HTMLDivElement>(null)
+  // IME の変換が最後に終わった時刻(Event.timeStamp)。
+  const compositionEndAtRef = useRef(Number.NEGATIVE_INFINITY)
 
   // autoFocus だと Portal が body 先頭にレンダリングされる都合でページ最上部へスクロールしてしまうため、
   // Popover が開いた後にプログラムでフォーカスする。
@@ -654,6 +659,7 @@ export const MaterialSelectionAdvisor = ({
             open={pickerOpen}
             onOpenChange={(open) => {
               setPickerOpen(open)
+              setActiveIndex(0)
               if (!open) setQuery('')
             }}
           >
@@ -676,10 +682,58 @@ export const MaterialSelectionAdvisor = ({
                 type="search"
                 value={query}
                 placeholder="素材名で検索…"
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value)
+                  setActiveIndex(0)
+                }}
+                onCompositionEnd={(e) => {
+                  compositionEndAtRef.current = e.timeStamp
+                }}
+                onKeyDown={(e) => {
+                  // IME 変換確定の Enter / 変換候補移動の矢印キーは素通しする。
+                  // Safari は確定 Enter の keydown を compositionend の直後に isComposing=false で送るため、
+                  // 変換終了から 100ms 以内のキーも変換中として扱う。
+                  if (
+                    e.nativeEvent.isComposing ||
+                    e.timeStamp - compositionEndAtRef.current < 100 ||
+                    filteredAddable.length === 0
+                  )
+                    return
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault()
+                    const n = filteredAddable.length
+                    const next =
+                      (activeIndex + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+                    setActiveIndex(next)
+                    pickerListRef.current?.children.item(next)?.scrollIntoView?.({
+                      block: 'nearest',
+                    })
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault()
+                    const picked = filteredAddable.at(activeIndex)
+                    if (!picked) return
+                    addCandidate(picked.id)
+                    setPickerOpen(false)
+                    setQuery('')
+                    setActiveIndex(0)
+                  }
+                }}
+                role="combobox"
+                aria-expanded
+                aria-controls="material-picker-list"
+                aria-activedescendant={
+                  filteredAddable.at(activeIndex)
+                    ? `material-picker-opt-${filteredAddable.at(activeIndex)?.id}`
+                    : undefined
+                }
                 aria-label="素材名で検索"
               />
-              <div className="flex max-h-64 flex-col overflow-y-auto">
+              <div
+                ref={pickerListRef}
+                id="material-picker-list"
+                role="listbox"
+                className="flex max-h-64 flex-col overflow-y-auto"
+              >
                 {filteredAddable.length === 0 ? (
                   <div
                     className="px-2 py-3 text-center text-xs"
@@ -688,16 +742,20 @@ export const MaterialSelectionAdvisor = ({
                     該当する素材がありません
                   </div>
                 ) : (
-                  filteredAddable.map(({ it, id, deficiency }) => (
+                  filteredAddable.map(({ it, id, deficiency }, i) => (
                     <button
                       key={id}
+                      id={`material-picker-opt-${id}`}
                       type="button"
+                      role="option"
+                      aria-selected={i === activeIndex}
+                      onMouseMove={() => setActiveIndex(i)}
                       onClick={() => {
                         addCandidate(id)
                         setPickerOpen(false)
                         setQuery('')
                       }}
-                      className="flex items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors hover:bg-[var(--accent)]"
+                      className="flex items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors aria-selected:bg-[var(--accent)]"
                     >
                       {it.icon ? (
                         <Image
