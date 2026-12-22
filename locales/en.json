@@ -795,6 +795,7 @@
     "box-fill-unreachable": "Boxes alone can't fill it",
     "box-fill-select": "Set the target to {{count}} boxes to cover the shortfall of {{name}}",
     "box-fill-not-in-box": "Not in the boxes: {{count}} kinds (farm in free quests)",
+    "box-fill-ticket-group": "Choose with exchange tickets",
     "レアボックス報酬": "Rare Box Rewards (non-material)",
     "N箱目確定": "Box {{box}}",
     "サーヴァント": "Servant",

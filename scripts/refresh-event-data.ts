@@ -51,6 +51,7 @@ import {
   compactDrops,
   compactMissions,
   compactPointRewards,
+  compactSelectItems,
   compactShop,
   decideEventImport,
   findPointItemId,
@@ -60,6 +61,7 @@ import {
 import type {
   AtlasDrop,
   AtlasEquip,
+  AtlasItemSelect,
   AtlasMission,
   AtlasPointReward,
   AtlasShopItem,
@@ -221,6 +223,7 @@ interface AtlasItemEntry {
   icon: string
   type: string
   individuality?: { id: number }[]
+  itemSelects?: AtlasItemSelect[]
 }
 
 /** Atlas nice_item（全件、日本語）を取得して Map<id, {name, icon, type, individuality}> を返す */
@@ -233,6 +236,7 @@ async function fetchItemMap(): Promise<ItemMap> {
       icon: item.icon,
       type: item.type,
       individuality: (item.individuality ?? []).map(i => i.id),
+      itemSelects: item.itemSelects,
     })
   }
   return map
@@ -317,6 +321,8 @@ function compactLotteries(
       }
     }
 
+    const selectItems = compactSelectItems([...contents.keys()], itemMap)
+
     return {
       boxIndex: bi,
       costPerBox,
@@ -332,6 +338,7 @@ function compactLotteries(
           }
         }),
       rareRewards,
+      ...(selectItems.length > 0 ? { selectItems } : {}),
     }
   })
 }

@@ -394,6 +394,48 @@ describe('箱で埋まる不足素材の表 #349', () => {
   })
 })
 
+describe('交換券で選べる素材のまとめ #350', () => {
+  // 券は 1 箱 2 枚。不足は 6501 が 6、6502 が 4 で、合わせて 5 箱。
+  const ticketEvent: EventPlannerEvent = {
+    ...boxEvent,
+    id: 80350,
+    unlimitedBoxes: true,
+    lotteries: [
+      {
+        boxIndex: 0,
+        costPerBox: 250,
+        contents: [{ itemId: 94000350, num: 2, name: '交換券' }],
+        rareRewards: [],
+        selectItems: [
+          { itemId: 94000350, options: [{ itemId: 6501, num: 1, name: '英雄の証' }, { itemId: 6502, num: 1, name: '蛇の宝玉' }] },
+        ],
+      },
+    ],
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    rosterMock.value = { status: 'ready', chaldeaState: {}, materialsForServants: {}, totalNeed: new Map([[6501, 6], [6502, 4]]) }
+  })
+  afterEach(() => {
+    localStorage.clear()
+    rosterMock.value = undefined
+  })
+
+  it('券で選べる不足素材をまとめて出し、ボタンで目標箱数が入る', () => {
+    render(<EventPlannerClient event={ticketEvent} />)
+
+    const names = screen.getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[0]?.textContent)
+    expect(names).toEqual(['交換券で選べる素材', '英雄の証', '蛇の宝玉'])
+
+    fireEvent.click(screen.getByRole('button', { name: /交換券で選べる素材.*5箱/ }))
+
+    const input = screen.getByText('目標箱数').nextElementSibling?.querySelector('input') as HTMLInputElement
+    expect(input.value).toBe('5')
+    expect(screen.getByText(/解消/)).toBeInTheDocument()
+  })
+})
+
 describe('箱計画から交換所を外す', () => {
   // 交換所の対価は箱の通貨（武蔵うどん）と別の通貨。素材 6502 は箱の内容に無い。
   const shopEvent: EventPlannerEvent = {
