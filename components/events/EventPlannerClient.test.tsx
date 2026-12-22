@@ -87,6 +87,24 @@ describe('箱計画の AP 予算', () => {
     expect(breakdown.querySelector('.grid')?.children).toHaveLength(4)
   })
 
+  it('箱から出る果実があると、その AP を内訳の先頭に出す #353', () => {
+    const boxLayer = calcBoxLayer(boxEvent, 1, 0, 0)
+    const solverResult = runEventSolver(boxEvent, boxLayer.remainingCurrency, new Map())
+    render(
+      <EventPlanResultCard
+        event={boxEvent}
+        boxLayer={boxLayer}
+        solverResult={solverResult}
+        apBudget={computeApBudget(solverResult.result.total_ap, 144, 3, 100)}
+        dropSource="atlas"
+      />,
+    )
+
+    const grid = breakdownOf().querySelector('.grid')
+    expect(grid?.children).toHaveLength(5)
+    expect(grid?.firstElementChild?.textContent).toBe('箱から出る果実100 AP')
+  })
+
   it('合計 AP が 0 のときは内訳が出ない', () => {
     renderCard(0)
 

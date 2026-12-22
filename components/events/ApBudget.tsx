@@ -133,7 +133,7 @@ const ApPaceLine: React.FC<{ apBudget: ApBudget; period: EventPeriod }> = ({ apB
   const { t } = useTranslation('events')
   const nowSec = useSyncExternalStore(subscribeMinute, getNowSec, () => 0)
   // 開催前は、周回できない開始までの日数まで数えてしまうので出さない。
-  const pace = nowSec >= period.startedAt && nowSec > 0 ? computeApPace(apBudget.needAp, apBudget.maxAp, period.endedAt, nowSec) : null
+  const pace = nowSec >= period.startedAt && nowSec > 0 ? computeApPace(apBudget.needAp, apBudget.maxAp, period.endedAt, nowSec, apBudget.boxFruitAp) : null
   if (!pace) return null
   const values = {
     // 切り上げ: 終了間際の「0.0 日」と、わずかに足りないときの「回復 約 0.0 回」を出さない。
@@ -141,11 +141,18 @@ const ApPaceLine: React.FC<{ apBudget: ApBudget; period: EventPeriod }> = ({ apB
     ap: pace.apPerDay.toLocaleString(),
     restores: ceil1(pace.restoresPerDay),
   }
+  const needsRestores = pace.restoresPerDay > 0
+  // 箱の果実を引いているときは、「自然回復で足ります」「自然回復のほかに」が事実と違うので言い換える。
+  const withFruit = needsRestores
+    ? t('event-ap-pace-box-fruit', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復と箱の果実のほかに、回復 約 {{restores}} 回）', values)
+    : t('event-ap-pace-natural-box-fruit', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復と箱の果実で足ります）', values)
+  const withoutFruit = needsRestores
+    ? t('event-ap-pace', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復のほかに、回復 約 {{restores}} 回）', values)
+    : t('event-ap-pace-natural', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復で足ります）', values)
+  const text = apBudget.boxFruitAp > 0 ? withFruit : withoutFruit
   return (
     <p data-testid="ap-pace" className="text-xs" style={{ color: 'var(--text2)' }}>
-      {pace.restoresPerDay > 0
-        ? t('event-ap-pace', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復のほかに、回復 約 {{restores}} 回）', values)
-        : t('event-ap-pace-natural', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復で足ります）', values)}
+      {text}
     </p>
   )
 }
@@ -172,6 +179,9 @@ export const ApBudgetBreakdown: React.FC<{ apBudget: ApBudget; period?: EventPer
         </Tooltip>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {apBudget.boxFruitAp > 0 && (
+          <StatBlock label={t('event-ap-box-fruit', '箱から出る果実')} value={`${apBudget.boxFruitAp.toLocaleString()} AP`} />
+        )}
         <StatBlock
           label={t('event-ap-restores', '回復の回数')}
           value={apBudget.totalRestores.toLocaleString()}
