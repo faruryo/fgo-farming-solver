@@ -11,7 +11,7 @@ import { useLocalStorage } from '../../hooks/use-local-storage'
 import { useMasterLevel } from '../../hooks/use-master-level'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 import { MAX_MASTER_LEVEL } from '../../lib/master-profile/max-ap'
-import { computeApPace, type ApBudget } from '../../lib/ap-budget'
+import { computeApPace, NATURAL_AP_PER_DAY, type ApBudget } from '../../lib/ap-budget'
 
 /** 所持黄金の果実数の localStorage キー（端末ローカル: KEYS 非登録）。 */
 const GOLDEN_FRUIT_KEY = STORAGE_KEYS.EVENTS_GOLDEN_FRUIT
@@ -142,14 +142,15 @@ const ApPaceLine: React.FC<{ apBudget: ApBudget; period: EventPeriod }> = ({ apB
     restores: ceil1(pace.restoresPerDay),
   }
   const needsRestores = pace.restoresPerDay > 0
-  // 箱の果実を引いているときは、「自然回復で足ります」「自然回復のほかに」が事実と違うので言い換える。
+  // 自然回復だけで足りるなら果実は要らないので、果実入りの文面は自然回復で足りないときだけ出す。
+  const naturalEnough = apBudget.needAp <= pace.daysLeft * NATURAL_AP_PER_DAY
   const withFruit = needsRestores
     ? t('event-ap-pace-box-fruit', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復と箱の果実のほかに、回復 約 {{restores}} 回）', values)
     : t('event-ap-pace-natural-box-fruit', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復と箱の果実で足ります）', values)
   const withoutFruit = needsRestores
     ? t('event-ap-pace', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復のほかに、回復 約 {{restores}} 回）', values)
     : t('event-ap-pace-natural', '終了まで {{days}} 日。1日あたり {{ap}} AP（自然回復で足ります）', values)
-  const text = apBudget.boxFruitAp > 0 ? withFruit : withoutFruit
+  const text = apBudget.boxFruitAp > 0 && !naturalEnough ? withFruit : withoutFruit
   return (
     <p data-testid="ap-pace" className="text-xs" style={{ color: 'var(--text2)' }}>
       {text}
