@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeApPace, computeApBudget, QUARTZ_UNIT_YEN } from './ap-budget'
+import { computeApPace, computeApBudget, computeFruitAp, QUARTZ_UNIT_YEN } from './ap-budget'
 
 describe('computeApBudget', () => {
   it('需要0なら全て0', () => {
@@ -49,6 +49,28 @@ describe('computeApBudget', () => {
   it('maxAp 不正値はクランプ', () => {
     expect(computeApBudget(100, 0, 0).maxAp).toBe(1)
     expect(computeApBudget(100, -10, 0).maxAp).toBe(1)
+  })
+})
+
+describe('箱から出る果実 #353', () => {
+  it('果実の種類ごとに回復量を換算し、果実以外は無視する', () => {
+    // 黄金 145 + 白銀 72×2 + 赤銅 10×3 + 青銅 40×4。103（苗木）と素材は数えない。
+    const counts = new Map([[100, 1], [101, 2], [102, 3], [104, 4], [103, 9], [6501, 9]])
+    expect(computeFruitAp(counts, 145)).toBe(145 + 144 + 30 + 160)
+  })
+  it('箱の果実を必要APから先に引き、残りを黄金の果実と聖晶石に割り当てる', () => {
+    // 1000 − 400 = 600 → ⌈600/144⌉ = 5 回。所持1個を使い、聖晶石4個。
+    expect(computeApBudget(1000, 144, 1, 400)).toMatchObject({ needAp: 1000, boxFruitAp: 400, totalRestores: 5, goldenFruitUsed: 1, quartzCount: 4 })
+  })
+  it('果実が必要APを超えても負にならない', () => {
+    expect(computeApBudget(300, 144, 2, 1000)).toMatchObject({ boxFruitAp: 300, totalRestores: 0, goldenFruitUsed: 0, quartzCount: 0, yen: 0 })
+  })
+  it('引数を省くと従来どおり', () => {
+    expect(computeApBudget(1000, 144, 0)).toMatchObject({ boxFruitAp: 0, totalRestores: 7 })
+  })
+  it('1日あたりの AP はそのままで、回復回数だけ果実の分が減る', () => {
+    // 10,080 − 果実 1,440 − 自然回復 2,880 = 5,760 → 40 回、1日 4 回。
+    expect(computeApPace(10080, 144, 10 * 86400, 0, 1440)).toEqual({ daysLeft: 10, apPerDay: 1008, restoresPerDay: 4 })
   })
 })
 

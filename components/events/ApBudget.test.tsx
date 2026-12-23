@@ -109,6 +109,16 @@ describe('ApBudgetBreakdown', () => {
       expect(pace()).toHaveTextContent('自然回復で足ります')
     })
 
+    // 残り10日の自然回復は 2,880 AP。
+    it.each([
+      ['自然回復だけで足りるなら、果実があっても従来の文面', 1000, 500, '自然回復で足ります）'],
+      ['果実を足せば足りるなら、そう書く', 4000, 1440, '自然回復と箱の果実で足ります）'],
+      ['果実を足しても足りないなら、残りの回復回数を出す', 10080, 1440, '自然回復と箱の果実のほかに、回復 約 4.0 回）'],
+    ])('箱の果実: %s #353', (_, needAp, fruitAp, tail) => {
+      render(<ApBudgetBreakdown apBudget={computeApBudget(needAp, 144, 0, fruitAp)} period={active} />)
+      expect(pace()?.textContent?.endsWith(`（${tail}`)).toBe(true)
+    })
+
     it('開いたまま会期が終わると、操作しなくても行が消える', () => {
       vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: nowSec * 1000 })
       render(<ApBudgetBreakdown apBudget={big} period={{ startedAt: nowSec - DAY, endedAt: nowSec + 60 }} />)

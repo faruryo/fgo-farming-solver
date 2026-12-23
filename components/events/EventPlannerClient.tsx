@@ -24,7 +24,7 @@ import { useEffectiveShortfall } from '../../hooks/use-effective-shortfall'
 import { EventPlanResultCard } from './EventPlanResultCard'
 import { EventPurposeIndicator } from './EventPurposeIndicator'
 import { ApBudgetInputs, useApBudgetProfile } from './ApBudget'
-import { computeApBudget } from '../../lib/ap-budget'
+import { computeApBudget, computeFruitAp } from '../../lib/ap-budget'
 import { DropBonusInputs } from './DropBonusInputs'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 import { recordOrEmpty, useLocalStorage } from '../../hooks/use-local-storage'
@@ -295,8 +295,8 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
   const { maxAp, goldenFruitOwned } = useApBudgetProfile()
   const totalAp = solverResult?.result.total_ap ?? 0
   const apBudget = useMemo(
-    () => computeApBudget(totalAp, maxAp, goldenFruitOwned),
-    [totalAp, maxAp, goldenFruitOwned],
+    () => computeApBudget(totalAp, maxAp, goldenFruitOwned, computeFruitAp(boxLayer.confirmedMaterials, maxAp)),
+    [totalAp, maxAp, goldenFruitOwned, boxLayer.confirmedMaterials],
   )
 
   return (

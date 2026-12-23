@@ -87,6 +87,19 @@ describe('箱計画の AP 予算', () => {
     expect(breakdown.querySelector('.grid')?.children).toHaveLength(4)
   })
 
+  it('箱から出る果実があると、その AP を内訳の先頭に出し、回復の回数から引く #353', async () => {
+    localStorage.setItem('masterLevel', '157')
+    const lotteries = [{ boxIndex: 0, costPerBox: 250, contents: [{ itemId: 104, num: 10, name: '青銅の果実' }], rareRewards: [] }]
+    render(<EventPlannerClient event={{ ...boxEvent, lotteries }} />)
+    await screen.findByText('最大AP 144')
+
+    // 必要AP 1,000 − 青銅 40×10 = 600 → ⌈600/144⌉ = 5 回（引かなければ 7 回）。
+    const grid = breakdownOf().querySelector('.grid')
+    expect(grid?.children).toHaveLength(5)
+    expect(grid?.firstElementChild?.textContent).toBe('箱から出る果実400 AP')
+    expect(within(breakdownOf()).getByText('回復の回数').nextElementSibling?.textContent).toBe('5')
+  })
+
   it('合計 AP が 0 のときは内訳が出ない', () => {
     renderCard(0)
 
