@@ -56,6 +56,7 @@ Repository-only maintenance that does not change product/runtime behavior—such
 
 - **Large product changes** (new features, behavior-changing refactors): use `openspec new change <name>` → see `openspec-propose` skill for details.
 - **Small product changes** (bug fixes, behavior tweaks): edit `openspec/specs/<capability>/spec.md` directly, then run `openspec validate --specs`.
+- **画面や文言を決める前に**: 変更の大小によらず、`openspec/config.yaml` の `context`（誰の、何の判断を助けるか）を読む。
 
 ## Code Review Rules (for ChatGPT Codex Connector & AI Reviewers)
 
