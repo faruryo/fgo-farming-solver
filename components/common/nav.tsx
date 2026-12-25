@@ -173,15 +173,15 @@ export const menuGroups: MenuGroup[] = [
 /* ------------------------------------------------------------------ */
 
 const NAV_BG = 'rgba(14,22,38,0.98)'
-const GOLD = '#9a7224'
-const GOLD2 = '#c09030'
+const GOLD = 'var(--gold-on-dark)'
+const GOLD2 = 'var(--gold-on-dark)'
 const GOLD_DIM = 'rgba(154,114,36,0.3)'
 const GOLD_HOVER = 'rgba(154,114,36,0.12)'
 const GOLD_ACTIVE = 'rgba(154,114,36,0.2)'
 const BORDER_LINE = 'rgba(154,114,36,0.28)'
 const TEXT_BRIGHT = 'rgba(255,255,255,0.9)'
 const TEXT_MID = 'rgba(255,255,255,0.55)'
-const TEXT_DIM = 'rgba(255,255,255,0.35)'
+const TEXT_DIM = 'rgba(255,255,255,0.68)'
 
 /* ------------------------------------------------------------------ */
 /* Header — brand + auth + close on one row                            */

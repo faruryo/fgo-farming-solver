@@ -20,9 +20,9 @@ import { DropTdContent } from './drop-td'
 type DropRateStyle = 'ap' | 'rate'
 
 const RANK_STYLES: Record<number, { color: string; fontSize: string; fontWeight: number }> = {
-  1: { color: '#c09030', fontSize: '15px', fontWeight: 800 },  // gold
-  2: { color: '#94a3b8', fontSize: '14px', fontWeight: 700 },  // silver
-  3: { color: '#b87333', fontSize: '14px', fontWeight: 700 },  // bronze
+  1: { color: 'var(--gold)', fontSize: '15px', fontWeight: 800 },  // gold
+  2: { color: 'var(--text2)', fontSize: '14px', fontWeight: 700 },  // silver
+  3: { color: '#8c4f1d', fontSize: '14px', fontWeight: 700 },  // bronze
 }
 const DEFAULT_RANK_STYLE = { color: 'var(--text3)', fontSize: '12px', fontWeight: 500 }
 

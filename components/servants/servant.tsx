@@ -104,7 +104,7 @@ export const Page = ({
 
             return (
               <div key={section.id} className="c-card p-6">
-                <div className="c-settings-section-label mb-4 flex" style={{ color: 'var(--gold2)' }}>
+                <div className="c-settings-section-label mb-4 flex" style={{ color: 'var(--gold)' }}>
                   {section.label}
                 </div>
                 <MaterialList materials={materials} items={items} />
