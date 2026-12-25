@@ -9,6 +9,7 @@
  * 育成インパクト（実効不足を引数で受け取る）: computeRosterImpact
  *
  * ボックス計画は箱の確定報酬と周回だけで計算し、交換所の品目は扱わない（交換所の計算は交換所の画面で行う）。
+ * 例外は周回の効率の採点で、画面側が交換所で選んだ品目を1周あたりの供給に足す。
  */
 
 import type { EventPlannerEvent } from './master-data/types'

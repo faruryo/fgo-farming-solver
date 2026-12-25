@@ -26,7 +26,6 @@ import {
   type EventSolverResult,
 } from '../../lib/event-plan'
 import { shopSupplyFromFarming } from '../../lib/event-shop-summary'
-import { isServantOnlyShop } from '../../lib/event-features'
 import { useEffectiveShortfall } from '../../hooks/use-effective-shortfall'
 import { useShopLapInputs } from './use-shop-lap-inputs'
 import { EventPlanResultCard } from './EventPlanResultCard'
@@ -648,7 +647,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices
                     : solverResult?.dropSource ?? (hasAtlasDrops ? 'atlas' : 'none')
                 }
               />
-              <EventLapEfficiency supply={lapSupply} withShop={event.shop.length > 0 && !isServantOnlyShop(event.shop)} />
+              <EventLapEfficiency supply={lapSupply} withShop={event.shop.some(item => item.kind !== 'svt' && item.costItemId !== event.currency.id)} />
               {bonusApplied && (
                 <p className="text-xs" style={{ color: 'var(--text3)' }}>
                   {t(

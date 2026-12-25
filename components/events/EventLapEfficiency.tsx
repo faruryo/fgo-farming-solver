@@ -128,7 +128,7 @@ const RankedRows: React.FC<{ ranked: ReturnType<typeof rankLapEfficiency>; withS
 }
 
 interface Props {
-  /** 箱の周回の1周あたりの供給（通常ドロップ＋箱の中身）。周回計画が無いときは null。 */
+  /** 箱の周回の1周あたりの供給（通常ドロップ＋箱の中身＋交換所で買える分）。周回計画が無いときは null。 */
   supply: LapSupply | null
   /** 交換所にサーヴァント扱いでない品目があるか（箱の周回の注記を変える）。 */
   withShop?: boolean
