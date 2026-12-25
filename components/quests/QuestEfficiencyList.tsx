@@ -65,7 +65,7 @@ const kanniTier = (name: string): number | null => {
   for (const [token, n] of TIER_TOKENS) if (name.includes(token)) return n
   return null
 }
-const isLowKanni = (area: string, name: string): boolean =>
+export const isLowKanni = (area: string, name: string): boolean =>
   area.includes('冠位研鑽戦') && (kanniTier(name) ?? 99) <= 6
 
 const CheckLabel: React.FC<{

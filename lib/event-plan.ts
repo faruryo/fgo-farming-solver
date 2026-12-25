@@ -875,3 +875,52 @@ export const computeBoxFillRows = (
   })
   return { rows, notInBoxCount, ticketGroups }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 周回の効率（1周あたりの供給）
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type LapSupply = {
+  /** 1周あたりの AP（周回数で重み付けした平均） */
+  ap: number
+  /** 1周あたりの個数（atlasId → 個数） */
+  perRun: Map<number, number>
+}
+
+/**
+ * ソルバーの周回計画（周回先ごとの周回数）を、周回数で重み付けして1周あたりの AP と通常ドロップに直す。
+ * 周回先が複数に割れるときは Σ周回数×値 ÷ Σ周回数。周回数の合計が 0 以下なら null。
+ */
+export const weightedFarmingPerRun = (
+  event: EventPlannerEvent,
+  lapQuests: readonly { id: string; lap: number; ap: number }[],
+): LapSupply | null => {
+  const nodeById = new Map(event.farmingNodes.map((n) => [String(n.questId), n]))
+  let runs = 0
+  let ap = 0
+  const total = new Map<number, number>()
+  for (const q of lapQuests) {
+    const node = nodeById.get(q.id)
+    if (!node || q.lap <= 0 || Number.isNaN(q.lap)) continue
+    runs += q.lap
+    ap += q.lap * q.ap
+    for (const { itemId, perRun } of node.drops) total.set(itemId, (total.get(itemId) ?? 0) + q.lap * perRun)
+  }
+  if (runs <= 0) return null
+  return { ap: ap / runs, perRun: new Map([...total].map(([id, n]) => [id, n / runs])) }
+}
+
+/**
+ * 1周あたりの通常ドロップに、これから開ける箱の中身（交換券の割り当て後）を `runs` 周で割った分を足す。
+ * `runs` が 0 以下・非有限なら箱の分は足さない。
+ */
+export const addBoxSupplyPerRun = (
+  perRun: ReadonlyMap<number, number>,
+  boxSupply: ReadonlyMap<number, number>,
+  runs: number,
+): Map<number, number> => {
+  const result = new Map(perRun)
+  if (!Number.isFinite(runs) || runs <= 0) return result
+  for (const [itemId, n] of boxSupply) result.set(itemId, (result.get(itemId) ?? 0) + n / runs)
+  return result
+}
