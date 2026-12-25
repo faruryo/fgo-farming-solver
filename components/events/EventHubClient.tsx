@@ -114,7 +114,8 @@ const TAB_TABLE: { id: EventFeature; build: (ctx: TabContext) => Omit<TabSection
       return {
         tabLabel: t('event-tab-box', 'ボックス'),
         title: t('ロト計画'),
-        content: <EventPlannerClient event={boxEvent} items={items} shopApPrices={shopApPrices} />,
+        // 交換所の保存値のキーがイベントで変わるので、EventShopList と同じくイベントごとに作り直す。
+        content: <EventPlannerClient key={boxEvent.id} event={boxEvent} items={items} shopApPrices={shopApPrices} />,
       }
     },
   },
