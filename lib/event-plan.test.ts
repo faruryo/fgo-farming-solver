@@ -18,6 +18,9 @@ import {
   allocateSelectItems,
   planShopCurrencies,
   splitUnfarmable,
+  weightedFarmingPerRun,
+  addBoxSupplyPerRun,
+  farmedCurrencyShare,
   applyDropBonus,
   compareBonusCraftEssences,
   selectBonusCraftEssenceRow,
@@ -621,6 +624,68 @@ describe('交換券（選択式アイテム）の充当 #350', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // 交換所の通貨の周回計画
 // ─────────────────────────────────────────────────────────────────────────────
+
+describe('周回の1周あたりの供給（周回の効率）', () => {
+  const node = (questId: number, ap: number, drops: { itemId: number; perRun: number }[]) => ({ questId, name: `q${questId}`, ap, drops })
+  const event: EventPlannerEvent = {
+    ...mockEvent,
+    farmingNodes: [node(1, 40, [{ itemId: 6501, perRun: 2 }]), node(2, 20, [{ itemId: 6501, perRun: 8 }, { itemId: 6502, perRun: 4 }])],
+  }
+
+  it('周回先が割れるときは周回数で重み付けした AP と通常ドロップにする', () => {
+    // 1 を 10 周、2 を 30 周 → AP (400 + 600) / 40 = 25、6501 は (20 + 240) / 40 = 6.5、6502 は 120 / 40 = 3。
+    const supply = weightedFarmingPerRun(event, [{ id: '1', lap: 10, ap: 40 }, { id: '2', lap: 30, ap: 20 }])
+    expect(supply?.ap).toBeCloseTo(25)
+    expect([...(supply?.perRun ?? [])]).toEqual([[6501, 6.5], [6502, 3]])
+  })
+
+  it('周回数が 0 の周回先と周回計画に無い周回先は数えず、合計 0 なら null', () => {
+    expect(weightedFarmingPerRun(event, [{ id: '1', lap: 0, ap: 40 }, { id: '99', lap: 5, ap: 40 }])).toBeNull()
+    expect(weightedFarmingPerRun(event, [])).toBeNull()
+  })
+
+  it('通常ドロップに、箱の中身を周回数で割った分を足す', () => {
+    const perRun = addBoxSupplyPerRun(new Map([[6501, 2]]), new Map([[6501, 50], [6502, 5]]), 10, 1)
+    expect([...perRun]).toEqual([[6501, 7], [6502, 0.5]])
+  })
+
+  it.each([0, -3, Infinity, NaN])('周回数が %s のときは箱の分を足さず通常ドロップだけ', (runs) => {
+    const perRun = addBoxSupplyPerRun(new Map([[6501, 2]]), new Map([[6501, 50]]), runs, 1)
+    expect([...perRun]).toEqual([[6501, 2]])
+  })
+
+  it('手持ちの通貨で払える箱の分は足さない（周回で集める割合だけ掛ける）', () => {
+    // 1箱 250 通貨のうち手持ちが 200。周回で集めるのは 50 だけなので、箱の中身 100 個のうち 20 個ぶんを 5 周で割る。
+    const share = farmedCurrencyShare({ remainingCurrency: 50, totalCurrencyNeeded: 250 })
+    expect(share).toBeCloseTo(0.2)
+    expect(addBoxSupplyPerRun(new Map([[6501, 2]]), new Map([[6501, 100]]), 5, share).get(6501)).toBeCloseTo(6)
+  })
+
+  it.each([
+    [{ remainingCurrency: 0, totalCurrencyNeeded: 250 }, 0],
+    [{ remainingCurrency: 0, totalCurrencyNeeded: 0 }, 0],
+    [{ remainingCurrency: 250, totalCurrencyNeeded: 250 }, 1],
+  ])('周回で集める割合 %o → %s', (layer, expected) => {
+    expect(farmedCurrencyShare(layer)).toBe(expected)
+    expect(addBoxSupplyPerRun(new Map([[6501, 2]]), new Map([[6501, 100]]), 5, expected).get(6501)).toBe(2 + 20 * expected)
+  })
+
+  it('交換券の割り当て後の中身を渡すと、券で選んだ素材が1周あたりに入る', () => {
+    const TICKET = 94000350
+    const box = {
+      boxIndex: 0,
+      costPerBox: 100,
+      contents: [{ itemId: TICKET, num: 20, name: '券' }],
+      rareRewards: [],
+      selectItems: [{ itemId: TICKET, options: [{ itemId: 6502, num: 1, name: 'm' }] }],
+    }
+    const ticketEvent: EventPlannerEvent = { ...event, unlimitedBoxes: true, lotteries: [box] }
+    const supplied = allocateSelectItems(ticketEvent, new Map([[6502, 15]]), calcBoxLayer(ticketEvent, 1).confirmedMaterials)
+    // 不足 15 に券 15 枚を割り当て、5 枚は券のまま残る。10 周で割ると 6502 は 1.5。
+    const perRun = addBoxSupplyPerRun(new Map(), supplied, 10, 1)
+    expect(perRun.get(6502)).toBeCloseTo(1.5)
+  })
+})
 
 describe('planShopCurrencies', () => {
   const A = 9001

@@ -75,6 +75,50 @@ const byId = (res: QuestEfficiency[]): Record<string, QuestEfficiency> =>
 const contrib = (q: QuestEfficiency, itemId: string) =>
   q.contributions.find((c) => c.itemId === itemId)
 
+describe('computeQuestEfficiency: extraQuests(一覧に無いクエストの採点)', () => {
+  const extra = {
+    questId: 'x',
+    ap: 10,
+    dropRates: [
+      { itemId: 'g', dropRate: 1 },
+      { itemId: 's', dropRate: 0.5 },
+      { itemId: 'gem', dropRate: 1 },
+      { itemId: 'nothing', dropRate: 9 },
+    ],
+  }
+
+  it('extraQuests を渡しても既存クエストの score と contributions は変わらない', () => {
+    const opts = { shortageOnly: false, includeQp: true }
+    const without = computeQuestEfficiency(makeDrops(), opts)
+    const withExtra = computeQuestEfficiency(makeDrops(), { ...opts, extraQuests: [extra] })
+    expect(withExtra.filter((r) => r.questId !== 'x')).toEqual(without)
+    expect(withExtra).toHaveLength(without.length + 1)
+  })
+
+  it('点数は最良クエストの基準で手計算どおりになり、最良より効率が良ければ relativeEff が 1 を超える', () => {
+    const res = byId(computeQuestEfficiency(makeDrops(), { shortageOnly: false, extraQuests: [extra] }))
+    // bestEff: g=1/20, s=1/40, gem=1/20。x は ap10 なので g=0.1, s=0.05, gem=0.1 → 相対 2 / 2 / 2。
+    expect(contrib(res.x, 'g')?.relativeEff).toBeCloseTo(2)
+    expect(contrib(res.x, 's')?.relativeEff).toBeCloseTo(2)
+    expect(res.x.score).toBeCloseTo(6)
+    // 'nothing' は最良クエストが無いので数えない。
+    expect(contrib(res.x, 'nothing')).toBeUndefined()
+  })
+
+  it('重み 0 の素材は足されない', () => {
+    const res = byId(
+      computeQuestEfficiency(makeDrops(), { shortageOnly: false, includeSkillStones: false, extraQuests: [extra] }),
+    )
+    expect(contrib(res.x, 'gem')).toBeUndefined()
+    expect(res.x.score).toBeCloseTo(4)
+  })
+
+  it('ap が 0 以下の extra は採点しない', () => {
+    const res = computeQuestEfficiency(makeDrops(), { extraQuests: [{ ...extra, ap: 0 }] })
+    expect(res.some((r) => r.questId === 'x')).toBe(false)
+  })
+})
+
 describe('computeQuestEfficiency', () => {
   it('bestEff で正規化される(最良クエストは relativeEff=1、効率半分は 0.5)', () => {
     const res = byId(

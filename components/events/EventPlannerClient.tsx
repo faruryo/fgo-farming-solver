@@ -15,6 +15,11 @@ import {
   reverseCalcBoxes,
   runEventSolver,
   applyDropBonus,
+  allocateSelectItems,
+  weightedFarmingPerRun,
+  addBoxSupplyPerRun,
+  farmedCurrencyShare,
+  type LapSupply,
   type BoxLayerResult,
   type RosterImpactResult,
   type BoxFillResult,
@@ -22,6 +27,7 @@ import {
 } from '../../lib/event-plan'
 import { useEffectiveShortfall } from '../../hooks/use-effective-shortfall'
 import { EventPlanResultCard } from './EventPlanResultCard'
+import { EventLapEfficiency } from './EventLapEfficiency'
 import { EventPurposeIndicator } from './EventPurposeIndicator'
 import { ApBudgetInputs, useApBudgetProfile } from './ApBudget'
 import { computeApBudget, computeFruitAp } from '../../lib/ap-budget'
@@ -298,6 +304,17 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
     () => computeApBudget(totalAp, maxAp, goldenFruitOwned, computeFruitAp(boxLayer.confirmedMaterials, maxAp)),
     [totalAp, maxAp, goldenFruitOwned, boxLayer.confirmedMaterials],
   )
+
+  // 周回の効率: AP予算と同じ周回計画（周回先・周回数）の1周あたりに、箱の中身（交換券の割り当て後）を周回数で割って足す。
+  const lapSupply = useMemo<LapSupply | null>(() => {
+    const result = solverResult?.result
+    const base = result ? weightedFarmingPerRun(effectiveEvent, result.quests) : null
+    if (!result || !base) return null
+    // rosterImpact は roster モードでしか求めない。箱数指定モードには割り当てる不足が無い。
+    const demand = rosterImpact?.shortfall ?? (inputMode === 'items' ? itemDemand : new Map<number, number>())
+    const supplied = allocateSelectItems(effectiveEvent, demand, boxLayer.confirmedMaterials)
+    return { ap: base.ap, perRun: addBoxSupplyPerRun(base.perRun, supplied, result.total_lap, farmedCurrencyShare(boxLayer)) }
+  }, [solverResult, effectiveEvent, inputMode, rosterImpact, itemDemand, boxLayer])
 
   return (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -616,6 +633,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                     : solverResult?.dropSource ?? (hasAtlasDrops ? 'atlas' : 'none')
                 }
               />
+              <EventLapEfficiency supply={lapSupply} />
               {bonusApplied && (
                 <p className="text-xs" style={{ color: 'var(--text3)' }}>
                   {t(

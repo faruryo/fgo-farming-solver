@@ -118,6 +118,15 @@ export type QuestEfficiencyOptions = {
   includeBond?: boolean
   /** マスターEXP を効率ポイントに加算する(default false)。 */
   includeExp?: boolean
+  /** 一覧に無いクエスト(イベント周回など)。最良クエストの基準(bestEff)には入れず、既存の基準で採点だけする。relativeEff は 1 を超えうる。 */
+  extraQuests?: ExtraQuest[]
+}
+
+/** `extraQuests` の1件。`itemId` は drops の短縮ID、分母は `ap` をそのまま使う(キャンペーン補正なし)。 */
+export type ExtraQuest = {
+  questId: string
+  ap: number
+  dropRates: { itemId: string; dropRate: number }[]
 }
 
 /** 報酬(擬似アイテム)の contribution itemId プレフィックス。 */
@@ -449,6 +458,29 @@ export const computeQuestEfficiency = (
     const score = contributions.reduce((s, c) => s + c.weighted, 0)
     return { questId: q.id, score, contributions }
   })
+  // 一覧外クエスト: bestEffByItem は drops.drop_rates だけから作ってあるので既存クエストの点数は動かない。
+  for (const xq of options.extraQuests ?? []) {
+    if (xq.ap <= 0) continue
+    const contributions: ItemContribution[] = []
+    for (const dr of xq.dropRates) {
+      if (dr.dropRate <= 0) continue
+      const bestEff = bestEffByItem.get(dr.itemId)
+      if (bestEff == null || bestEff <= 0) continue
+      const weight = weightFor(dr.itemId)
+      if (weight <= 0) continue
+      const relativeEff = dr.dropRate / xq.ap / bestEff
+      contributions.push({
+        itemId: dr.itemId,
+        dropRate: dr.dropRate,
+        relativeEff,
+        weight,
+        weighted: relativeEff * weight,
+      })
+    }
+    contributions.sort((a, b) => b.weighted - a.weighted)
+    const score = contributions.reduce((s, c) => s + c.weighted, 0)
+    result.push({ questId: xq.questId, score, contributions })
+  }
   result.sort((a, b) => b.score - a.score)
   return result
 }
