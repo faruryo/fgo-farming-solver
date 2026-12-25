@@ -11,6 +11,11 @@ import type { RosterNeed } from '../../hooks/use-roster-need'
 
 vi.mock('react-i18next', async () => (await import('./events-i18n-test-utils')).eventsTranslationMock())
 
+// 「周回の効率」の節が jsdom から /api/drops を取りに行かないようにする（この節は別ファイルでテストする）。
+vi.mock('../../hooks/use-drops', () => ({
+  useDrops: () => ({ items: [], quests: [], drop_rates: [], campaigns: [], isLoading: false }),
+}))
+
 const rosterMock = vi.hoisted(() => ({
   // undefined のときは実フック（未設定の育成計画 → empty）を使う。
   value: undefined as RosterNeed | undefined,
