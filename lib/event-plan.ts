@@ -913,14 +913,22 @@ export const weightedFarmingPerRun = (
 /**
  * 1周あたりの通常ドロップに、これから開ける箱の中身（交換券の割り当て後）を `runs` 周で割った分を足す。
  * `runs` が 0 以下・非有限なら箱の分は足さない。
+ * `farmedShare` は、箱の通貨のうち周回で集める割合（0〜1）。手持ちの通貨で払える箱の中身は周回の成果ではないので、
+ * 掛けずに割ると手持ちがあるほど点が高く出る。
  */
 export const addBoxSupplyPerRun = (
   perRun: ReadonlyMap<number, number>,
   boxSupply: ReadonlyMap<number, number>,
   runs: number,
+  farmedShare: number,
 ): Map<number, number> => {
   const result = new Map(perRun)
-  if (!Number.isFinite(runs) || runs <= 0) return result
-  for (const [itemId, n] of boxSupply) result.set(itemId, (result.get(itemId) ?? 0) + n / runs)
+  const share = Math.min(1, Math.max(0, farmedShare || 0))
+  if (!Number.isFinite(runs) || runs <= 0 || share === 0) return result
+  for (const [itemId, n] of boxSupply) result.set(itemId, (result.get(itemId) ?? 0) + (n * share) / runs)
   return result
 }
+
+/** 箱の通貨のうち周回で集める割合。通貨が要らない（箱が無い・0 箱）なら 0。 */
+export const farmedCurrencyShare = (boxLayer: Pick<BoxLayerResult, 'remainingCurrency' | 'totalCurrencyNeeded'>): number =>
+  boxLayer.totalCurrencyNeeded > 0 ? boxLayer.remainingCurrency / boxLayer.totalCurrencyNeeded : 0

@@ -46,4 +46,14 @@ describe('箱計画の周回の効率（画面のつなぎ込み）', () => {
     const row = screen.getByText('箱の周回（1周）').closest('.u-fgo-card') as HTMLElement
     expect(within(row).getByText('1.00')).toBeInTheDocument()
   })
+
+  it('手持ちの通貨で払える箱の分は、周回の成果に数えない', () => {
+    localStorage.setItem('events/boxPlan', JSON.stringify({ [event.id]: { ownedCurrency: 200 } }))
+    render(<EventPlannerClient event={event} />)
+
+    // 残り 50 通貨を 5 周で集める。箱の中身 100 個のうち周回で払う 50/250 ぶんの 20 個を 5 周で割って 4 → 2 + 4 = 6 → 1.00。
+    // 割合を掛け忘れると 2 + 100 ÷ 5 = 22 → 3.67 になる。
+    const row = screen.getByText('箱の周回（1周）').closest('.u-fgo-card') as HTMLElement
+    expect(within(row).getByText('1.00')).toBeInTheDocument()
+  })
 })

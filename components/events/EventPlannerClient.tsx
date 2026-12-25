@@ -18,6 +18,7 @@ import {
   allocateSelectItems,
   weightedFarmingPerRun,
   addBoxSupplyPerRun,
+  farmedCurrencyShare,
   type LapSupply,
   type BoxLayerResult,
   type RosterImpactResult,
@@ -312,8 +313,8 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
     // rosterImpact は roster モードでしか求めない。箱数指定モードには割り当てる不足が無い。
     const demand = rosterImpact?.shortfall ?? (inputMode === 'items' ? itemDemand : new Map<number, number>())
     const supplied = allocateSelectItems(effectiveEvent, demand, boxLayer.confirmedMaterials)
-    return { ap: base.ap, perRun: addBoxSupplyPerRun(base.perRun, supplied, result.total_lap) }
-  }, [solverResult, effectiveEvent, inputMode, rosterImpact, itemDemand, boxLayer.confirmedMaterials])
+    return { ap: base.ap, perRun: addBoxSupplyPerRun(base.perRun, supplied, result.total_lap, farmedCurrencyShare(boxLayer)) }
+  }, [solverResult, effectiveEvent, inputMode, rosterImpact, itemDemand, boxLayer])
 
   return (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
