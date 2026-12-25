@@ -69,39 +69,28 @@ const BoxLapRow: React.FC<{ score: number }> = ({ score }) => {
   )
 }
 
-interface Props {
-  /** 箱の周回の1周あたりの供給（通常ドロップ＋箱の中身）。周回計画が無いときは null。 */
-  supply: LapSupply | null
+// 目標も所持数も無い（プレビューや初回など）と全部 0 点になる。0.00 と「該当なし」だけでは壊れて見えるので、入力先を案内する。
+const NothingScoresHint: React.FC = () => {
+  const { t } = useTranslation('events')
+  return (
+    <div className="text-xs flex flex-col gap-1" style={{ color: 'var(--text3)' }}>
+      <p>{t('lap-efficiency-empty', '点の付く素材がありません。育成の目標か所持数を入れると、箱の周回と他のクエストを比べられます。')}</p>
+      <p className="flex gap-3">
+        <NextLink href="/material" className="underline">
+          {t('lap-efficiency-empty-material', '育成の目標を決める')}
+        </NextLink>
+        <NextLink href="/quests" className="underline">
+          {t('lap-efficiency-empty-quests', '所持数を入れる')}
+        </NextLink>
+      </p>
+    </div>
+  )
 }
 
-/** 箱の周回1周の効率ポイントと、`/quests` と同じ式・設定での他のクエスト上位3件・ポッドを使うクエストの最上位1件。 */
-export const EventLapEfficiency: React.FC<Props> = ({ supply }) => {
+const RankedRows: React.FC<{ ranked: ReturnType<typeof rankLapEfficiency> }> = ({ ranked }) => {
   const { t } = useTranslation('events')
-  const drops = useDrops()
-  const { activeCampaigns } = useActiveCampaigns(drops.campaigns)
-  const { possession, materialResult, itemsRaw, purpose, resolvedStockBuffer, includeSkillStones, includePieces, showLowKanni } =
-    useQuestEfficiencyOptions()
-  const goals = useMemo(() => mergeGoals(materialResult, itemsRaw, drops.items ?? []), [materialResult, itemsRaw, drops.items])
-
-  const ranked = useMemo(
-    () =>
-      drops.isLoading || !drops.quests?.length
-        ? null
-        : rankLapEfficiency(
-            drops,
-            supply,
-            { possession, goals, activeCampaigns, purpose, includeSkillStones, includePieces, stockBuffer: resolvedStockBuffer },
-            showLowKanni,
-          ),
-    [drops, supply, possession, goals, activeCampaigns, purpose, includeSkillStones, includePieces, resolvedStockBuffer, showLowKanni],
-  )
-  if (!ranked) return null
-
   return (
-    <div className="rounded-lg p-4 flex flex-col gap-3" style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}>
-      <p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
-        {t('lap-efficiency-heading', '周回の効率')}
-      </p>
+    <>
       <p className="text-[10px]" style={{ color: 'var(--text3)' }}>
         {t('lap-efficiency-note', '手持ちと目標から、周回1周あたりの効率を /quests と同じ式で比べます（AP効率）。')}
       </p>
@@ -131,6 +120,45 @@ export const EventLapEfficiency: React.FC<Props> = ({ supply }) => {
           <QuestRow row={ranked.pod} />
         </>
       )}
+    </>
+  )
+}
+
+interface Props {
+  /** 箱の周回の1周あたりの供給（通常ドロップ＋箱の中身）。周回計画が無いときは null。 */
+  supply: LapSupply | null
+}
+
+/** 箱の周回1周の効率ポイントと、`/quests` と同じ式・設定での他のクエスト上位3件・ポッドを使うクエストの最上位1件。 */
+export const EventLapEfficiency: React.FC<Props> = ({ supply }) => {
+  const { t } = useTranslation('events')
+  const drops = useDrops()
+  const { activeCampaigns } = useActiveCampaigns(drops.campaigns)
+  const { possession, materialResult, itemsRaw, purpose, resolvedStockBuffer, includeSkillStones, includePieces, showLowKanni } =
+    useQuestEfficiencyOptions()
+  const goals = useMemo(() => mergeGoals(materialResult, itemsRaw, drops.items ?? []), [materialResult, itemsRaw, drops.items])
+
+  const ranked = useMemo(
+    () =>
+      drops.isLoading || !drops.quests?.length
+        ? null
+        : rankLapEfficiency(
+            drops,
+            supply,
+            { possession, goals, activeCampaigns, purpose, includeSkillStones, includePieces, stockBuffer: resolvedStockBuffer },
+            showLowKanni,
+          ),
+    [drops, supply, possession, goals, activeCampaigns, purpose, includeSkillStones, includePieces, resolvedStockBuffer, showLowKanni],
+  )
+  if (!ranked) return null
+
+  const nothingScores = ranked.boxScore === 0 && ranked.top.length === 0 && !ranked.pod
+  return (
+    <div className="rounded-lg p-4 flex flex-col gap-3" style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}>
+      <p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
+        {t('lap-efficiency-heading', '周回の効率')}
+      </p>
+      {nothingScores ? <NothingScoresHint /> : <RankedRows ranked={ranked} />}
     </div>
   )
 }

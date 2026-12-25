@@ -93,16 +93,19 @@ describe('箱計画の周回の効率', () => {
     expect(screen.queryByText('研鑽Ⅶ')).not.toBeInTheDocument()
   })
 
-  it('不足が無いとき（点が 0）は箱の周回を 0.00 と表示する', () => {
+  it('点の付く素材が1つも無いとき（目標も所持数も無い）は、0.00 を並べず入力先を案内する', () => {
     localStorage.setItem('items', '{}')
     render(<EventLapEfficiency supply={supply} />)
 
-    expect(scoreOf('箱の周回（1周）')).toBe('0.00')
-    expect(screen.getByText('該当するクエストがありません')).toBeInTheDocument()
+    expect(screen.getByText(/点の付く素材がありません/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '育成の目標を決める' })).toHaveAttribute('href', '/material')
+    expect(screen.getByRole('link', { name: '所持数を入れる' })).toHaveAttribute('href', '/quests')
+    expect(screen.queryByText('箱の周回（1周）')).not.toBeInTheDocument()
+    expect(screen.queryByText('該当するクエストがありません')).not.toBeInTheDocument()
     expect(screen.queryByText('NaN')).not.toBeInTheDocument()
   })
 
-  it('周回計画が無いとき（供給が null）も箱の周回は 0.00', () => {
+  it('周回計画が無い（供給が null）が他のクエストに点が付くときは、箱の周回を 0.00 と出す', () => {
     render(<EventLapEfficiency supply={null} />)
 
     expect(scoreOf('箱の周回（1周）')).toBe('0.00')
