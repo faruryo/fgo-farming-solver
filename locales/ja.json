@@ -715,6 +715,7 @@
     "lap-efficiency-score-label": "AP効率ポイント",
     "lap-efficiency-box-row": "箱の周回（1周）",
     "lap-efficiency-box-row-note": "通常ドロップ＋箱の中身を周回数で割った分",
+    "lap-efficiency-box-row-note-shop": "通常ドロップ＋箱の中身＋交換所で回数を選んだ品目を、周回数で割った分",
     "lap-efficiency-top-heading": "他のクエスト上位{{count}}件",
     "lap-efficiency-none": "該当するクエストがありません",
     "lap-efficiency-empty": "点の付く素材がありません。育成の目標か所持数を入れると、箱の周回と他のクエストを比べられます。",

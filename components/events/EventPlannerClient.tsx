@@ -25,7 +25,10 @@ import {
   type BoxFillResult,
   type EventSolverResult,
 } from '../../lib/event-plan'
+import { shopSupplyFromFarming } from '../../lib/event-shop-summary'
+import { isServantOnlyShop } from '../../lib/event-features'
 import { useEffectiveShortfall } from '../../hooks/use-effective-shortfall'
+import { useShopLapInputs } from './use-shop-lap-inputs'
 import { EventPlanResultCard } from './EventPlanResultCard'
 import { EventLapEfficiency } from './EventLapEfficiency'
 import { EventPurposeIndicator } from './EventPurposeIndicator'
@@ -39,6 +42,8 @@ interface Props {
   event: EventPlannerEvent
   /** 在庫基準を決める素材の分類（周回目的が「新規サーヴァントに備える」のときに使う）。 */
   items?: readonly StockItemInfo[]
+  /** 交換所の品目の atlasId → 素材1個の AP 換算値（通貨が足りないときに買う順を決める）。 */
+  shopApPrices?: Readonly<Record<number, number>>
 }
 
 type InputMode = 'roster' | 'boxes' | 'items'
@@ -123,7 +128,7 @@ const useBoxPlan = (eventId: number, maxBoxes: number, unlimitedBoxes: boolean) 
 const fmtCount = (n: number) =>
   n >= 100_000 ? n.toLocaleString('ja-JP', { notation: 'compact', maximumFractionDigits: 1 }) : n.toLocaleString('ja-JP')
 
-export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
+export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices }) => {
   const { t } = useTranslation('events')
 
   // ── Roster (read-only) ───────────────────────────────────────────────────────
@@ -305,7 +310,8 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
     [totalAp, maxAp, goldenFruitOwned, boxLayer.confirmedMaterials],
   )
 
-  // 周回の効率: AP予算と同じ周回計画（周回先・周回数）の1周あたりに、箱の中身（交換券の割り当て後）を周回数で割って足す。
+  // 周回の効率: AP予算と同じ周回計画（周回先・周回数）の1周あたりに、箱の中身（交換券の割り当て後）と交換所で買える分を周回数で割って足す。
+  const shopInputs = useShopLapInputs(event)
   const lapSupply = useMemo<LapSupply | null>(() => {
     const result = solverResult?.result
     const base = result ? weightedFarmingPerRun(effectiveEvent, result.quests) : null
@@ -313,8 +319,17 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
     // rosterImpact は roster モードでしか求めない。箱数指定モードには割り当てる不足が無い。
     const demand = rosterImpact?.shortfall ?? (inputMode === 'items' ? itemDemand : new Map<number, number>())
     const supplied = allocateSelectItems(effectiveEvent, demand, boxLayer.confirmedMaterials)
-    return { ap: base.ap, perRun: addBoxSupplyPerRun(base.perRun, supplied, result.total_lap, farmedCurrencyShare(boxLayer)) }
-  }, [solverResult, effectiveEvent, inputMode, rosterImpact, itemDemand, boxLayer])
+    const withBox = addBoxSupplyPerRun(base.perRun, supplied, result.total_lap, farmedCurrencyShare(boxLayer))
+    // shortcut: 交換所タブのドロップ増加礼装のボーナスは入れず、箱計画の effectiveEvent の値で数える。ずれが気になったら交換所の effectiveBonus を渡す
+    const { shop } = effectiveEvent
+    // 箱の通貨は箱に使うので、交換所の対価が箱の通貨でも周回で貯まる分に数えない。
+    const costIds = shop.map(i => i.costItemId).filter(id => id !== effectiveEvent.currency.id)
+    const earned = new Map(costIds.map(id => [id, (base.perRun.get(id) ?? 0) * result.total_lap]))
+    const { counts, owned, remaining } = shopInputs
+    const bought = shopSupplyFromFarming(shop, counts, owned, earned, shopApPrices ?? {}, remaining)
+    // 手持ちで払う分は除いてあるので、割合は 1。
+    return { ap: base.ap, perRun: addBoxSupplyPerRun(withBox, bought, result.total_lap, 1) }
+  }, [solverResult, effectiveEvent, inputMode, rosterImpact, itemDemand, boxLayer, shopInputs, shopApPrices])
 
   return (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -633,7 +648,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                     : solverResult?.dropSource ?? (hasAtlasDrops ? 'atlas' : 'none')
                 }
               />
-              <EventLapEfficiency supply={lapSupply} />
+              <EventLapEfficiency supply={lapSupply} withShop={event.shop.length > 0 && !isServantOnlyShop(event.shop)} />
               {bonusApplied && (
                 <p className="text-xs" style={{ color: 'var(--text3)' }}>
                   {t(

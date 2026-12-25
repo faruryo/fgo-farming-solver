@@ -109,12 +109,12 @@ interface TabContext {
 const TAB_TABLE: { id: EventFeature; build: (ctx: TabContext) => Omit<TabSection, 'id'> | undefined }[] = [
   {
     id: 'box',
-    build: ({ t, props: { features, boxEvent, items } }) => {
+    build: ({ t, props: { features, boxEvent, items, shopApPrices } }) => {
       if (!features.includes('box') || !boxEvent) return undefined
       return {
         tabLabel: t('event-tab-box', 'ボックス'),
         title: t('ロト計画'),
-        content: <EventPlannerClient event={boxEvent} items={items} />,
+        content: <EventPlannerClient event={boxEvent} items={items} shopApPrices={shopApPrices} />,
       }
     },
   },

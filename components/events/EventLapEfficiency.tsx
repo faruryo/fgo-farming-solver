@@ -52,8 +52,11 @@ const QuestRow: React.FC<{ row: LapQuestRow; index?: number }> = ({ row, index }
   </NextLink>
 )
 
-const BoxLapRow: React.FC<{ score: number }> = ({ score }) => {
+const BoxLapRow: React.FC<{ score: number; withShop?: boolean }> = ({ score, withShop }) => {
   const { t } = useTranslation('events')
+  const note = withShop
+    ? t('lap-efficiency-box-row-note-shop', '通常ドロップ＋箱の中身＋交換所で回数を選んだ品目を、周回数で割った分')
+    : t('lap-efficiency-box-row-note', '通常ドロップ＋箱の中身を周回数で割った分')
   return (
     <div className="u-fgo-card flex items-center gap-3 py-2.5 px-4 rounded-md" style={{ borderLeft: '3px solid var(--gold)' }}>
       <div className="flex-1 min-w-0">
@@ -61,7 +64,7 @@ const BoxLapRow: React.FC<{ score: number }> = ({ score }) => {
           {t('lap-efficiency-box-row', '箱の周回（1周）')}
         </p>
         <p className="text-[9px]" style={{ color: 'var(--text3)' }}>
-          {t('lap-efficiency-box-row-note', '通常ドロップ＋箱の中身を周回数で割った分')}
+          {note}
         </p>
       </div>
       <ScoreCell score={score} />
@@ -87,7 +90,7 @@ const NothingScoresHint: React.FC = () => {
   )
 }
 
-const RankedRows: React.FC<{ ranked: ReturnType<typeof rankLapEfficiency> }> = ({ ranked }) => {
+const RankedRows: React.FC<{ ranked: ReturnType<typeof rankLapEfficiency>; withShop?: boolean }> = ({ ranked, withShop }) => {
   const { t } = useTranslation('events')
   return (
     <>
@@ -95,7 +98,7 @@ const RankedRows: React.FC<{ ranked: ReturnType<typeof rankLapEfficiency> }> = (
         {t('lap-efficiency-note', '手持ちと目標から、周回1周あたりの効率を /quests と同じ式で比べます（AP効率）。')}
       </p>
 
-      <BoxLapRow score={ranked.boxScore} />
+      <BoxLapRow score={ranked.boxScore} withShop={withShop} />
 
       <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
         {t('lap-efficiency-top-heading', '他のクエスト上位{{count}}件', { count: TOP_COUNT })}
@@ -127,10 +130,12 @@ const RankedRows: React.FC<{ ranked: ReturnType<typeof rankLapEfficiency> }> = (
 interface Props {
   /** 箱の周回の1周あたりの供給（通常ドロップ＋箱の中身）。周回計画が無いときは null。 */
   supply: LapSupply | null
+  /** 交換所にサーヴァント扱いでない品目があるか（箱の周回の注記を変える）。 */
+  withShop?: boolean
 }
 
 /** 箱の周回1周の効率ポイントと、`/quests` と同じ式・設定での他のクエスト上位3件・ポッドを使うクエストの最上位1件。 */
-export const EventLapEfficiency: React.FC<Props> = ({ supply }) => {
+export const EventLapEfficiency: React.FC<Props> = ({ supply, withShop }) => {
   const { t } = useTranslation('events')
   const drops = useDrops()
   const { activeCampaigns } = useActiveCampaigns(drops.campaigns)
@@ -158,7 +163,7 @@ export const EventLapEfficiency: React.FC<Props> = ({ supply }) => {
       <p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
         {t('lap-efficiency-heading', '周回の効率')}
       </p>
-      {nothingScores ? <NothingScoresHint /> : <RankedRows ranked={ranked} />}
+      {nothingScores ? <NothingScoresHint /> : <RankedRows ranked={ranked} withShop={withShop} />}
     </div>
   )
 }

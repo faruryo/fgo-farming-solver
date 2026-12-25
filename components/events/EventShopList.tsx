@@ -20,6 +20,7 @@ import { Link } from '../common/link'
 import { ItemWantToggle } from '../common/item-want-toggle'
 import type { EventPlannerEvent, EventShopItem } from '../../lib/master-data/types'
 import {
+  EMPTY_SHOP_INPUTS,
   allocateShortfallOnly,
   buildShopListRows,
   computeShopCurrencyNeeds,
@@ -1650,8 +1651,6 @@ const ShopLoadingSkeleton: React.FC<{
     </div>
   </div>
 )
-
-const EMPTY_SHOP_INPUTS: ShopSavedInputs = { counts: {}, owned: {}, bonus: {}, rarity: {}, remaining: {} }
 
 /** 保存した ☆ の表から、凸・無凸の +N と所持枚数だけを取り出す（無い値は 0）。 */
 const rarityValuesOf = (table: Readonly<Record<string, number>> | undefined): RarityValues => ({

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import { EventPlannerClient } from './EventPlannerClient'
 import type { EventPlannerEvent } from '../../lib/master-data/types'
+import { countsToItemKeys } from '../../lib/event-shop-summary'
+import { eventShopInputsKey } from '../../lib/constants/storage-keys'
 
 vi.mock('react-i18next', async () => (await import('./events-i18n-test-utils')).eventsTranslationMock())
 
@@ -55,5 +57,85 @@ describe('箱計画の周回の効率（画面のつなぎ込み）', () => {
     // 割合を掛け忘れると 2 + 100 ÷ 5 = 22 → 3.67 になる。
     const row = screen.getByText('箱の周回（1周）').closest('.u-fgo-card') as HTMLElement
     expect(within(row).getByText('1.00')).toBeInTheDocument()
+  })
+})
+
+// 交換所の通貨（94002）は1周 40 個 → 25 周で 1000 個。素材 g は 1 個 10 通貨。
+const shopEvent: EventPlannerEvent = {
+  ...event,
+  shop: [{ itemId: 6501, qty: 1, costItemId: 94002, costAmount: 10, limitNum: 100 }],
+  farmingNodes: event.farmingNodes.map(node => ({ ...node, drops: [...node.drops, { itemId: 94002, perRun: 40 }] })),
+}
+
+const saveShopInputs = (owned: Record<string, number> = {}) =>
+  localStorage.setItem(
+    eventShopInputsKey(event.id),
+    JSON.stringify({ counts: countsToItemKeys(shopEvent.shop, new Map([[0, 50]])), owned }),
+  )
+
+const boxRow = () => screen.getByText('箱の周回（1周）').closest('.u-fgo-card') as HTMLElement
+
+describe('箱計画の周回の効率に足す交換所の分（画面のつなぎ込み）', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem('items', JSON.stringify({ g: '1000' }))
+  })
+  afterEach(() => localStorage.clear())
+
+  it('回数を選んだ品目を周回数で割って足し、注記も交換所を含むものにする', () => {
+    saveShopInputs()
+    render(<EventPlannerClient event={shopEvent} />)
+
+    // g = 2 + 100 ÷ 25 + 50 ÷ 25 = 8 → 8/40 ÷ 0.3 × 2 = 1.33。
+    expect(within(boxRow()).getByText('1.33')).toBeInTheDocument()
+    expect(within(boxRow()).getByText(/交換所で回数を選んだ品目/)).toBeInTheDocument()
+  })
+
+  it('回数を選んでいなければ点は変わらず、交換所タブで保存されると読み直す', () => {
+    render(<EventPlannerClient event={shopEvent} />)
+    expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
+
+    // 交換所タブの useLocalStorage が書いた後に出すのと同じ通知。
+    act(() => {
+      saveShopInputs()
+      window.dispatchEvent(new CustomEvent('ls-sync', { detail: { key: eventShopInputsKey(event.id) } }))
+    })
+    expect(within(boxRow()).getByText('1.33')).toBeInTheDocument()
+  })
+
+  it('手持ちの交換所の通貨で払える分は数えない', () => {
+    saveShopInputs({ 94002: 400 })
+    render(<EventPlannerClient event={shopEvent} />)
+
+    // 対価 500 のうち周回で払う 100 ぶんの 10 個だけ → g = 6.4 → 1.07。
+    expect(within(boxRow()).getByText('1.07')).toBeInTheDocument()
+  })
+
+  it('「いらない」の品目は足さない', () => {
+    saveShopInputs()
+    localStorage.setItem('events/shopWantedItems', JSON.stringify({ 6501: false }))
+    render(<EventPlannerClient event={shopEvent} />)
+
+    expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
+  })
+
+  it('対価が箱の通貨の品目は、箱に使う通貨なので足さない', () => {
+    const boxPriced = { ...shopEvent, shop: shopEvent.shop.map(item => ({ ...item, costItemId: 94001 })) }
+    // 保存値のキーは対価の通貨を含むので、この交換所のキーで保存する。
+    localStorage.setItem(
+      eventShopInputsKey(event.id),
+      JSON.stringify({ counts: countsToItemKeys(boxPriced.shop, new Map([[0, 50]])) }),
+    )
+    render(<EventPlannerClient event={boxPriced} />)
+
+    expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
+  })
+
+  it('交換所の無いイベントは、保存値があっても点と注記が変わらない', () => {
+    saveShopInputs()
+    render(<EventPlannerClient event={event} />)
+
+    expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
+    expect(within(boxRow()).getByText('通常ドロップ＋箱の中身を周回数で割った分')).toBeInTheDocument()
   })
 })
