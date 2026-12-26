@@ -335,6 +335,42 @@ export const DEFAULT_WANTED_ITEM_IDS: ReadonlySet<number> = new Set([LORE_CRYSTA
 export const isDefaultWanted = (item: Pick<EventShopItem, 'itemId' | 'kind'>): boolean =>
   item.kind !== 'svt' && DEFAULT_WANTED_ITEM_IDS.has(item.itemId)
 
+/**
+ * 周回で貯まる通貨で買える品目（atlasId → 個数）。選んだ回数の品目を、効率の高い順（`orderShopByEfficiency`。
+ * 効率の無い品目は後ろ）に買う。通貨ごとに、先に手持ち `owned` で払い（その分は数えない）、続きを周回で貯まる
+ * `earned` で払い、払えた割合だけ個数に数える。サーヴァント扱いの品目は通貨は使うが個数には数えない。
+ */
+export const shopSupplyFromFarming = (
+  shop: EventShopItem[],
+  counts: ShopExchangeCounts,
+  owned: ReadonlyMap<number, number>,
+  earned: ReadonlyMap<number, number>,
+  apPrices: Readonly<Record<number, number>>,
+  remaining: ShopRemaining = NO_REMAINING,
+): Map<number, number> => {
+  const rows = shop.map((item, index) => ({ indices: [index], items: [item] }))
+  const { ranked, unpriced } = orderShopByEfficiency(rows, apPrices)
+  const walletOf = (table: ReadonlyMap<number, number>) =>
+    new Map([...table].map(([id, n]) => [id, Math.max(0, n || 0)]))
+  const ownedLeft = walletOf(owned)
+  const farmLeft = walletOf(earned)
+  const supply = new Map<number, number>()
+  for (const row of [...ranked.map(r => r.row), ...unpriced]) {
+    for (const { index, item } of shopRowEntries(row)) {
+      const count = clampExchangeCount(item, counts.get(index) ?? 0, remaining.get(index))
+      const cost = item.costAmount * count
+      if (cost <= 0) continue
+      const fromOwned = Math.min(ownedLeft.get(item.costItemId) ?? 0, cost)
+      const fromFarm = Math.min(farmLeft.get(item.costItemId) ?? 0, cost - fromOwned)
+      ownedLeft.set(item.costItemId, (ownedLeft.get(item.costItemId) ?? 0) - fromOwned)
+      farmLeft.set(item.costItemId, (farmLeft.get(item.costItemId) ?? 0) - fromFarm)
+      if (item.kind === 'svt' || fromFarm <= 0) continue
+      supply.set(item.itemId, (supply.get(item.itemId) ?? 0) + (item.qty * count * fromFarm) / cost)
+    }
+  }
+  return supply
+}
+
 /** 素材ごとの不足（総必要数 − 所持数、0 未満は 0）。所持数は atlasId の文字列 → 個数。 */
 export const computeShopShortfall = (
   totalNeed: ReadonlyMap<number, number>,
@@ -584,6 +620,8 @@ export interface ShopSavedInputs {
   friendRarity?: number | null
   selectedTotal?: number
 }
+
+export const EMPTY_SHOP_INPUTS: ShopSavedInputs = { counts: {}, owned: {}, bonus: {}, rarity: {}, remaining: {} }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)

@@ -792,6 +792,7 @@
     "lap-efficiency-score-label": "AP efficiency score",
     "lap-efficiency-box-row": "Box farming (1 run)",
     "lap-efficiency-box-row-note": "Normal drops plus the box contents divided by the number of runs",
+    "lap-efficiency-box-row-note-shop": "Normal drops, plus box contents and the shop items you chose to exchange, divided by the number of runs",
     "lap-efficiency-top-heading": "Top {{count}} other quests",
     "lap-efficiency-none": "No matching quests",
     "lap-efficiency-empty": "No materials score right now. Set training goals or enter owned counts to compare box runs with other quests.",

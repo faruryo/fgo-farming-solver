@@ -27,7 +27,7 @@ import {
 } from '../../lib/event-plan'
 import { useEffectiveShortfall } from '../../hooks/use-effective-shortfall'
 import { EventPlanResultCard } from './EventPlanResultCard'
-import { EventLapEfficiency } from './EventLapEfficiency'
+import { BoxLapEfficiency } from './BoxLapEfficiency'
 import { EventPurposeIndicator } from './EventPurposeIndicator'
 import { ApBudgetInputs, useApBudgetProfile } from './ApBudget'
 import { computeApBudget, computeFruitAp } from '../../lib/ap-budget'
@@ -39,6 +39,8 @@ interface Props {
   event: EventPlannerEvent
   /** 在庫基準を決める素材の分類（周回目的が「新規サーヴァントに備える」のときに使う）。 */
   items?: readonly StockItemInfo[]
+  /** 交換所の品目の atlasId → 素材1個の AP 換算値（通貨が足りないときに買う順を決める）。 */
+  shopApPrices?: Readonly<Record<number, number>>
 }
 
 type InputMode = 'roster' | 'boxes' | 'items'
@@ -123,7 +125,7 @@ const useBoxPlan = (eventId: number, maxBoxes: number, unlimitedBoxes: boolean) 
 const fmtCount = (n: number) =>
   n >= 100_000 ? n.toLocaleString('ja-JP', { notation: 'compact', maximumFractionDigits: 1 }) : n.toLocaleString('ja-JP')
 
-export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
+export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices }) => {
   const { t } = useTranslation('events')
 
   // ── Roster (read-only) ───────────────────────────────────────────────────────
@@ -306,6 +308,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
   )
 
   // 周回の効率: AP予算と同じ周回計画（周回先・周回数）の1周あたりに、箱の中身（交換券の割り当て後）を周回数で割って足す。
+  // 交換所で買える分は BoxLapEfficiency が足す（箱計画は交換所を読まない）。
   const lapSupply = useMemo<LapSupply | null>(() => {
     const result = solverResult?.result
     const base = result ? weightedFarmingPerRun(effectiveEvent, result.quests) : null
@@ -633,7 +636,12 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items }) => {
                     : solverResult?.dropSource ?? (hasAtlasDrops ? 'atlas' : 'none')
                 }
               />
-              <EventLapEfficiency supply={lapSupply} />
+              <BoxLapEfficiency
+                supply={lapSupply}
+                laps={solverResult?.result.total_lap ?? 0}
+                event={effectiveEvent}
+                shopApPrices={shopApPrices}
+              />
               {bonusApplied && (
                 <p className="text-xs" style={{ color: 'var(--text3)' }}>
                   {t(

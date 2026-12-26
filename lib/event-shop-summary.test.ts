@@ -29,6 +29,7 @@ import {
   selectAllUpToLimit,
   excludeUnwantedCounts,
   shopWantedKey,
+  shopSupplyFromFarming,
   type ShopListRow,
 } from './event-shop-summary'
 
@@ -128,6 +129,50 @@ describe('excludeUnwantedCounts', () => {
     const counts = new Map([[0, 1], [1, 1]])
     expect([...excludeUnwantedCounts(shop, counts, new Set(['svt:9305420']))]).toEqual([[0, 1]])
     expect([...excludeUnwantedCounts(shop, counts, new Set(['9305420']))]).toEqual([[1, 1]])
+  })
+})
+
+describe('shopSupplyFromFarming', () => {
+  const NONE = new Map<number, number>()
+
+  it('周回分で全部買えるときは、選んだ回数ぶんの個数になる', () => {
+    const shop = [entry(1, 10, 20, 5), entry(2, 11, 30, 5, { qty: 3 })]
+    const counts = new Map([[0, 2], [1, 1]])
+    const supply = shopSupplyFromFarming(shop, counts, NONE, new Map([[10, 40], [11, 30]]), {})
+    expect([...supply]).toEqual([[1, 2], [2, 3]])
+  })
+
+  it('周回分が対価を超えても、選んだ回数を超えて数えない', () => {
+    const supply = shopSupplyFromFarming([entry(1, 10, 20, 5)], new Map([[0, 2]]), NONE, new Map([[10, 1000]]), {})
+    expect([...supply]).toEqual([[1, 2]])
+  })
+
+  it('手持ちで払える分は数えない（一部なら周回で払った分だけ、全部なら空）', () => {
+    const shop = [entry(1, 10, 10, 5)]
+    const counts = new Map([[0, 5]])
+    const earned = new Map([[10, 100]])
+    expect([...shopSupplyFromFarming(shop, counts, new Map([[10, 30]]), earned, {})]).toEqual([[1, 2]])
+    expect(shopSupplyFromFarming(shop, counts, new Map([[10, 50]]), earned, {}).size).toBe(0)
+  })
+
+  it('通貨が足りないときは効率の高い品目から買い、効率の無い品目は後ろに回す', () => {
+    const shop = [entry(3, 10, 10, 5), entry(1, 10, 10, 5), entry(2, 10, 10, 5)]
+    const counts = new Map([[0, 5], [1, 5], [2, 5]])
+    const supply = shopSupplyFromFarming(shop, counts, NONE, new Map([[10, 70]]), { 1: 1, 2: 4 })
+    expect([...supply]).toEqual([[2, 5], [1, 2]])
+  })
+
+  it('サーヴァント扱いの品目は通貨を使うが、個数には数えない', () => {
+    const shop = [entry(9, 10, 10, 1, { kind: 'svt' }), entry(1, 10, 10, 5)]
+    const supply = shopSupplyFromFarming(shop, new Map([[0, 1], [1, 5]]), NONE, new Map([[10, 40]]), {})
+    expect([...supply]).toEqual([[1, 3]])
+  })
+
+  it('回数が無ければ空で、残りのある品目は残りで頭打ちにする', () => {
+    const shop = [entry(1, 10, 10, 5)]
+    const earned = new Map([[10, 100]])
+    expect(shopSupplyFromFarming(shop, NONE, NONE, earned, {}).size).toBe(0)
+    expect([...shopSupplyFromFarming(shop, new Map([[0, 5]]), NONE, earned, {}, new Map([[0, 2]]))]).toEqual([[1, 2]])
   })
 })
 
