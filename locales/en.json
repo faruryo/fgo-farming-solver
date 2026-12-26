@@ -899,11 +899,8 @@
       "targetCount": "Target",
       "completedCount": "Completed",
       "empty": "No class boards are currently targeted. Choose classes below to set targets.",
-      "totalQp": "Total QP Required",
-      "totalSand": "Starlight Sand",
       "qp": "QP Required",
       "sand": "Starlight Sand",
-      "monuments": "Monuments",
       "torches": "Torches",
       "actionDesc": "Solver Sync",
       "syncNote": "Automatically merged into material targets when calculated",
@@ -916,7 +913,9 @@
       "none": "None",
       "detail-target": "{{count}} Signs Targeted",
       "all-target": "All Signs Targeted",
-      "square-counts": "Unlocked {{unlocked}} / Target {{target}} / Remaining {{remaining}}",
+      "count-unlocked": "Unlocked {{count}}",
+      "count-target": "Target {{count}}",
+      "count-remaining": "Remaining {{count}}",
       "class-actions": "Actions for the whole class"
     },
     "action": {
@@ -965,8 +964,10 @@
         "route-target": "Set Route to Target",
         "route-unlocked": "Set Route to Unlocked",
         "retarget-beyond": "Set Signs Beyond This One Back to Target",
-        "to-none": "Set This Sign Back to Locked",
-        "change-label": "Change (the whole route from the start to this sign)"
+        "lock-beyond": "Set This Sign and Unlocked Signs Beyond It Back to Locked",
+        "clear-target": "Remove This Sign from Targets",
+        "route-label": "From the Start to This Sign",
+        "beyond-label": "From This Sign Onward"
       },
       "action": {
         "route-target": "Batch Target Route from Start",
@@ -982,9 +983,7 @@
     "card": {
       "materials-target": "Required for Targets",
       "materials-full-unlock": "Required to Unlock All",
-      "qp-oku": "{{value}} x 100M",
-      "count-unit": "{{count}}",
-      "torch-total": "{{count}} total"
+      "qp-oku": "{{value}} x 100M"
     },
     "dialog": {
       "cancel": "Cancel",

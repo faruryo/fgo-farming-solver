@@ -822,11 +822,8 @@
       "targetCount": "目標",
       "completedCount": "解放済",
       "empty": "目標に設定されているクラススコアはありません。下のカードから目標にするクラスを選んでください。",
-      "totalQp": "合計必要QP",
-      "totalSand": "星光の砂",
       "qp": "必要QP",
       "sand": "星光の砂",
-      "monuments": "モニュメント",
       "torches": "トーチ合計",
       "actionDesc": "周回ソルバー反映",
       "syncNote": "計算時に素材目標へ自動合算されます",
@@ -839,7 +836,9 @@
       "none": "未設定",
       "detail-target": "{{count}}マス目標",
       "all-target": "全マス目標",
-      "square-counts": "解放済 {{unlocked}}・目標 {{target}}・残り {{remaining}}",
+      "count-unlocked": "解放済 {{count}}",
+      "count-target": "目標 {{count}}",
+      "count-remaining": "残り {{count}}",
       "class-actions": "クラス全体への操作"
     },
     "action": {
@@ -888,8 +887,10 @@
         "route-target": "ここまでを目標にする",
         "route-unlocked": "ここまでを解放済にする",
         "retarget-beyond": "この先を目標に戻す",
-        "to-none": "このマスを未解放に戻す",
-        "change-label": "変える（起点からこのマスまでの経路ごと）"
+        "lock-beyond": "このマスと先の解放済を未解放に戻す",
+        "clear-target": "このマスの目標を外す",
+        "route-label": "起点からここまで",
+        "beyond-label": "このマスから先"
       },
       "action": {
         "route-target": "起点からここまでルート一括目標",
@@ -905,9 +906,7 @@
     "card": {
       "materials-target": "目標ぶんに必要",
       "materials-full-unlock": "全マス解放に必要",
-      "qp-oku": "{{value}}億",
-      "count-unit": "{{count}}個",
-      "torch-total": "計{{count}}個"
+      "qp-oku": "{{value}}億"
     },
     "dialog": {
       "cancel": "キャンセル",
