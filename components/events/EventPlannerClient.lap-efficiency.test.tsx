@@ -135,6 +135,33 @@ describe('箱計画の周回の効率に足す交換所の分（画面のつな�
     expect(within(boxRow('超級')).queryByText(/買い切った後/)).not.toBeInTheDocument()
   })
 
+  it('点の付かない品目（QP など）だけを買う行には「買い切った後」を出さない', () => {
+    // atlasId 1（QP）は採点の対象外なので、買えても点は変わらない。
+    const qpShop = { ...shopEvent, shop: shopEvent.shop.map(item => ({ ...item, itemId: 1 })) }
+    localStorage.setItem(
+      eventShopInputsKey(event.id),
+      JSON.stringify({ counts: countsToItemKeys(qpShop.shop, new Map([[0, 50]])), owned: {} }),
+    )
+    render(<EventPlannerClient event={qpShop} />)
+
+    expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
+    expect(screen.queryByText(/買い切った後/)).not.toBeInTheDocument()
+  })
+
+  it('交換所の分を足しても表示（小数2桁）が同じ行には「買い切った後」を出さない', () => {
+    // 箱の中身 101 個 → 交換所なし 6.04/6 = 1.0067、交換所 1 回分を足して 6.08/6 = 1.0133。どちらも 1.01。
+    const [lottery] = shopEvent.lotteries
+    const fine = { ...shopEvent, lotteries: [{ ...lottery, contents: [{ itemId: 6501, num: 101, name: '金素材' }] }] }
+    localStorage.setItem(
+      eventShopInputsKey(event.id),
+      JSON.stringify({ counts: countsToItemKeys(shopEvent.shop, new Map([[0, 1]])), owned: {} }),
+    )
+    render(<EventPlannerClient event={fine} />)
+
+    expect(within(boxRow()).getByText('1.01')).toBeInTheDocument()
+    expect(screen.queryByText(/買い切った後/)).not.toBeInTheDocument()
+  })
+
   it('手持ちの交換所の通貨で払える分は数えない', () => {
     saveShopInputs({ 94002: 400 })
     render(<EventPlannerClient event={shopEvent} />)

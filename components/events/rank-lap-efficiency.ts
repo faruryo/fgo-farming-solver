@@ -49,11 +49,12 @@ export const rankLapEfficiency = (
     ]),
   })
   const scoreById = new Map(effList.map((e) => [e.questId, e.score]))
-  const box = candidates.map((c) => ({
-    id: c.id,
-    score: scoreById.get(lapQuestId(c.id)) ?? 0,
-    afterShopScore: c.afterShop ? (scoreById.get(afterShopQuestId(c.id)) ?? 0) : undefined,
-  }))
+  const box = candidates.map((c) => {
+    const score = scoreById.get(lapQuestId(c.id)) ?? 0
+    const after = c.afterShop ? (scoreById.get(afterShopQuestId(c.id)) ?? 0) : score
+    // 点の付かない品目（QP・足りている素材）だけを買った行などは、表示（小数2桁）が変わらないので出さない。
+    return { id: c.id, score, afterShopScore: after.toFixed(2) !== score.toFixed(2) ? after : undefined }
+  })
   const campaigns = options.activeCampaigns ?? []
   const questById = new Map(drops.quests.map((q) => [q.id, q]))
   const rows = effList.flatMap((e) => {
