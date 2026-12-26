@@ -35,6 +35,7 @@ import {
 } from '../../lib/class-score/sum'
 import { countClassSquares, resolveClassStatus } from '../../lib/class-score/class-status'
 import { ClassCard, type ClassCardMaterialsKind } from './class-card'
+import { useItemIconUrlOf } from './item-amounts'
 import { ClassScoreSummary } from './summary-card'
 import { ResetAlertDialog } from './reset-alert-dialog'
 
@@ -222,6 +223,7 @@ export const ClassScoreIndex: React.FC = () => {
 
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false)
   const totalMaterials = sumClassScoreMaterials(state)
+  const iconUrlOf = useItemIconUrlOf()
 
   return (
     <div className="c-page">
@@ -239,6 +241,7 @@ export const ClassScoreIndex: React.FC = () => {
           targetCount={targetCount}
           completedCount={completedCount}
           totalMaterials={totalMaterials}
+          iconUrlOf={iconUrlOf}
         />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -254,6 +257,7 @@ export const ClassScoreIndex: React.FC = () => {
                 squareCounts={countClassSquares(state, key)}
                 materials={view.materials}
                 materialsKind={view.materialsKind}
+                iconUrlOf={iconUrlOf}
                 onChangeStatus={(newStatus) => setClassStatus(key, newStatus)}
               />
             )

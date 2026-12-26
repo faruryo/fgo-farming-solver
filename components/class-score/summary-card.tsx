@@ -3,35 +3,18 @@
 import React from 'react'
 import Link from 'next/link'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, Check, Coins, Flame, Sparkles, Target } from 'lucide-react'
-
-export type ClassScoreSummaryProps = {
-  targetCount: number
-  completedCount: number
-  totalMaterials: Record<string, number>
-}
-
-const getMaterialAmount = (
-  materials: Record<string, number>,
-  id: string,
-): number => {
-  const val: unknown = Reflect.get(materials, id)
-  return typeof val === 'number' ? val : 0
-}
-
-const MetricLabel: React.FC<{
-  icon: React.ElementType
-  color: string
-  label: string
-}> = ({ icon: Icon, color, label }) => (
-  <span className="text-muted-foreground mb-0.5 flex items-center gap-1">
-    <Icon className={`w-3.5 h-3.5 shrink-0 ${color}`} aria-hidden />
-    {label}
-  </span>
-)
+import { ArrowRight, Check, Sparkles, Target } from 'lucide-react'
+import type { ItemIconUrlOf } from '../../lib/class-score/item-icons'
+import { ItemTiles, QP_ID, SAND_ID, TORCH_IDS } from './item-amounts'
 
 type SummaryMetricsProps = {
   totalMaterials: Record<string, number>
+  iconUrlOf: ItemIconUrlOf
+}
+
+export type ClassScoreSummaryProps = SummaryMetricsProps & {
+  targetCount: number
+  completedCount: number
 }
 
 const SummaryResultLink: React.FC = () => {
@@ -57,55 +40,16 @@ const SummaryResultLink: React.FC = () => {
   )
 }
 
-const SummaryMetrics: React.FC<SummaryMetricsProps> = ({ totalMaterials }) => {
-  const { t } = useTranslation('classScore')
-  const totalQp = getMaterialAmount(totalMaterials, '1')
-  const totalSand = getMaterialAmount(totalMaterials, '50')
-  const totalNovaTorch = getMaterialAmount(totalMaterials, '51')
-  const totalMorningTorch = getMaterialAmount(totalMaterials, '52')
-  const totalPolarTorch = getMaterialAmount(totalMaterials, '53')
-
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-      <div className="bg-muted/40 p-3 rounded-lg">
-        <MetricLabel
-          icon={Coins}
-          color="text-amber-500"
-          label={t('summary.totalQp', '合計必要QP')}
-        />
-        <span className="font-bold text-base text-foreground">
-          {(totalQp / 100000000).toFixed(2)}
-          <span className="text-xs font-normal ml-0.5">億</span>
-        </span>
-      </div>
-      <div className="bg-muted/40 p-3 rounded-lg">
-        <MetricLabel
-          icon={Sparkles}
-          color="text-sky-500"
-          label={t('summary.totalSand', '星光の砂')}
-        />
-        <span className="font-bold text-base text-foreground font-mono">
-          {totalSand.toLocaleString()}
-        </span>
-      </div>
-      <div className="bg-muted/40 p-3 rounded-lg">
-        <MetricLabel
-          icon={Flame}
-          color="text-orange-500"
-          label={t('summary.torches', 'トーチ合計')}
-        />
-        <span className="font-bold text-base text-foreground">
-          {totalNovaTorch + totalMorningTorch + totalPolarTorch}
-          <span className="text-xs font-normal ml-0.5">個</span>
-        </span>
-        <span className="block text-[10px] text-muted-foreground mt-0.5">
-          新{totalNovaTorch} / 明{totalMorningTorch} / 極{totalPolarTorch}
-        </span>
-      </div>
-      <SummaryResultLink />
-    </div>
-  )
-}
+const SummaryMetrics: React.FC<SummaryMetricsProps> = ({ totalMaterials, iconUrlOf }) => (
+  <div className="space-y-3 text-xs">
+    <ItemTiles
+      ids={[QP_ID, SAND_ID, ...TORCH_IDS]}
+      materials={totalMaterials}
+      iconUrlOf={iconUrlOf}
+    />
+    <SummaryResultLink />
+  </div>
+)
 
 const SummaryHeader: React.FC<{
   targetCount: number
@@ -131,9 +75,9 @@ const SummaryHeader: React.FC<{
         </span>
         {completedCount > 0 && (
           <span className="text-muted-foreground inline-flex items-center gap-1">
-            <Check className="w-3.5 h-3.5 text-emerald-500" aria-hidden />
+            <Check className="w-3.5 h-3.5 text-sky-500" aria-hidden />
             {t('summary.completedCount', '解放済')}:{' '}
-            <strong className="text-emerald-500 font-bold text-sm">
+            <strong className="text-sky-600 dark:text-sky-400 font-bold text-sm">
               {completedCount}
             </strong>
           </span>
@@ -147,6 +91,7 @@ export const ClassScoreSummary: React.FC<ClassScoreSummaryProps> = ({
   targetCount,
   completedCount,
   totalMaterials,
+  iconUrlOf,
 }) => {
   const { t } = useTranslation('classScore')
 
@@ -165,7 +110,7 @@ export const ClassScoreSummary: React.FC<ClassScoreSummaryProps> = ({
           )}
         </div>
       ) : (
-        <SummaryMetrics totalMaterials={totalMaterials} />
+        <SummaryMetrics totalMaterials={totalMaterials} iconUrlOf={iconUrlOf} />
       )}
     </div>
   )

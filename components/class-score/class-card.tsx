@@ -9,11 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   CircleDashed,
-  Coins,
-  Flame,
-  Landmark,
   Network,
-  Sparkles,
   Target,
   X,
 } from 'lucide-react'
@@ -24,10 +20,10 @@ import {
   ClassScoreStatus,
 } from '../../lib/class-score/types'
 import type { ClassBoardSquareCounts } from '../../lib/class-score/class-status'
-import { CLASS_SCORE_BOARDS } from '../../lib/class-score/data'
-import { getAllClassBoards } from '../../lib/class-score/board-loader'
+import type { ItemIconUrlOf } from '../../lib/class-score/item-icons'
 import { getClassIconUrl } from '../../lib/get-class-icon-url'
 import { ClassName } from '../../interfaces/atlas-academy'
+import { isMonumentId, ItemRows, ItemTiles, QP_ID, SAND_ID, TORCH_IDS } from './item-amounts'
 
 const CLASS_TO_ICON_CLASS: Record<string, ClassName> = {
   saber: 'saber',
@@ -52,77 +48,37 @@ export type ClassCardProps = {
   /** カードに出す必要数（アイテムID → 数）。`null` なら出さない */
   materials: Record<string, number> | null
   materialsKind: ClassCardMaterialsKind
+  iconUrlOf: ItemIconUrlOf
   onChangeStatus: (status: ClassScoreStatus) => void
 }
 
-const QP_ID = '1'
-const SAND_ID = '50'
-const TORCH_IDS = ['51', '52', '53']
-
-const buildItemNameMap = (): Map<string, string> => {
-  const names = new Map<string, string>()
-  for (const def of Object.values(CLASS_SCORE_BOARDS)) {
-    for (const it of [...def.materials, ...def.pieces, ...def.monuments, ...def.specialItems]) {
-      names.set(it.id, it.name)
-    }
-  }
-  for (const boardData of Object.values(getAllClassBoards())) {
-    for (const sq of boardData.squares) {
-      for (const it of sq.items) {
-        if (!names.has(it.id)) names.set(it.id, it.name)
-      }
-    }
-  }
-  return names
-}
-
-const ITEM_NAMES = buildItemNameMap()
-
 const isPieceId = (id: string) => /^70\d\d$/.test(id)
-const isMonumentId = (id: string) => /^71\d\d$/.test(id)
 const isGenericId = (id: string) =>
   id !== QP_ID && id !== SAND_ID && !TORCH_IDS.includes(id) && !isPieceId(id) && !isMonumentId(id)
-
-const amountOf = (materials: Record<string, number>, id: string): number => {
-  const val: unknown = Reflect.get(materials, id)
-  return typeof val === 'number' ? val : 0
-}
-
-type NamedAmount = { id: string; name: string; amount: number }
 
 const pickItems = (
   materials: Record<string, number>,
   predicate: (id: string) => boolean,
-): NamedAmount[] =>
+): { id: string; amount: number }[] =>
   Object.entries(materials)
     .filter(([id, amount]) => amount > 0 && predicate(id))
     .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([id, amount]) => ({ id, name: ITEM_NAMES.get(id) ?? id, amount }))
+    .map(([id, amount]) => ({ id, amount }))
 
 const getCardBorderClass = (status: ClassScoreStatus): string => {
   if (status === 'target') {
     return 'border-primary/80 bg-primary/5 shadow-md'
   }
   if (status === 'completed') {
-    return 'border-emerald-500/50 bg-emerald-500/5 opacity-85'
+    return 'border-sky-400/60 bg-sky-400/5 opacity-85'
   }
   return 'border-border/60 hover:border-border'
 }
 
-const ItemGrid: React.FC<{ items: NamedAmount[] }> = ({ items }) => (
-  <div className="grid grid-cols-2 gap-1 bg-background/50 p-2 rounded border border-border/30">
-    {items.map((m) => (
-      <div key={m.id} className="flex justify-between items-center pr-1">
-        <span className="truncate text-foreground/90">{m.name}</span>
-        <span className="font-mono text-muted-foreground">×{m.amount.toLocaleString()}</span>
-      </div>
-    ))}
-  </div>
-)
-
 const ClassCardMaterials: React.FC<{
   materials: Record<string, number>
-}> = ({ materials }) => {
+  iconUrlOf: ItemIconUrlOf
+}> = ({ materials, iconUrlOf }) => {
   const { t } = useTranslation('classScore')
   const generic = pickItems(materials, isGenericId)
   const piecesAndMonuments = [
@@ -136,7 +92,7 @@ const ClassCardMaterials: React.FC<{
           <span className="font-semibold text-muted-foreground block mb-1">
             {t('materials.generic', '通常強化素材')}
           </span>
-          <ItemGrid items={generic} />
+          <ItemRows items={generic} iconUrlOf={iconUrlOf} />
         </div>
       )}
       {piecesAndMonuments.length > 0 && (
@@ -144,7 +100,7 @@ const ClassCardMaterials: React.FC<{
           <span className="font-semibold text-muted-foreground block mb-1">
             {t('materials.pieces', 'ピース / モニュメント')}
           </span>
-          <ItemGrid items={piecesAndMonuments} />
+          <ItemRows items={piecesAndMonuments} iconUrlOf={iconUrlOf} />
         </div>
       )}
     </div>
@@ -166,8 +122,8 @@ const useStatusLabel = (
 }
 
 const getStatusBadgeClass = (status: ClassScoreStatus): string => {
-  if (status === 'target') return 'bg-primary text-primary-foreground'
-  if (status === 'completed') return 'bg-emerald-600/20 text-emerald-600 dark:text-emerald-400'
+  if (status === 'target') return 'bg-amber-500 text-amber-950'
+  if (status === 'completed') return 'bg-sky-400 text-sky-950'
   return 'border border-border text-muted-foreground'
 }
 
@@ -177,20 +133,67 @@ const StatusIcon: React.FC<{ status: ClassScoreStatus }> = ({ status }) => {
   return <CircleDashed className="w-3.5 h-3.5" />
 }
 
+const SquareProgress: React.FC<{ squareCounts: ClassBoardSquareCounts }> = ({ squareCounts }) => {
+  const { t } = useTranslation('classScore')
+  const { unlocked, target, remaining } = squareCounts
+  // 色は盤面のマスの状態の色とそろえる
+  const segments = [
+    {
+      key: 'unlocked',
+      count: unlocked,
+      color: 'bg-sky-400',
+      label: t('status.count-unlocked', '解放済 {{count}}', { count: unlocked }),
+    },
+    {
+      key: 'target',
+      count: target,
+      color: 'bg-amber-500',
+      label: t('status.count-target', '目標 {{count}}', { count: target }),
+    },
+    {
+      key: 'remaining',
+      count: remaining,
+      color: 'bg-muted-foreground/30',
+      label: t('status.count-remaining', '残り {{count}}', { count: remaining }),
+    },
+  ]
+  return (
+    <span className="block w-full space-y-1.5">
+      <span className="flex h-2 w-full overflow-hidden rounded-full" aria-hidden>
+        {segments.map(({ key, count, color }) => (
+          <span
+            key={key}
+            data-testid={`progress-${key}`}
+            className={color}
+            style={{ flexGrow: count, flexBasis: 0 }}
+          />
+        ))}
+      </span>
+      <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+        {segments.map(({ key, color, label }) => (
+          <span key={key} className="inline-flex items-center gap-1">
+            <span className={`h-2 w-2 rounded-sm ${color}`} aria-hidden />
+            <span>{label}</span>
+          </span>
+        ))}
+      </span>
+    </span>
+  )
+}
+
 const ClassCardStatus: React.FC<{
   status: ClassScoreStatus
   squareCounts: ClassBoardSquareCounts
   expanded: boolean
   onToggle: () => void
 }> = ({ status, squareCounts, expanded, onToggle }) => {
-  const { t } = useTranslation('classScore')
   const label = useStatusLabel(status, squareCounts)
   return (
     <button
       type="button"
       aria-expanded={expanded}
       onClick={onToggle}
-      className="w-full flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 p-2.5 text-left cursor-pointer hover:bg-muted/70"
+      className="w-full flex flex-col items-start gap-2 rounded-md bg-muted/40 p-2.5 text-left cursor-pointer hover:bg-muted/70"
     >
       <span
         className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-sm font-semibold ${getStatusBadgeClass(status)}`}
@@ -198,13 +201,7 @@ const ClassCardStatus: React.FC<{
         <StatusIcon status={status} />
         <span>{label}</span>
       </span>
-      <span className="text-xs text-muted-foreground">
-        {t('status.square-counts', '解放済 {{unlocked}}・目標 {{target}}・残り {{remaining}}', {
-          unlocked: squareCounts.unlocked,
-          target: squareCounts.target,
-          remaining: squareCounts.remaining,
-        })}
-      </span>
+      <SquareProgress squareCounts={squareCounts} />
     </button>
   )
 }
@@ -243,12 +240,10 @@ const ClassCardHeader: React.FC<{
 const ClassCardSummary: React.FC<{
   materials: Record<string, number>
   kind: ClassCardMaterialsKind
-}> = ({ materials, kind }) => {
+  iconUrlOf: ItemIconUrlOf
+}> = ({ materials, kind, iconUrlOf }) => {
   const { t } = useTranslation('classScore')
-  const qp = amountOf(materials, QP_ID)
-  const sand = amountOf(materials, SAND_ID)
-  const monuments = pickItems(materials, isMonumentId).reduce((acc, it) => acc + it.amount, 0)
-  const torches = TORCH_IDS.reduce((acc, id) => acc + amountOf(materials, id), 0)
+  const monumentIds = pickItems(materials, isMonumentId).map(({ id }) => id)
   return (
     <div className="space-y-1">
       <span className="block text-xs font-semibold text-muted-foreground">
@@ -256,37 +251,19 @@ const ClassCardSummary: React.FC<{
           ? t('card.materials-target', '目標ぶんに必要')
           : t('card.materials-full-unlock', '全マス解放に必要')}
       </span>
-      <div className="grid grid-cols-2 gap-2 text-xs bg-muted/40 rounded-md p-2.5">
-        <div className="flex items-center gap-1">
-          <Coins className="w-3.5 h-3.5 text-amber-500" aria-hidden />
-          <span className="text-muted-foreground">{t('summary.qp', '必要QP')}: </span>
-          <span className="font-medium text-foreground" data-testid="class-card-qp" data-value={qp}>
-            {t('card.qp-oku', '{{value}}億', { value: (qp / 100000000).toFixed(2) })}
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          <Sparkles className="w-3.5 h-3.5 text-sky-500" aria-hidden />
-          <span className="text-muted-foreground">{t('summary.sand', '星光の砂')}: </span>
-          <span className="font-medium text-foreground">{sand.toLocaleString()}</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <Landmark className="w-3.5 h-3.5 text-violet-500" aria-hidden />
-          <span className="text-muted-foreground">{t('summary.monuments', 'モニュメント')}: </span>
-          <span className="font-medium text-foreground">
-            {t('card.count-unit', '{{count}}個', { count: monuments })}
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          <Flame className="w-3.5 h-3.5 text-orange-500" aria-hidden />
-          <span className="text-muted-foreground">{t('summary.torches', 'トーチ')}: </span>
-          <span className="font-medium text-foreground">
-            {t('card.torch-total', '計{{count}}個', { count: torches })}
-          </span>
-        </div>
-      </div>
+      <ItemTiles
+        ids={[QP_ID, SAND_ID, ...TORCH_IDS, ...monumentIds]}
+        materials={materials}
+        iconUrlOf={iconUrlOf}
+        qpTestId="class-card-qp"
+      />
     </div>
   )
 }
+
+// 3列に収めるため、アイコンの下に文言を置いて折り返す
+const ACTION_BUTTON_CLASS =
+  'h-auto min-h-12 flex-col gap-1 px-1 py-1.5 text-[11px] leading-tight whitespace-normal text-balance'
 
 const ClassCardActions: React.FC<{
   onChangeStatus: (status: ClassScoreStatus) => void
@@ -296,36 +273,36 @@ const ClassCardActions: React.FC<{
     <div
       role="group"
       aria-label={t('status.class-actions', 'クラス全体への操作')}
-      className="grid grid-cols-2 gap-2 text-xs"
+      className="grid grid-cols-3 gap-1.5"
     >
       <Button
         type="button"
         variant="outline"
         size="sm"
-        className="h-10 text-xs gap-1"
+        className={ACTION_BUTTON_CLASS}
         onClick={() => onChangeStatus('target')}
       >
-        <Target className="w-3.5 h-3.5" />
+        <Target className="w-4 h-4 text-amber-500" aria-hidden />
         <span>{t('action.all-target', '全マスを目標に')}</span>
       </Button>
       <Button
         type="button"
         variant="outline"
         size="sm"
-        className="h-10 text-xs gap-1"
+        className={ACTION_BUTTON_CLASS}
         onClick={() => onChangeStatus('completed')}
       >
-        <Check className="w-3.5 h-3.5" />
+        <Check className="w-4 h-4 text-sky-400" aria-hidden />
         <span>{t('action.all-completed', '全マスを解放済に')}</span>
       </Button>
       <Button
         type="button"
         variant="outline"
         size="sm"
-        className="h-10 text-xs gap-1"
+        className={ACTION_BUTTON_CLASS}
         onClick={() => onChangeStatus('none')}
       >
-        <X className="w-3.5 h-3.5" />
+        <X className="w-4 h-4 text-muted-foreground" aria-hidden />
         <span>{t('action.clear-all', 'すべて外す')}</span>
       </Button>
     </div>
@@ -334,7 +311,8 @@ const ClassCardActions: React.FC<{
 
 const ClassCardMaterialsToggle: React.FC<{
   materials: Record<string, number>
-}> = ({ materials }) => {
+  iconUrlOf: ItemIconUrlOf
+}> = ({ materials, iconUrlOf }) => {
   const { t } = useTranslation('classScore')
   const [expanded, setExpanded] = useState(false)
   return (
@@ -359,7 +337,7 @@ const ClassCardMaterialsToggle: React.FC<{
         )}
       </Button>
 
-      {expanded && <ClassCardMaterials materials={materials} />}
+      {expanded && <ClassCardMaterials materials={materials} iconUrlOf={iconUrlOf} />}
     </div>
   )
 }
@@ -370,6 +348,7 @@ export const ClassCard: React.FC<ClassCardProps> = ({
   squareCounts,
   materials,
   materialsKind,
+  iconUrlOf,
   onChangeStatus,
 }) => {
   const { t } = useTranslation('classScore')
@@ -397,7 +376,9 @@ export const ClassCard: React.FC<ClassCardProps> = ({
             }}
           />
         )}
-        {materials && <ClassCardSummary materials={materials} kind={materialsKind} />}
+        {materials && (
+          <ClassCardSummary materials={materials} kind={materialsKind} iconUrlOf={iconUrlOf} />
+        )}
 
         <Link
           href={`/material/class-score/${board.key}`}
@@ -410,7 +391,7 @@ export const ClassCard: React.FC<ClassCardProps> = ({
           <span>{t('action.open-board-map', '盤面マップで個別指定')}</span>
         </Link>
 
-        {materials && <ClassCardMaterialsToggle materials={materials} />}
+        {materials && <ClassCardMaterialsToggle materials={materials} iconUrlOf={iconUrlOf} />}
       </div>
     </div>
   )

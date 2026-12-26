@@ -16,6 +16,8 @@ import type {
   ClassBoardSquare,
   ClassBoardSquareStatus,
 } from '../../lib/class-score/board-types'
+import type { ItemIconUrlOf } from '../../lib/class-score/item-icons'
+import { ItemRows, useItemIconUrlOf } from './item-amounts'
 
 export type SquareDialogProps = {
   square: ClassBoardSquare | null
@@ -49,7 +51,10 @@ const SquareBadges: React.FC<{ square: ClassBoardSquare }> = ({ square }) => {
   )
 }
 
-const SquareItemsList: React.FC<{ square: ClassBoardSquare }> = ({ square }) => {
+const SquareItemsList: React.FC<{
+  square: ClassBoardSquare
+  iconUrlOf: ItemIconUrlOf
+}> = ({ square, iconUrlOf }) => {
   const { t } = useTranslation('classScore')
   if (square.items.length === 0) return null
 
@@ -58,14 +63,7 @@ const SquareItemsList: React.FC<{ square: ClassBoardSquare }> = ({ square }) => 
       <span className="text-xs font-semibold text-muted-foreground">
         {t('square.materials.title', '解放に必要な素材')}
       </span>
-      <div className="grid grid-cols-2 gap-1.5 p-2 bg-muted/40 rounded-lg border border-border/40 text-xs">
-        {square.items.map((it) => (
-          <div key={it.id} className="flex justify-between items-center pr-1">
-            <span className="truncate text-foreground/90">{it.name}</span>
-            <span className="font-mono text-muted-foreground ml-1">×{it.amount.toLocaleString()}</span>
-          </div>
-        ))}
-      </div>
+      <ItemRows items={square.items} iconUrlOf={iconUrlOf} />
     </div>
   )
 }
@@ -77,7 +75,7 @@ const statusView = (status: ClassBoardSquareStatus): StatusView => {
     return { Icon: Target, key: 'square.status.target', fallback: '目標', className: 'text-amber-600' }
   }
   if (status === 'unlocked') {
-    return { Icon: Check, key: 'square.status.unlocked', fallback: '解放済', className: 'text-emerald-600' }
+    return { Icon: Check, key: 'square.status.unlocked', fallback: '解放済', className: 'text-sky-600 dark:text-sky-400' }
   }
   return { Icon: CircleDashed, key: 'square.status.none', fallback: '未解放', className: 'text-muted-foreground' }
 }
@@ -96,6 +94,13 @@ const ActionButton: React.FC<{
     <Icon className="w-4 h-4" aria-hidden />
     {label}
   </Button>
+)
+
+const ActionGroup: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div role="group" aria-label={label} className="space-y-1.5">
+    <span className="text-xs font-semibold text-muted-foreground block">{label}</span>
+    {children}
+  </div>
 )
 
 // いまの状態は1つだけ見せ、操作は動詞で、いまと違う状態へのものだけ出す
@@ -124,44 +129,46 @@ const SquareStatusSelector: React.FC<{
         </div>
       </div>
 
-      <div
-        role="group"
-        aria-label={t('square.status.change-label', '変える（起点からこのマスまでの経路ごと）')}
-        className="space-y-1.5"
-      >
-        <span className="text-xs font-semibold text-muted-foreground block">
-          {t('square.status.change-label', '変える（起点からこのマスまでの経路ごと）')}
-        </span>
-        {/* 解放済のマスでは経路がすべて解放済で、押しても何も変わらないので出さない */}
-        {status === 'none' && (
-          <ActionButton
-            Icon={Target}
-            label={t('square.status.route-target', 'ここまでを目標にする')}
-            onClick={onSetRouteTarget}
-          />
-        )}
-        {status !== 'unlocked' && (
+      {/* 解放済のマスでは経路がすべて解放済で、押しても何も変わらないので出さない */}
+      {status !== 'unlocked' && (
+        <ActionGroup label={t('square.status.route-label', '起点からここまで')}>
+          {status === 'none' && (
+            <ActionButton
+              Icon={Target}
+              label={t('square.status.route-target', 'ここまでを目標にする')}
+              onClick={onSetRouteTarget}
+            />
+          )}
           <ActionButton
             Icon={Check}
             label={t('square.status.route-unlocked', 'ここまでを解放済にする')}
             onClick={onSetRouteUnlocked}
           />
-        )}
-        {status !== 'none' && (
-          <ActionButton
-            Icon={X}
-            label={t('square.status.to-none', 'このマスを未解放に戻す')}
-            onClick={() => onSetStatus('none')}
-          />
-        )}
-        {canRetargetBeyond && (
-          <ActionButton
-            Icon={RotateCcw}
-            label={t('square.status.retarget-beyond', 'この先を目標に戻す')}
-            onClick={onRetargetBeyond}
-          />
-        )}
-      </div>
+        </ActionGroup>
+      )}
+
+      {(status !== 'none' || canRetargetBeyond) && (
+        <ActionGroup label={t('square.status.beyond-label', 'このマスから先')}>
+          {status !== 'none' && (
+            <ActionButton
+              Icon={X}
+              label={
+                status === 'unlocked'
+                  ? t('square.status.lock-beyond', 'このマスと先の解放済を未解放に戻す')
+                  : t('square.status.clear-target', 'このマスの目標を外す')
+              }
+              onClick={() => onSetStatus('none')}
+            />
+          )}
+          {canRetargetBeyond && (
+            <ActionButton
+              Icon={RotateCcw}
+              label={t('square.status.retarget-beyond', 'この先を目標に戻す')}
+              onClick={onRetargetBeyond}
+            />
+          )}
+        </ActionGroup>
+      )}
     </div>
   )
 }
@@ -216,6 +223,7 @@ export const SquareDialog: React.FC<SquareDialogProps> = ({
   onSetRouteUnlocked,
   onRetargetBeyond,
 }) => {
+  const iconUrlOf = useItemIconUrlOf()
   if (!square) return null
 
   return (
@@ -230,7 +238,7 @@ export const SquareDialog: React.FC<SquareDialogProps> = ({
             </div>
           )}
 
-          <SquareItemsList square={square} />
+          <SquareItemsList square={square} iconUrlOf={iconUrlOf} />
 
           <div className="pt-1">
             <SquareStatusSelector
