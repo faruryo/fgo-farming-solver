@@ -95,7 +95,10 @@ const RankedRows: React.FC<{ ranked: ReturnType<typeof rankLapEfficiency>; withS
   return (
     <>
       <p className="text-[10px]" style={{ color: 'var(--text3)' }}>
-        {t('lap-efficiency-note', '手持ちと目標から、周回1周あたりの効率を /quests と同じ式で比べます（AP効率）。')}
+        {t('lap-efficiency-note', '手持ちと目標から、周回1周あたりの効率を「クエスト効率」と同じ式で比べます（AP効率）。')}{' '}
+        <NextLink href="/quests" className="underline">
+          {t('lap-efficiency-note-link', 'クエスト効率を開く')}
+        </NextLink>
       </p>
 
       <BoxLapRow score={ranked.boxScore} withShop={withShop} />

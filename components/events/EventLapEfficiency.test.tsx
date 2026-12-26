@@ -45,6 +45,9 @@ vi.mock('../../hooks/use-drops', () => {
 // 1周 AP10 で g も s も 0.75 落とす → 最良と同じ効率（相対 1 + 1）。
 const supply: LapSupply = { ap: 10, perRun: new Map([[6501, 0.75], [6502, 0.75]]) }
 
+/** クエストの行のリンク（説明文の「クエスト効率を開く」は除く）。 */
+const questLinks = () => screen.getAllByRole('link').filter((a) => a.getAttribute('href') !== '/quests')
+
 const scoreOf = (label: string) => {
   const row = screen.getByText(label).closest('.u-fgo-card') as HTMLElement
   return within(row).getByText(/^\d+\.\d{2}$/).textContent
@@ -69,7 +72,10 @@ describe('箱計画の周回の効率', () => {
   it('他のクエスト上位3件はポッドを使うクエストを除き、点の高い順に並ぶ', () => {
     render(<EventLapEfficiency supply={supply} />)
 
-    const links = screen.getAllByRole('link').map((a) => [a.getAttribute('href'), a.textContent])
+    const links = questLinks().map((a) => [a.getAttribute('href'), a.textContent])
+    // 説明文はページ名で呼び、URL の断片を出さない。
+    expect(screen.getByRole('link', { name: 'クエスト効率を開く' })).toHaveAttribute('href', '/quests')
+    expect(screen.queryByText(/\/quests/)).not.toBeInTheDocument()
     // ポッド戦は点が最高だが上位3件に入らない（別枠）。4位のフォーは出ない。
     expect(links.slice(0, 3).map(([href]) => href)).toEqual(['/quests/q1', '/quests/q2', '/quests/q3'])
     expect(screen.queryByText('フォー')).not.toBeInTheDocument()
@@ -85,7 +91,7 @@ describe('箱計画の周回の効率', () => {
     render(<EventLapEfficiency supply={supply} />)
 
     // 点は 研鑽Ⅴ(隠す) > ポッド戦(オーディール・コール) > 研鑽Ⅶ。
-    const links = screen.getAllByRole('link')
+    const links = questLinks()
     expect(links).toHaveLength(4)
     expect(links[3]).toHaveAttribute('href', '/quests/qpod')
     expect(screen.getByText('ストームポッドを使うクエストの最上位')).toBeInTheDocument()
