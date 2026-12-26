@@ -119,6 +119,8 @@ describe('SquareDialog', () => {
         .toContain(`/Items/${it.id === '1' ? '5' : it.id}.png`)
       expect(within(row).getByText(it.name)).toBeTruthy()
       expect(within(row).getByText(`×${it.amount.toLocaleString()}`)).toBeTruthy()
+      // Tooltip のボタンがあると、開いたときに焦点を取り、Escape を1回消費する
+      expect(within(row).queryByRole('button')).toBeNull()
     }
   })
 

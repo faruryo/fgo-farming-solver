@@ -98,7 +98,7 @@ export const ItemRows: React.FC<{
       const iconUrl = iconUrlOf(id)
       return (
         <div key={id} data-testid={`item-row-${id}`} className="flex min-w-0 items-center gap-1.5">
-          {iconUrl && <ItemIdentity icon={iconUrl} name={name} size={28} className="shrink-0" />}
+          {iconUrl && <ItemIdentity icon={iconUrl} name={name} size={28} tooltip={false} />}
           <div className="min-w-0 leading-tight">
             <span className="block text-foreground/90">{name}</span>
             <span className="block font-mono text-muted-foreground">×{amount.toLocaleString()}</span>
