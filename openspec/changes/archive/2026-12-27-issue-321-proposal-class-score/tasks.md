@@ -20,5 +20,5 @@
 
 ## 4. 仕上げ
 
-- [ ] 4.1 `pnpm type-check`・`pnpm lint`・`pnpm test` が通ることを確かめる <!-- verify-only -->
-- [ ] 4.2 幅 375px で一覧とマス詳細の変更前後のスクリーンショットを headless の Playwright で撮り、タイルの数値が収まっていることを確かめる <!-- verify-only -->
+- [x] 4.1 `pnpm type-check`・`pnpm lint`・`pnpm test` が通ることを確かめる <!-- verify-only -->
+- [x] 4.2 幅 375px で一覧とマス詳細の変更前後のスクリーンショットを headless の Playwright で撮り、タイルの数値が収まっていることを確かめる <!-- verify-only -->
