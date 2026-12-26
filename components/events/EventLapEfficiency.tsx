@@ -10,10 +10,11 @@ import { useQuestEfficiencyOptions } from '../../hooks/use-quest-efficiency-opti
 import { mergeGoals } from '../../lib/quest-efficiency'
 import { efficiencyScoreColorVar } from '../../lib/quest-efficiency-display'
 import { questConsumesPod } from '../../lib/quest-consumes-pod'
-import type { LapSupply } from '../../lib/event-plan'
-import { rankLapEfficiency, TOP_COUNT, type LapQuestRow } from './rank-lap-efficiency'
+import { rankLapEfficiency, TOP_COUNT, type BoxLapCandidate, type LapQuestRow } from './rank-lap-efficiency'
 
 const scoreColor = efficiencyScoreColorVar('ap')
+
+export type BoxLapInput = BoxLapCandidate & { name: string; recommendLv?: string; ap: number }
 
 const ScoreCell: React.FC<{ score: number }> = ({ score }) => {
   const { t } = useTranslation('events')
@@ -52,23 +53,73 @@ const QuestRow: React.FC<{ row: LapQuestRow; index?: number }> = ({ row, index }
   </NextLink>
 )
 
-const BoxLapRow: React.FC<{ score: number; withShop?: boolean }> = ({ score, withShop }) => {
+const BoxLapCard: React.FC<{ score: number; children: React.ReactNode }> = ({ score, children }) => (
+  <div className="u-fgo-card flex items-center gap-3 py-2.5 px-4 rounded-md" style={{ borderLeft: '3px solid var(--gold)' }}>
+    <div className="flex-1 min-w-0">{children}</div>
+    <ScoreCell score={score} />
+  </div>
+)
+
+// クエスト名は前半が共通のことが多いので、省略せず折り返す。
+const BoxLapRow: React.FC<{ lap: BoxLapInput; score: number; afterShopScore?: number }> = ({ lap, score, afterShopScore }) => {
   const { t } = useTranslation('events')
+  return (
+    <BoxLapCard score={score}>
+      <p className="text-[13px] font-bold break-words" style={{ color: 'var(--navy)' }}>
+        {lap.name}
+      </p>
+      <p className="flex gap-1.5 text-[9px]" style={{ color: 'var(--text3)' }}>
+        {lap.recommendLv && <span>{t('lap-efficiency-box-lv', 'Lv {{lv}}', { lv: lap.recommendLv })}</span>}
+        <span>{lap.ap} AP</span>
+      </p>
+      {afterShopScore !== undefined && (
+        <p className="text-[9px] tabular-nums" style={{ color: 'var(--text3)' }}>
+          {t('lap-efficiency-after-shop', '交換所を買い切った後 {{score}}', { score: afterShopScore.toFixed(2) })}
+        </p>
+      )}
+    </BoxLapCard>
+  )
+}
+
+type Ranked = ReturnType<typeof rankLapEfficiency>
+
+/** 箱の周回の見出し・注記と、点の高い順の行。候補が無いときは 0.00 の1行だけ。 */
+const BoxLaps: React.FC<{ boxLaps: BoxLapInput[]; box: Ranked['box']; withShop?: boolean }> = ({ boxLaps, box, withShop }) => {
+  const { t } = useTranslation('events')
+  const heading = t('lap-efficiency-box-row', '箱の周回（1周）')
   const note = withShop
     ? t('lap-efficiency-box-row-note-shop', '通常ドロップ＋箱の中身＋交換所で回数を選んだ品目を、周回数で割った分')
     : t('lap-efficiency-box-row-note', '通常ドロップ＋箱の中身を周回数で割った分')
-  return (
-    <div className="u-fgo-card flex items-center gap-3 py-2.5 px-4 rounded-md" style={{ borderLeft: '3px solid var(--gold)' }}>
-      <div className="flex-1 min-w-0">
+  if (box.length === 0) {
+    return (
+      <BoxLapCard score={0}>
         <p className="text-[13px] font-bold" style={{ color: 'var(--navy)' }}>
-          {t('lap-efficiency-box-row', '箱の周回（1周）')}
+          {heading}
+        </p>
+        <p className="text-[9px]" style={{ color: 'var(--text3)' }}>
+          {note}
+        </p>
+      </BoxLapCard>
+    )
+  }
+  const lapById = new Map(boxLaps.map((lap) => [lap.id, lap]))
+  return (
+    <>
+      <div>
+        <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
+          {heading}
         </p>
         <p className="text-[9px]" style={{ color: 'var(--text3)' }}>
           {note}
         </p>
       </div>
-      <ScoreCell score={score} />
-    </div>
+      <div className="flex flex-col gap-2">
+        {box.flatMap(({ id, score, afterShopScore }) => {
+          const lap = lapById.get(id)
+          return lap ? [<BoxLapRow key={id} lap={lap} score={score} afterShopScore={afterShopScore} />] : []
+        })}
+      </div>
+    </>
   )
 }
 
@@ -90,7 +141,7 @@ const NothingScoresHint: React.FC = () => {
   )
 }
 
-const RankedRows: React.FC<{ ranked: ReturnType<typeof rankLapEfficiency>; withShop?: boolean }> = ({ ranked, withShop }) => {
+const RankedRows: React.FC<{ ranked: Ranked; boxLaps: BoxLapInput[]; withShop?: boolean }> = ({ ranked, boxLaps, withShop }) => {
   const { t } = useTranslation('events')
   return (
     <>
@@ -98,7 +149,7 @@ const RankedRows: React.FC<{ ranked: ReturnType<typeof rankLapEfficiency>; withS
         {t('lap-efficiency-note', '手持ちと目標から、周回1周あたりの効率を /quests と同じ式で比べます（AP効率）。')}
       </p>
 
-      <BoxLapRow score={ranked.boxScore} withShop={withShop} />
+      <BoxLaps boxLaps={boxLaps} box={ranked.box} withShop={withShop} />
 
       <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
         {t('lap-efficiency-top-heading', '他のクエスト上位{{count}}件', { count: TOP_COUNT })}
@@ -128,14 +179,14 @@ const RankedRows: React.FC<{ ranked: ReturnType<typeof rankLapEfficiency>; withS
 }
 
 interface Props {
-  /** 箱の周回の1周あたりの供給（通常ドロップ＋箱の中身＋交換所で買える分）。周回計画が無いときは null。 */
-  supply: LapSupply | null
+  /** 周回クエストごとの箱の周回の候補。ドロップのある周回クエストが無いときは空。 */
+  boxLaps: BoxLapInput[]
   /** 交換所にサーヴァント扱いでない品目があるか（箱の周回の注記を変える）。 */
   withShop?: boolean
 }
 
-/** 箱の周回1周の効率ポイントと、`/quests` と同じ式・設定での他のクエスト上位3件・ポッドを使うクエストの最上位1件。 */
-export const EventLapEfficiency: React.FC<Props> = ({ supply, withShop }) => {
+/** 箱の周回の効率ポイントと、`/quests` と同じ式・設定での他のクエスト上位3件・ポッドを使うクエストの最上位1件。 */
+export const EventLapEfficiency: React.FC<Props> = ({ boxLaps, withShop }) => {
   const { t } = useTranslation('events')
   const drops = useDrops()
   const { activeCampaigns } = useActiveCampaigns(drops.campaigns)
@@ -149,21 +200,21 @@ export const EventLapEfficiency: React.FC<Props> = ({ supply, withShop }) => {
         ? null
         : rankLapEfficiency(
             drops,
-            supply,
+            boxLaps,
             { possession, goals, activeCampaigns, purpose, includeSkillStones, includePieces, stockBuffer: resolvedStockBuffer },
             showLowKanni,
           ),
-    [drops, supply, possession, goals, activeCampaigns, purpose, includeSkillStones, includePieces, resolvedStockBuffer, showLowKanni],
+    [drops, boxLaps, possession, goals, activeCampaigns, purpose, includeSkillStones, includePieces, resolvedStockBuffer, showLowKanni],
   )
   if (!ranked) return null
 
-  const nothingScores = ranked.boxScore === 0 && ranked.top.length === 0 && !ranked.pod
+  const nothingScores = ranked.box.every((b) => b.score === 0) && ranked.top.length === 0 && !ranked.pod
   return (
     <div className="rounded-lg p-4 flex flex-col gap-3" style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}>
       <p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
         {t('lap-efficiency-heading', '周回の効率')}
       </p>
-      {nothingScores ? <NothingScoresHint /> : <RankedRows ranked={ranked} withShop={withShop} />}
+      {nothingScores ? <NothingScoresHint /> : <RankedRows ranked={ranked} boxLaps={boxLaps} withShop={withShop} />}
     </div>
   )
 }

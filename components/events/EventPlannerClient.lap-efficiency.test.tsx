@@ -33,6 +33,10 @@ const event: EventPlannerEvent = {
   farmingNodes: [{ questId: 1, name: '上級', ap: 40, drops: [{ itemId: 94001, perRun: 10 }, { itemId: 6501, perRun: 2 }] }],
 }
 
+// 「周回の効率」の節と、その中のクエストの行。クエスト名は計算結果の周回の内訳にも出るので、節の中で探す。
+const section = () => screen.getByText('周回の効率').parentElement as HTMLElement
+const boxRow = (name = '上級') => within(section()).getByText(name).closest('.u-fgo-card') as HTMLElement
+
 describe('箱計画の周回の効率（画面のつなぎ込み）', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -45,8 +49,21 @@ describe('箱計画の周回の効率（画面のつなぎ込み）', () => {
 
     // 1周あたり g = 2 + 100 ÷ 25 = 6 → 6/40 ÷ 0.3 = 0.5、重み 2 で 1.00。
     // 箱の分を足し忘れると 2/40 ÷ 0.3 × 2 = 0.33、周回数を取り違えると別の値になる。
-    const row = screen.getByText('箱の周回（1周）').closest('.u-fgo-card') as HTMLElement
-    expect(within(row).getByText('1.00')).toBeInTheDocument()
+    expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
+    expect(within(boxRow()).getByText('40 AP')).toBeInTheDocument()
+  })
+
+  it('周回クエストごとに、そのクエストの周回数で採点して点の高い順に並べ、推奨レベルを添える', () => {
+    const [node] = event.farmingNodes
+    const second = { ...node, questId: 2, name: '超級', recommendLv: '90++', drops: [{ itemId: 94001, perRun: 25 }, { itemId: 6501, perRun: 2 }] }
+    render(<EventPlannerClient event={{ ...event, farmingNodes: [node, second] }} />)
+
+    // 超級は 250 ÷ 25 = 10 周 → g = 2 + 100 ÷ 10 = 12 → 2.00。上級は 25 周のまま 1.00。
+    expect(within(section()).getAllByText(/^(上級|超級)$/).map(e => e.textContent)).toEqual(['超級', '上級'])
+    expect(within(boxRow('超級')).getByText('2.00')).toBeInTheDocument()
+    expect(within(boxRow('超級')).getByText('Lv 90++')).toBeInTheDocument()
+    expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
+    expect(within(boxRow()).queryByText(/^Lv /)).not.toBeInTheDocument()
   })
 
   it('手持ちの通貨で払える箱の分は、周回の成果に数えない', () => {
@@ -55,8 +72,7 @@ describe('箱計画の周回の効率（画面のつなぎ込み）', () => {
 
     // 残り 50 通貨を 5 周で集める。箱の中身 100 個のうち周回で払う 50/250 ぶんの 20 個を 5 周で割って 4 → 2 + 4 = 6 → 1.00。
     // 割合を掛け忘れると 2 + 100 ÷ 5 = 22 → 3.67 になる。
-    const row = screen.getByText('箱の周回（1周）').closest('.u-fgo-card') as HTMLElement
-    expect(within(row).getByText('1.00')).toBeInTheDocument()
+    expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
   })
 })
 
@@ -73,7 +89,8 @@ const saveShopInputs = (owned: Record<string, number> = {}) =>
     JSON.stringify({ counts: countsToItemKeys(shopEvent.shop, new Map([[0, 50]])), owned }),
   )
 
-const boxRow = () => screen.getByText('箱の周回（1周）').closest('.u-fgo-card') as HTMLElement
+// 箱計画の結果（必要周回数・消費AP）の表示。
+const planStats = () => ['必要周回数', '消費AP'].map(label => screen.getByText(label).parentElement?.textContent)
 
 describe('箱計画の周回の効率に足す交換所の分（画面のつなぎ込み）', () => {
   beforeEach(() => {
@@ -88,12 +105,14 @@ describe('箱計画の周回の効率に足す交換所の分（画面のつな�
 
     // g = 2 + 100 ÷ 25 + 50 ÷ 25 = 8 → 8/40 ÷ 0.3 × 2 = 1.33。
     expect(within(boxRow()).getByText('1.33')).toBeInTheDocument()
-    expect(within(boxRow()).getByText(/交換所で回数を選んだ品目/)).toBeInTheDocument()
+    expect(within(section()).getByText(/交換所で回数を選んだ品目/)).toBeInTheDocument()
   })
 
-  it('回数を選んでいなければ点は変わらず、交換所タブで保存されると読み直す', () => {
+  it('回数を選んでいなければ点は変わらず、交換所タブで保存されると読み直して「買い切った後」に元の点を出す', () => {
     render(<EventPlannerClient event={shopEvent} />)
     expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
+    expect(screen.queryByText(/買い切った後/)).not.toBeInTheDocument()
+    const before = planStats()
 
     // 交換所タブの useLocalStorage が書いた後に出すのと同じ通知。
     act(() => {
@@ -101,6 +120,19 @@ describe('箱計画の周回の効率に足す交換所の分（画面のつな�
       window.dispatchEvent(new CustomEvent('ls-sync', { detail: { key: eventShopInputsKey(event.id) } }))
     })
     expect(within(boxRow()).getByText('1.33')).toBeInTheDocument()
+    expect(within(boxRow()).getByText('交換所を買い切った後 1.00')).toBeInTheDocument()
+    expect(planStats()).toEqual(before)
+  })
+
+  it('「買い切った後」は、交換所の分が点に入った行にだけ出す', () => {
+    saveShopInputs()
+    // 超級は交換所の通貨を落とさないので、足す分が無い。
+    const [node] = event.farmingNodes
+    const second = { ...node, questId: 2, name: '超級' }
+    render(<EventPlannerClient event={{ ...shopEvent, farmingNodes: [...shopEvent.farmingNodes, second] }} />)
+
+    expect(within(boxRow()).getByText(/買い切った後/)).toBeInTheDocument()
+    expect(within(boxRow('超級')).queryByText(/買い切った後/)).not.toBeInTheDocument()
   })
 
   it('手持ちの交換所の通貨で払える分は数えない', () => {
@@ -136,6 +168,6 @@ describe('箱計画の周回の効率に足す交換所の分（画面のつな�
     render(<EventPlannerClient event={event} />)
 
     expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
-    expect(within(boxRow()).getByText('通常ドロップ＋箱の中身を周回数で割った分')).toBeInTheDocument()
+    expect(within(section()).getByText('通常ドロップ＋箱の中身を周回数で割った分')).toBeInTheDocument()
   })
 })
