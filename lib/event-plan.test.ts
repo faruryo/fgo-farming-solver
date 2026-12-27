@@ -706,6 +706,8 @@ describe('lapPatternsByQuest', () => {
     [1, { box: 1, repeating: false }, 100, 900],
     [2, { box: 2, repeating: true }, 250, 100],
     [11, { box: 2, repeating: true }, 250, 100],
+    // 2^53 を超える目標でも（n - 1 === n）、最終箱の1箱で数える。
+    [1e20, { box: 2, repeating: true }, 250, 100],
   ])('目標 %s 箱では %o の1箱で数える', (target, basis, cost, num) => {
     expect(lastPlannedBox(twoBoxes, target)).toMatchObject({
       ...basis,

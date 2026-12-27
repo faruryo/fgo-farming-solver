@@ -911,11 +911,9 @@ export const lastPlannedBox = (
   const requested = Number.isFinite(targetBoxes) ? Math.floor(targetBoxes) : 0
   const n = event.unlimitedBoxes ? requested : Math.min(requested, count)
   if (n <= 0 || count === 0) return undefined
-  return {
-    layer: calcBoxLayer(event, n, 0, n - 1),
-    box: Math.min(n, count),
-    repeating: event.unlimitedBoxes && n >= count,
-  }
+  // くり返しの箱は最終箱と同じ中身なので、最終箱で数える（巨大な目標でも n - 1 が潰れない）。
+  const box = Math.min(n, count)
+  return { layer: calcBoxLayer(event, box, 0, box - 1), box, repeating: event.unlimitedBoxes && n >= count }
 }
 
 /** 周回クエスト1件だけを回る場合の、1周の供給。 */

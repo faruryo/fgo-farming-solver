@@ -67,7 +67,8 @@ export const BoxLapEfficiency: React.FC<Props> = ({ patterns, boxBasis, event, s
         const rate = supply.perRun.get(costItemId) ?? 0
         if (rate <= 0) continue
         const bought = shopSupplyFromFarming(shop, counts, owned, new Map([[costItemId, need]]), shopApPrices ?? {}, remaining)
-        if (bought.size > 0) perRun = addBoxSupplyPerRun(perRun, bought, need / rate)
+        // 1周で買い切れるときは残り全部まで（1 未満で割ると選んだ回数より多く数える）。
+        if (bought.size > 0) perRun = addBoxSupplyPerRun(perRun, bought, Math.max(1, need / rate))
       }
       const lap = { id: String(questId), name, recommendLv, ap: supply.ap }
       if (perRun === supply.perRun) return { ...lap, supply }

@@ -165,6 +165,22 @@ describe('箱計画の周回の効率に足す交換所の分（画面のつな�
     expect(screen.queryByText(/買い切った後/)).not.toBeInTheDocument()
   })
 
+  it('1周で買い切れるときは、足すのは残りの個数まで（選んだ回数を超えない）', () => {
+    // 1周 40 通貨・1個 10 通貨。残り 1 個（手持ち 490 で 49 個ぶん払える）なら足すのは 1 個で、7/6 = 1.17。
+    saveShopInputs({ 94002: 490 })
+    const { unmount } = render(<EventPlannerClient event={shopEvent} />)
+    expect(within(boxRow()).getByText('1.17')).toBeInTheDocument()
+    unmount()
+
+    // 回数 1 だけ選んだときも同じ。
+    localStorage.setItem(
+      eventShopInputsKey(event.id),
+      JSON.stringify({ counts: countsToItemKeys(shopEvent.shop, new Map([[0, 1]])), owned: {} }),
+    )
+    render(<EventPlannerClient event={shopEvent} />)
+    expect(within(boxRow()).getByText('1.17')).toBeInTheDocument()
+  })
+
   it('手持ちの交換所の通貨で全部払えるときは足さない', () => {
     saveShopInputs({ 94002: 500 })
     render(<EventPlannerClient event={shopEvent} />)
