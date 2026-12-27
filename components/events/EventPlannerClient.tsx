@@ -16,10 +16,7 @@ import {
   runEventSolver,
   applyDropBonus,
   allocateSelectItems,
-  weightedFarmingPerRun,
-  addBoxSupplyPerRun,
-  farmedCurrencyShare,
-  type LapSupply,
+  lapPatternsByQuest,
   type BoxLayerResult,
   type RosterImpactResult,
   type BoxFillResult,
@@ -307,17 +304,14 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices
     [totalAp, maxAp, goldenFruitOwned, boxLayer.confirmedMaterials],
   )
 
-  // 周回の効率: AP予算と同じ周回計画（周回先・周回数）の1周あたりに、箱の中身（交換券の割り当て後）を周回数で割って足す。
+  // 周回の効率: 周回クエストごとに、そのクエストだけで残りの必要通貨を集める前提の1周あたりを作る。
   // 交換所で買える分は BoxLapEfficiency が足す（箱計画は交換所を読まない）。
-  const lapSupply = useMemo<LapSupply | null>(() => {
-    const result = solverResult?.result
-    const base = result ? weightedFarmingPerRun(effectiveEvent, result.quests) : null
-    if (!result || !base) return null
+  const lapPatterns = useMemo(() => {
     // rosterImpact は roster モードでしか求めない。箱数指定モードには割り当てる不足が無い。
     const demand = rosterImpact?.shortfall ?? (inputMode === 'items' ? itemDemand : new Map<number, number>())
     const supplied = allocateSelectItems(effectiveEvent, demand, boxLayer.confirmedMaterials)
-    return { ap: base.ap, perRun: addBoxSupplyPerRun(base.perRun, supplied, result.total_lap, farmedCurrencyShare(boxLayer)) }
-  }, [solverResult, effectiveEvent, inputMode, rosterImpact, itemDemand, boxLayer])
+    return lapPatternsByQuest(effectiveEvent, supplied, boxLayer)
+  }, [effectiveEvent, inputMode, rosterImpact, itemDemand, boxLayer])
 
   return (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -637,8 +631,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices
                 }
               />
               <BoxLapEfficiency
-                supply={lapSupply}
-                laps={solverResult?.result.total_lap ?? 0}
+                patterns={lapPatterns}
                 event={effectiveEvent}
                 shopApPrices={shopApPrices}
               />

@@ -122,6 +122,7 @@ interface AtlasQuest {
   afterClear: string
   consume: number
   phases: number[]
+  recommendLv?: string
 }
 
 interface AtlasSpot {
@@ -381,6 +382,7 @@ async function compactFarmingNodes(
           questId: q.id,
           name: q.name,
           ap: q.consume,
+          ...(q.recommendLv ? { recommendLv: q.recommendLv } : {}),
           drops,
         })
       }

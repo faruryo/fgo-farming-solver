@@ -881,33 +881,10 @@ export const computeBoxFillRows = (
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type LapSupply = {
-  /** 1周あたりの AP（周回数で重み付けした平均） */
+  /** 1周の AP */
   ap: number
   /** 1周あたりの個数（atlasId → 個数） */
   perRun: Map<number, number>
-}
-
-/**
- * ソルバーの周回計画（周回先ごとの周回数）を、周回数で重み付けして1周あたりの AP と通常ドロップに直す。
- * 周回先が複数に割れるときは Σ周回数×値 ÷ Σ周回数。周回数の合計が 0 以下なら null。
- */
-export const weightedFarmingPerRun = (
-  event: EventPlannerEvent,
-  lapQuests: readonly { id: string; lap: number; ap: number }[],
-): LapSupply | null => {
-  const nodeById = new Map(event.farmingNodes.map((n) => [String(n.questId), n]))
-  let runs = 0
-  let ap = 0
-  const total = new Map<number, number>()
-  for (const q of lapQuests) {
-    const node = nodeById.get(q.id)
-    if (!node || q.lap <= 0 || Number.isNaN(q.lap)) continue
-    runs += q.lap
-    ap += q.lap * q.ap
-    for (const { itemId, perRun } of node.drops) total.set(itemId, (total.get(itemId) ?? 0) + q.lap * perRun)
-  }
-  if (runs <= 0) return null
-  return { ap: ap / runs, perRun: new Map([...total].map(([id, n]) => [id, n / runs])) }
 }
 
 /**
@@ -932,3 +909,41 @@ export const addBoxSupplyPerRun = (
 /** 箱の通貨のうち周回で集める割合。通貨が要らない（箱が無い・0 箱）なら 0。 */
 export const farmedCurrencyShare = (boxLayer: Pick<BoxLayerResult, 'remainingCurrency' | 'totalCurrencyNeeded'>): number =>
   boxLayer.totalCurrencyNeeded > 0 ? boxLayer.remainingCurrency / boxLayer.totalCurrencyNeeded : 0
+
+/** 周回クエスト1件だけを回る場合の、周回数と1周の供給。 */
+export interface LapPattern {
+  questId: number
+  name: string
+  recommendLv?: string
+  /** そのクエストだけで残りの必要通貨を集める周回数。通貨が要らない・通貨が落ちないなら 0。 */
+  laps: number
+  /** 1周の供給（通常ドロップ＋箱の中身を laps で割った分）と AP。 */
+  supply: LapSupply
+}
+
+/**
+ * 箱の通貨が落ちる周回クエストごとの回り方。`event` は礼装ボーナス適用後、
+ * `boxSupply` はこれから開ける箱の中身（交換券の割り当て後）。
+ * 箱の通貨が落ちないクエスト（高難易度など）は箱の周回ではないので除く。
+ */
+export const lapPatternsByQuest = (
+  event: EventPlannerEvent,
+  boxSupply: ReadonlyMap<number, number>,
+  boxLayer: Pick<BoxLayerResult, 'remainingCurrency' | 'totalCurrencyNeeded'>,
+): LapPattern[] =>
+  event.farmingNodes.flatMap((node) => {
+    const drops = new Map<number, number>()
+    for (const { itemId, perRun } of node.drops) drops.set(itemId, (drops.get(itemId) ?? 0) + perRun)
+    const currencyPerRun = drops.get(event.currency.id) ?? 0
+    if (currencyPerRun <= 0 || node.ap <= 0) return []
+    const laps = boxLayer.remainingCurrency / currencyPerRun
+    return [
+      {
+        questId: node.questId,
+        name: node.name,
+        recommendLv: node.recommendLv,
+        laps,
+        supply: { ap: node.ap, perRun: addBoxSupplyPerRun(drops, boxSupply, laps, farmedCurrencyShare(boxLayer)) },
+      },
+    ]
+  })
