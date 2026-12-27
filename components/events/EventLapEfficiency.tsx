@@ -83,22 +83,45 @@ const BoxLapRow: React.FC<{ lap: BoxLapInput; score: number; afterShopScore?: nu
 
 type Ranked = ReturnType<typeof rankLapEfficiency>
 
+/** 箱の中身を何箱目で数えたか。`repeating` は最終箱のくり返しに入っている。 */
+export type BoxBasis = { box: number; repeating: boolean }
+
+/** 箱の周回の点に何を足したかと、何箱目の中身で数えたか。 */
+const BoxLapNote: React.FC<{ withShop?: boolean; boxBasis?: BoxBasis }> = ({ withShop, boxBasis }) => {
+  const { t } = useTranslation('events')
+  const note = withShop
+    ? t('lap-efficiency-box-row-note-shop', '通常ドロップ＋1周で集まる通貨で開けられる箱の中身＋交換所で回数を選んだ品目のうち1周分')
+    : t('lap-efficiency-box-row-note', '通常ドロップ＋1周で集まる通貨で開けられる箱の中身')
+  const basis =
+    boxBasis &&
+    (boxBasis.repeating
+      ? t('lap-efficiency-box-basis-repeat', '箱の中身は{{box}}箱目以降で計算', { box: boxBasis.box })
+      : t('lap-efficiency-box-basis', '箱の中身は{{box}}箱目で計算', { box: boxBasis.box }))
+  return (
+    <p className="text-[9px]" style={{ color: 'var(--text3)' }}>
+      {note}
+      {basis && <span className="block">{basis}</span>}
+    </p>
+  )
+}
+
 /** 箱の周回の見出し・注記と、点の高い順の行。候補が無いときは 0.00 の1行だけ。 */
-const BoxLaps: React.FC<{ boxLaps: BoxLapInput[]; box: Ranked['box']; withShop?: boolean }> = ({ boxLaps, box, withShop }) => {
+const BoxLaps: React.FC<{ boxLaps: BoxLapInput[]; box: Ranked['box']; withShop?: boolean; boxBasis?: BoxBasis }> = ({
+  boxLaps,
+  box,
+  withShop,
+  boxBasis,
+}) => {
   const { t } = useTranslation('events')
   const heading = t('lap-efficiency-box-row', '箱の周回（1周）')
-  const note = withShop
-    ? t('lap-efficiency-box-row-note-shop', '通常ドロップ＋箱の中身＋交換所で回数を選んだ品目を、周回数で割った分')
-    : t('lap-efficiency-box-row-note', '通常ドロップ＋箱の中身を周回数で割った分')
+  const note = <BoxLapNote withShop={withShop} boxBasis={boxBasis} />
   if (box.length === 0) {
     return (
       <BoxLapCard score={0}>
         <p className="text-[13px] font-bold" style={{ color: 'var(--navy)' }}>
           {heading}
         </p>
-        <p className="text-[9px]" style={{ color: 'var(--text3)' }}>
-          {note}
-        </p>
+        {note}
       </BoxLapCard>
     )
   }
@@ -109,9 +132,7 @@ const BoxLaps: React.FC<{ boxLaps: BoxLapInput[]; box: Ranked['box']; withShop?:
         <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
           {heading}
         </p>
-        <p className="text-[9px]" style={{ color: 'var(--text3)' }}>
-          {note}
-        </p>
+        {note}
       </div>
       <div className="flex flex-col gap-2">
         {box.flatMap(({ id, score, afterShopScore }) => {
@@ -141,7 +162,12 @@ const NothingScoresHint: React.FC = () => {
   )
 }
 
-const RankedRows: React.FC<{ ranked: Ranked; boxLaps: BoxLapInput[]; withShop?: boolean }> = ({ ranked, boxLaps, withShop }) => {
+const RankedRows: React.FC<{ ranked: Ranked; boxLaps: BoxLapInput[]; withShop?: boolean; boxBasis?: BoxBasis }> = ({
+  ranked,
+  boxLaps,
+  withShop,
+  boxBasis,
+}) => {
   const { t } = useTranslation('events')
   return (
     <>
@@ -152,7 +178,7 @@ const RankedRows: React.FC<{ ranked: Ranked; boxLaps: BoxLapInput[]; withShop?: 
         </NextLink>
       </p>
 
-      <BoxLaps boxLaps={boxLaps} box={ranked.box} withShop={withShop} />
+      <BoxLaps boxLaps={boxLaps} box={ranked.box} withShop={withShop} boxBasis={boxBasis} />
 
       <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
         {t('lap-efficiency-top-heading', '他のクエスト上位{{count}}件', { count: TOP_COUNT })}
@@ -186,10 +212,11 @@ interface Props {
   boxLaps: BoxLapInput[]
   /** 交換所にサーヴァント扱いでない品目があるか（箱の周回の注記を変える）。 */
   withShop?: boolean
+  boxBasis?: BoxBasis
 }
 
 /** 箱の周回の効率ポイントと、`/quests` と同じ式・設定での他のクエスト上位3件・ポッドを使うクエストの最上位1件。 */
-export const EventLapEfficiency: React.FC<Props> = ({ boxLaps, withShop }) => {
+export const EventLapEfficiency: React.FC<Props> = ({ boxLaps, withShop, boxBasis }) => {
   const { t } = useTranslation('events')
   const drops = useDrops()
   const { activeCampaigns } = useActiveCampaigns(drops.campaigns)
@@ -217,7 +244,7 @@ export const EventLapEfficiency: React.FC<Props> = ({ boxLaps, withShop }) => {
       <p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
         {t('lap-efficiency-heading', '周回の効率')}
       </p>
-      {nothingScores ? <NothingScoresHint /> : <RankedRows ranked={ranked} boxLaps={boxLaps} withShop={withShop} />}
+      {nothingScores ? <NothingScoresHint /> : <RankedRows ranked={ranked} boxLaps={boxLaps} withShop={withShop} boxBasis={boxBasis} />}
     </div>
   )
 }

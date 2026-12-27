@@ -20,7 +20,7 @@ import {
   splitUnfarmable,
   lapPatternsByQuest,
   addBoxSupplyPerRun,
-  farmedCurrencyShare,
+  lastPlannedBox,
   applyDropBonus,
   compareBonusCraftEssences,
   selectBonusCraftEssenceRow,
@@ -632,30 +632,14 @@ describe('周回の1周あたりの供給（周回の効率）', () => {
     farmingNodes: [node(1, 40, [{ itemId: 6501, perRun: 2 }]), node(2, 20, [{ itemId: 6501, perRun: 8 }, { itemId: 6502, perRun: 4 }])],
   }
 
-  it('通常ドロップに、箱の中身を周回数で割った分を足す', () => {
-    const perRun = addBoxSupplyPerRun(new Map([[6501, 2]]), new Map([[6501, 50], [6502, 5]]), 10, 1)
+  it('通常ドロップに、足す分を周回数で割って加える', () => {
+    const perRun = addBoxSupplyPerRun(new Map([[6501, 2]]), new Map([[6501, 50], [6502, 5]]), 10)
     expect([...perRun]).toEqual([[6501, 7], [6502, 0.5]])
   })
 
-  it.each([0, -3, Infinity, NaN])('周回数が %s のときは箱の分を足さず通常ドロップだけ', (runs) => {
-    const perRun = addBoxSupplyPerRun(new Map([[6501, 2]]), new Map([[6501, 50]]), runs, 1)
+  it.each([0, -3, Infinity, NaN])('周回数が %s のときは足さず通常ドロップだけ', (runs) => {
+    const perRun = addBoxSupplyPerRun(new Map([[6501, 2]]), new Map([[6501, 50]]), runs)
     expect([...perRun]).toEqual([[6501, 2]])
-  })
-
-  it('手持ちの通貨で払える箱の分は足さない（周回で集める割合だけ掛ける）', () => {
-    // 1箱 250 通貨のうち手持ちが 200。周回で集めるのは 50 だけなので、箱の中身 100 個のうち 20 個ぶんを 5 周で割る。
-    const share = farmedCurrencyShare({ remainingCurrency: 50, totalCurrencyNeeded: 250 })
-    expect(share).toBeCloseTo(0.2)
-    expect(addBoxSupplyPerRun(new Map([[6501, 2]]), new Map([[6501, 100]]), 5, share).get(6501)).toBeCloseTo(6)
-  })
-
-  it.each([
-    [{ remainingCurrency: 0, totalCurrencyNeeded: 250 }, 0],
-    [{ remainingCurrency: 0, totalCurrencyNeeded: 0 }, 0],
-    [{ remainingCurrency: 250, totalCurrencyNeeded: 250 }, 1],
-  ])('周回で集める割合 %o → %s', (layer, expected) => {
-    expect(farmedCurrencyShare(layer)).toBe(expected)
-    expect(addBoxSupplyPerRun(new Map([[6501, 2]]), new Map([[6501, 100]]), 5, expected).get(6501)).toBe(2 + 20 * expected)
   })
 
   it('交換券の割り当て後の中身を渡すと、券で選んだ素材が1周あたりに入る', () => {
@@ -670,7 +654,7 @@ describe('周回の1周あたりの供給（周回の効率）', () => {
     const ticketEvent: EventPlannerEvent = { ...event, unlimitedBoxes: true, lotteries: [box] }
     const supplied = allocateSelectItems(ticketEvent, new Map([[6502, 15]]), calcBoxLayer(ticketEvent, 1).confirmedMaterials)
     // 不足 15 に券 15 枚を割り当て、5 枚は券のまま残る。10 周で割ると 6502 は 1.5。
-    const perRun = addBoxSupplyPerRun(new Map(), supplied, 10, 1)
+    const perRun = addBoxSupplyPerRun(new Map(), supplied, 10)
     expect(perRun.get(6502)).toBeCloseTo(1.5)
   })
 })
@@ -689,34 +673,65 @@ describe('lapPatternsByQuest', () => {
     ],
   }
   const box = new Map([[6501, 100]])
-  const layer = { remainingCurrency: 250, totalCurrencyNeeded: 250 }
 
-  it('箱の通貨が落ちて AP のあるクエストごとに、そのクエストだけで集める周回数と、箱の中身を割って足した1周の供給を作る', () => {
-    const [a, b] = lapPatternsByQuest(event, box, layer)
+  it('箱の通貨が落ちて AP のあるクエストごとに、1周の通貨で開けられる箱の中身を足した1周の供給を作る', () => {
+    const [a, b] = lapPatternsByQuest(event, box, 250)
 
     // 通貨が落ちないクエスト（3）、ドロップなし（4）、AP なし（5）は箱の周回ではないので除く。
-    expect(lapPatternsByQuest(event, box, layer).map((p) => p.questId)).toEqual([1, 2])
-    // A は 250 ÷ 10 = 25 周、B は 250 ÷ 25 = 10 周。
-    expect(a).toMatchObject({ name: 'A', recommendLv: '90+', laps: 25, supply: { ap: 40 } })
+    expect(lapPatternsByQuest(event, box, 250).map((p) => p.questId)).toEqual([1, 2])
+    // A は 1周で箱の 10/250、B は 25/250。
+    expect(a).toMatchObject({ name: 'A', recommendLv: '90+', supply: { ap: 40 } })
     expect([...a.supply.perRun]).toEqual([[currency, 10], [6501, 6]])
-    expect(b).toMatchObject({ name: 'B', laps: 10, supply: { ap: 20 } })
+    expect(b).toMatchObject({ name: 'B', supply: { ap: 20 } })
     expect(b.recommendLv).toBeUndefined()
     expect(b.supply.perRun.get(6501)).toBeCloseTo(10)
   })
 
-  it('手持ちの通貨で払える箱の分は数えない', () => {
-    // 残り 50 ÷ 10 = 5 周。箱の中身 100 個のうち周回で払う 50/250 ぶんの 20 個を割って 2 + 4。
-    const [a] = lapPatternsByQuest(event, box, { remainingCurrency: 50, totalCurrencyNeeded: 250 })
+  it('箱の値段が 0 なら通常ドロップだけ', () => {
+    const [a] = lapPatternsByQuest(event, box, 0)
 
-    expect(a.laps).toBe(5)
-    expect(a.supply.perRun.get(6501)).toBeCloseTo(6)
+    expect(a.supply.perRun.get(6501)).toBe(2)
   })
 
-  it('残りの必要通貨が 0 なら周回数 0 で、通常ドロップだけ', () => {
-    const [a] = lapPatternsByQuest(event, box, { remainingCurrency: 0, totalCurrencyNeeded: 250 })
+  // 2種類の箱。1箱目だけに 6501 が余分に入る。
+  const lottery = (boxIndex: number, costPerBox: number, num: number) => ({
+    boxIndex,
+    costPerBox,
+    contents: [{ itemId: 6501, num, name: 'm' }],
+    rareRewards: [],
+  })
+  const twoBoxes: EventPlannerEvent = { ...event, unlimitedBoxes: true, lotteries: [lottery(0, 100, 900), lottery(1, 250, 100)] }
 
-    expect(a.laps).toBe(0)
-    expect(a.supply.perRun.get(6501)).toBe(2)
+  it.each([
+    [1, { box: 1, repeating: false }, 100, 900],
+    [2, { box: 2, repeating: true }, 250, 100],
+    [11, { box: 2, repeating: true }, 250, 100],
+  ])('目標 %s 箱では %o の1箱で数える', (target, basis, cost, num) => {
+    expect(lastPlannedBox(twoBoxes, target)).toMatchObject({
+      ...basis,
+      layer: { totalCurrencyNeeded: cost, confirmedMaterials: new Map([[6501, num]]) },
+    })
+  })
+
+  it('箱に上限があるときは箱種類数で頭打ちにし、くり返し扱いにしない', () => {
+    const limited = { ...twoBoxes, unlimitedBoxes: false }
+
+    expect(lastPlannedBox(limited, 9)).toMatchObject({ box: 2, repeating: false, layer: { totalCurrencyNeeded: 250 } })
+  })
+
+  it.each([0, -1, NaN])('目標が %s 箱なら数える箱は無い', (target) => {
+    expect(lastPlannedBox(twoBoxes, target)).toBeUndefined()
+  })
+
+  it('最終箱のくり返しに入った後は、目標箱数を増やしても1周の供給が同じ', () => {
+    const supplyFor = (target: number) => {
+      const layer = lastPlannedBox(twoBoxes, target)?.layer
+      return lapPatternsByQuest(twoBoxes, layer?.confirmedMaterials ?? new Map(), layer?.totalCurrencyNeeded ?? 0)
+    }
+
+    // 2 + 100 × 10 ÷ 250。
+    expect(supplyFor(2)[0].supply.perRun.get(6501)).toBe(6)
+    expect(supplyFor(30)).toEqual(supplyFor(2))
   })
 })
 
