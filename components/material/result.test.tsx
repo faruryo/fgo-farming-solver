@@ -15,6 +15,7 @@ import {
   stubFetch,
   submitButton,
 } from '../../lib/farming/solve-request-test-utils'
+import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -596,3 +597,65 @@ describe('必要数（育成ぶん + クラススコアぶん）', () => {
     expect(solveCallUrl(fetchMock).searchParams.get('items')).toBe('60:150')
   })
 })
+
+describe('goSolver — Storm Pod budget control', () => {
+  it('allows selecting the 9-pod preset on /material/result, persists it, and forwards maxPods=9', async () => {
+    setLocalStorage('efficiency/stockEnabled', false)
+    seedNeed({ '100': 5 })
+    setLocalStorage('posession', { '100': 0 })
+    const fetchMock = stubFetch()
+    const user = userEvent.setup()
+
+    render(<Result items={items} quests={quests} />)
+    await user.click(await screen.findByRole('button', { name: '手持ち上限 (9)' }))
+    expect(localStorage.getItem(STORAGE_KEYS.FARMING_MAX_PODS)).toBe('9')
+    expect(screen.getByText('ポッド上限 9個')).toBeInTheDocument()
+
+    await user.click(await submitButton())
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(solveCallUrl(fetchMock).searchParams.get('maxPods')).toBe('9')
+  })
+
+  it('allows setting a custom Storm Pod limit via numeric input and clearing back to unlimited', async () => {
+    setLocalStorage('efficiency/stockEnabled', false)
+    seedNeed({ '100': 5 })
+    setLocalStorage('posession', { '100': 0 })
+    const fetchMock = stubFetch()
+    const user = userEvent.setup()
+
+    render(<Result items={items} quests={quests} />)
+    const input = await screen.findByRole('spinbutton', {
+      name: 'ストーム・ポッドの上限回数',
+    })
+    await user.type(input, '3')
+    expect(localStorage.getItem(STORAGE_KEYS.FARMING_MAX_PODS)).toBe('3')
+
+    await user.click(await submitButton())
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(solveCallUrl(fetchMock).searchParams.get('maxPods')).toBe('3')
+
+    await user.click(screen.getByRole('button', { name: '制限なし' }))
+    expect(localStorage.getItem(STORAGE_KEYS.FARMING_MAX_PODS)).toBe('null')
+
+    fetchMock.mockClear()
+    await user.click(await submitButton())
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(solveCallUrl(fetchMock).searchParams.has('maxPods')).toBe(false)
+  })
+
+  it('loads pre-existing stored farming/maxPods and forwards it to /api/solve', async () => {
+    setLocalStorage('efficiency/stockEnabled', false)
+    setLocalStorage(STORAGE_KEYS.FARMING_MAX_PODS, 0)
+    seedNeed({ '100': 5 })
+    setLocalStorage('posession', { '100': 0 })
+    const fetchMock = stubFetch()
+
+    render(<Result items={items} quests={quests} />)
+    expect(await screen.findByText('ポッドなし')).toBeInTheDocument()
+
+    await userEvent.click(await submitButton())
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(solveCallUrl(fetchMock).searchParams.get('maxPods')).toBe('0')
+  })
+})
+

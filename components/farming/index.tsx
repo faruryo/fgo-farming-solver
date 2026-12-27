@@ -24,7 +24,7 @@ import { ItemFieldset } from './item-fieldset'
 import { ResetAlertDialog } from './reset-alert-dialog'
 import { StormPodBudgetFieldset } from './StormPodBudgetFieldset'
 import { parseRecord } from '../../lib/cloud-sync/parse'
-import { parseStoredMaxPods } from '../../lib/farming/storm-pod'
+import { useStormPodBudget } from '../../hooks/use-storm-pod-budget'
 
 export type FarmingIndexProps = {
   items: Localized<Item>[]
@@ -121,13 +121,7 @@ export const Index = ({ items, quests }: FarmingIndexProps) => {
       onGet: (val: unknown) => (typeof val === 'boolean' ? val : true),
     }
   )
-  const [maxPods, setMaxPods] = useLocalStorage<number | null>(
-    STORAGE_KEYS.FARMING_MAX_PODS,
-    null,
-    {
-      onGet: parseStoredMaxPods,
-    }
-  )
+  const { maxPods, setMaxPods } = useStormPodBudget()
 
   useEffect(() => {
     if (!searchParams) return
