@@ -34,14 +34,18 @@ export const RecommendedQuest: React.FC = () => {
   const drops = useDrops()
   const { items, quests, drop_rates, isLoading: dropsLoading } = drops
   const { result: recentResult, loading: resultLoading } = useRecentResult()
-  const campaignAdjustedResult = useDashboardResult(recentResult, dropsLoading ? null : drops)
-  const displayResult = campaignAdjustedResult ?? recentResult
-  const [sortMode, setSortMode] = useDashboardSortMode(SORT_MODE_STORAGE_KEY, drops.campaigns)
   const { data: dashboardMeta } = useDashboardMeta()
   // Reuse 30-min bucketed nowSec from useActiveCampaigns so pod-free state stays
   // stable across renders (Date.now() in render is impure per react-hooks/purity).
   const { nowSec } = useActiveCampaigns(drops.campaigns)
   const podFree = usePodFreeQuests(dashboardMeta?.podFreePeriods, nowSec)
+  const campaignAdjustedResult = useDashboardResult(
+    recentResult,
+    dropsLoading ? null : drops,
+    podFree.isActive ? podFree.questIds : undefined,
+  )
+  const displayResult = campaignAdjustedResult ?? recentResult
+  const [sortMode, setSortMode] = useDashboardSortMode(SORT_MODE_STORAGE_KEY, drops.campaigns)
 
   const recommendations = useMemo(() => {
     if (dropsLoading || !items || !items.length || !quests || !drop_rates) return []

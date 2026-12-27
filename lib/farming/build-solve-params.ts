@@ -67,6 +67,8 @@ export interface BuildSolveParamsInput {
   resolvedStockBuffer: StockBuffer
   items: EnrichedItem[]
   checkedQuests: string[]
+  /** ストーム・ポッド上限（0 以上の整数。null/undefined は制限なし）。 */
+  maxPods?: number | null
 }
 
 export interface BuildSolveParamsResult {
@@ -119,6 +121,13 @@ export const buildSolveParams = (
   })
   // 「新規サーヴァントに備える」で解いた計算は、目標の中身にかかわらずストック込みとして記録させる。
   if (purpose === 'reserve') params.set('stockIncluded', 'true')
+  if (
+    typeof input.maxPods === 'number' &&
+    Number.isSafeInteger(input.maxPods) &&
+    input.maxPods >= 0
+  ) {
+    params.set('maxPods', String(input.maxPods))
+  }
 
   return {
     queryItemsA: selectedItems,

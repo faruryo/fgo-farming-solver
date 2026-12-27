@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { getDrops } from '../../../lib/get-drops'
 import { solveBoth } from '../../../lib/solver'
+import { parseMaxPodsParam } from '../../../lib/farming/storm-pod'
 import { Params } from '../../../interfaces/api'
 import { auth } from '../../../lib/auth'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
@@ -66,6 +67,7 @@ export async function GET(req: NextRequest) {
   const isPublicParam = searchParams.get('isPublic')
   // 印は付けないほうが安全な側なので、文字列 `true` のときだけ真とする。
   const stockIncluded = searchParams.get('stockIncluded') === 'true'
+  const maxPods = parseMaxPodsParam(searchParams.get('maxPods'))
 
   const itemCounts = parseItemCounts(itemsRaw)
 
@@ -108,6 +110,7 @@ export async function GET(req: NextRequest) {
     items: itemCounts,
     quests: allowedQuests,
     ...(stockIncluded ? { stockIncluded: true } : {}),
+    ...(maxPods !== undefined ? { maxPods } : {}),
   }
   // Saved farming results must use nominal (campaign-free) AP so downstream KPIs
   // (calculation history, progress comparisons) stay stable across campaign periods.

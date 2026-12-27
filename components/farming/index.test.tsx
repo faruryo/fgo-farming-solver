@@ -239,4 +239,40 @@ describe('/farming direct access (5.4 regression)', () => {
       expect(saveProgressSnapshot).toHaveBeenCalledTimes(1)
     })
   })
+
+  describe('Storm Pod budget control', () => {
+    it('forwards maxPods=9 when 9-pod preset is selected and persists to localStorage', async () => {
+      const fetchMock = stubFetch()
+      const user = userEvent.setup()
+
+      render(<Index items={items} quests={quests} />)
+
+      await user.click(screen.getByRole('button', { name: '手持ち上限 (9)' }))
+      const url = await inputItemCountAndSolve(user, fetchMock, '3')
+      expect(url.searchParams.get('maxPods')).toBe('9')
+      expect(localStorage.getItem(STORAGE_KEYS.FARMING_MAX_PODS)).toBe('9')
+    })
+
+    it('forwards maxPods=0 when no-pods preset is selected', async () => {
+      const fetchMock = stubFetch()
+      const user = userEvent.setup()
+
+      render(<Index items={items} quests={quests} />)
+
+      await user.click(screen.getByRole('button', { name: '使わない (0)' }))
+      const url = await inputItemCountAndSolve(user, fetchMock, '3')
+      expect(url.searchParams.get('maxPods')).toBe('0')
+    })
+
+    it('falls back safely when stored farming/maxPods is corrupted', async () => {
+      localStorage.setItem(STORAGE_KEYS.FARMING_MAX_PODS, '"corrupt"')
+      const fetchMock = stubFetch()
+      const user = userEvent.setup()
+
+      render(<Index items={items} quests={quests} />)
+
+      const url = await inputItemCountAndSolve(user, fetchMock, '3')
+      expect(url.searchParams.has('maxPods')).toBe(false)
+    })
+  })
 })

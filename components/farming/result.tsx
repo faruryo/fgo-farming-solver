@@ -19,6 +19,8 @@ import { AlertTriangle } from 'lucide-react'
 import { Item, Quest } from '../../interfaces/fgodrop'
 import { Result } from '../../interfaces/api'
 import { formatDate } from '../../lib/format-date'
+import { resolveResultPodSummary } from '../../lib/farming/storm-pod'
+import { PODS_PER_DAY } from '../../lib/bond/progress'
 import { toast } from 'sonner'
 
 const emptySubscribe = () => () => {}
@@ -137,6 +139,58 @@ export type PageProps =
       stockLapResult?: undefined
     })
 
+const PodBudgetEmptyNotice = ({ maxPods }: { maxPods: number }) => {
+  const { t } = useTranslation(['farming', 'common'])
+  return (
+    <Alert className="rounded-xl border-amber-400/60 bg-amber-50/80 px-5 py-4 text-foreground dark:border-amber-500/40 dark:bg-amber-950/30 [&>svg]:text-amber-700 dark:[&>svg]:text-amber-400">
+      <AlertTriangle className="size-5 shrink-0" />
+      <AlertTitle className="font-semibold">
+        {t('storm-pod-empty-title', 'ストーム・ポッドの上限により周回計画を組めませんでした')}
+      </AlertTitle>
+      <AlertDescription className="mt-1 text-muted-foreground">
+        {maxPods === 0
+          ? t(
+              'storm-pod-empty-hint-none',
+              'ストーム・ポッドを使わない設定では、必要な素材が落ちるクエストが足りませんでした。ポッド上限を増やすか「制限なし」に変更して再計算してください。',
+            )
+          : t(
+              'storm-pod-empty-hint-cap',
+              'ストーム・ポッド上限（{{max}}個）では必要数を集めきれませんでした。ポッド上限を増やすか「制限なし」に変更して再計算してください。',
+              { max: maxPods },
+            )}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+const PodRoundingNotice = ({
+  actualPods,
+  maxPods,
+}: {
+  actualPods: number
+  maxPods: number
+}) => {
+  const { t } = useTranslation(['farming', 'common'])
+  return (
+    <Alert className="rounded-xl border-amber-400/60 bg-amber-50/80 px-5 py-4 text-foreground dark:border-amber-500/40 dark:bg-amber-950/30 [&>svg]:text-amber-700 dark:[&>svg]:text-amber-400">
+      <AlertTriangle className="size-5 shrink-0" />
+      <AlertTitle className="font-semibold">
+        {t(
+          'storm-pod-rounding-notice-title',
+          '周回数の切り上げによりポッド消費が上限を超えています',
+        )}
+      </AlertTitle>
+      <AlertDescription className="mt-1 text-muted-foreground">
+        {t(
+          'storm-pod-rounding-notice-desc',
+          '各クエストの周回数を1周単位に切り上げた結果、合計ポッド消費（{{actual}}個）が上限（{{max}}個）を上回りました。上限を広げるか、対象クエストを見直してください。',
+          { actual: actualPods, max: maxPods },
+        )}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 const ResultPanel = ({
   result,
   progressPanel,
@@ -162,31 +216,52 @@ const ResultPanel = ({
   )
 
   const skippedEntries = resolveSkippedItemEntries(result)
+  const maxPods = result.params?.maxPods
+  const podSummary = resolveResultPodSummary(result)
 
   if (!result.quests || result.quests.length === 0) {
+    const hasMaxPods = typeof maxPods === 'number'
     return (
       <div className="flex flex-col gap-6">
         <h1 className="text-2xl font-semibold mt-8 mb-2">{t('結果が見つかりませんでした')}</h1>
-        {skippedEntries.length > 0 ? (
+        {hasMaxPods && <PodBudgetEmptyNotice maxPods={maxPods} />}
+        {skippedEntries.length > 0 && (
           <SkippedItemsBanner entries={skippedEntries} allSkipped />
-        ) : (
+        )}
+        {skippedEntries.length === 0 && !hasMaxPods && (
           <p>{t('新しく追加された素材のためドロップ率のデータがない場合などがあります。')}</p>
         )}
       </div>
     )
   }
 
+  const showStockBadge = result.params?.stockIncluded === true && !hideStockBadge
+  const showPodBadge = typeof maxPods === 'number'
+
   return (
     <div className="flex flex-col gap-12">
-      {result.params?.stockIncluded === true && !hideStockBadge && (
-        <div>
-          <Badge variant="outline" className="text-[10px]">
-            {t('ストック込み')}
-          </Badge>
+      {(showStockBadge || showPodBadge) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {showStockBadge && (
+            <Badge variant="outline" className="text-[10px]">
+              {t('ストック込み')}
+            </Badge>
+          )}
+          {showPodBadge && (
+            <Badge variant="outline" className="text-[10px]">
+              {maxPods === 0
+                ? t('storm-pod-badge-none', 'ポッドなし')
+                : t('storm-pod-badge-cap', 'ポッド上限 {{count}}個', { count: maxPods })}
+            </Badge>
+          )}
         </div>
       )}
 
       {progressPanel}
+
+      {result.pod_budget_exceeded_by_rounding && typeof maxPods === 'number' && (
+        <PodRoundingNotice actualPods={podSummary.totalPods} maxPods={maxPods} />
+      )}
 
       <SkippedItemsBanner entries={skippedEntries} allSkipped={false} />
 
@@ -227,6 +302,19 @@ type ApLapTabsProps = {
 // AP/LAP 内部タブ(消費AP最小/周回数最小の切り替え)。Page の外で定義してコンポーネント再生成を防ぐ。
 const ApLapTabs = ({ ap, lap, apYenVal, lapYenVal, hideStockBadge, isPublic }: ApLapTabsProps) => {
   const { t } = useTranslation(['farming', 'common'])
+  const apPods = resolveResultPodSummary(ap)
+  const lapPods = resolveResultPodSummary(lap)
+  const statsTooltips = {
+    lap: t('tooltip-total-lap'),
+    ap: t('tooltip-total-ap'),
+    cost: t('tooltip-cost'),
+    pods: t('tooltip-total-pods', 'ストーム・ポッドを消費するクエストの合計周回数です'),
+    days: t(
+      'tooltip-estimated-days',
+      '自然回復APとストーム・ポッド配布（1日{{podsPerDay}}個＋月40個交換）から見積もった目安日数です',
+      { podsPerDay: PODS_PER_DAY },
+    ),
+  }
   return (
     <Tabs defaultValue="ap">
       <TabsList className="mb-6">
@@ -243,7 +331,9 @@ const ApLapTabs = ({ ap, lap, apYenVal, lapYenVal, hideStockBadge, isPublic }: A
               totalLap={ap.total_lap}
               totalAp={ap.total_ap}
               yen={apYenVal}
-              tooltips={{ lap: t('tooltip-total-lap'), ap: t('tooltip-total-ap'), cost: t('tooltip-cost') }}
+              totalPods={apPods.totalPods}
+              estimatedDays={apPods.estimatedDays}
+              tooltips={statsTooltips}
             />
           }
         />
@@ -258,7 +348,9 @@ const ApLapTabs = ({ ap, lap, apYenVal, lapYenVal, hideStockBadge, isPublic }: A
               totalLap={lap.total_lap}
               totalAp={lap.total_ap}
               yen={lapYenVal}
-              tooltips={{ lap: t('tooltip-total-lap'), ap: t('tooltip-total-ap'), cost: t('tooltip-cost') }}
+              totalPods={lapPods.totalPods}
+              estimatedDays={lapPods.estimatedDays}
+              tooltips={statsTooltips}
             />
           }
         />
@@ -355,6 +447,7 @@ const LegacyResultView = ({
   isPublic: boolean
 }) => {
   const { t } = useTranslation(['farming', 'common'])
+  const podSummary = resolveResultPodSummary(result)
   return (
     <ResultPanel
       result={result}
@@ -364,7 +457,19 @@ const LegacyResultView = ({
           totalLap={result.total_lap}
           totalAp={result.total_ap}
           yen={Math.round(result.total_ap / 144 / 168 * 10000)}
-          tooltips={{ lap: t('tooltip-total-lap'), ap: t('tooltip-total-ap'), cost: t('tooltip-cost') }}
+          totalPods={podSummary.totalPods}
+          estimatedDays={podSummary.estimatedDays}
+          tooltips={{
+            lap: t('tooltip-total-lap'),
+            ap: t('tooltip-total-ap'),
+            cost: t('tooltip-cost'),
+            pods: t('tooltip-total-pods', 'ストーム・ポッドを消費するクエストの合計周回数です'),
+            days: t(
+              'tooltip-estimated-days',
+              '自然回復APとストーム・ポッド配布（1日{{podsPerDay}}個＋月40個交換）から見積もった目安日数です',
+              { podsPerDay: PODS_PER_DAY },
+            ),
+          }}
         />
       }
     />

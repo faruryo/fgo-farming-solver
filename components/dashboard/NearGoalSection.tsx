@@ -49,8 +49,6 @@ export const NearGoalSection: React.FC<NearGoalSectionProps> = ({ onOpenPossessi
   const drops = useDrops()
   const { items: dropItems, quests: dropQuests, isLoading: dropsLoading } = drops
   const { result: recentResult, loading: resultLoading } = useRecentResult()
-  const campaignAdjustedResult = useDashboardResult(recentResult, dropsLoading ? null : drops)
-  const displayResult = campaignAdjustedResult ?? recentResult
   const [sortMode, setSortMode] = useLocalStorage<NearGoalSortMode>(
     SORT_MODE_STORAGE_KEY,
     'efficiency',
@@ -59,6 +57,12 @@ export const NearGoalSection: React.FC<NearGoalSectionProps> = ({ onOpenPossessi
   const { activeCampaigns, nowSec } = useActiveCampaigns(drops.campaigns)
   const { data: dashboardMeta } = useDashboardMeta()
   const podFree = usePodFreeQuests(dashboardMeta?.podFreePeriods, nowSec)
+  const campaignAdjustedResult = useDashboardResult(
+    recentResult,
+    dropsLoading ? null : drops,
+    podFree.isActive ? podFree.questIds : undefined,
+  )
+  const displayResult = campaignAdjustedResult ?? recentResult
   const [possession] = useLocalStorage<Record<string, number | undefined>>(
     STORAGE_KEYS.POSSESSION,
     {},

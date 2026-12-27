@@ -2,6 +2,11 @@ import solver from 'javascript-lp-solver'
 import { Drops } from './get-drops'
 import { Result, BothResult, Params, SolveOptions } from '../interfaces/api'
 import { Campaign, DropRate, Quest } from '../interfaces/fgodrop'
+import {
+  computeTotalPods,
+  normalizeMaxPods,
+  questPodCost,
+} from './farming/storm-pod'
 
 /**
  * Compute the campaign-adjusted AP for a quest, given the set of campaigns
@@ -53,6 +58,8 @@ type PreparedSolveIndex = {
   effectiveApByQuest: Map<string, number>
   relevantQuests: Quest[]
   variableTemplates: Map<string, Record<string, number>>
+  maxPods?: number
+  podFreeQuestIds?: ReadonlySet<string>
 }
 
 const indexDropRates = (
@@ -172,7 +179,8 @@ const buildRelevantVariables = (
   availableQuests: Quest[],
   effectiveApByQuest: Map<string, number>,
   dropRatesByQuest: Map<string, DropRate[]>,
-  constraints: Map<string, number>
+  constraints: Map<string, number>,
+  podFreeQuestIds?: ReadonlySet<string>
 ) => {
   const relevantQuests: Quest[] = []
   const variableTemplates = new Map<string, Record<string, number>>()
@@ -187,9 +195,11 @@ const buildRelevantVariables = (
     }
     if (itemDrops.size === 0) continue
     const effAp = effectiveApByQuest.get(quest.id) ?? quest.ap
+    const podCost = questPodCost(quest, podFreeQuestIds)
     const variable: Record<string, number> = {
       totalRuns: 1,
       totalAp: effAp,
+      ...(podCost > 0 ? { totalPods: podCost } : {}),
       ...Object.fromEntries(itemDrops),
     }
     relevantQuests.push(quest)
@@ -198,18 +208,29 @@ const buildRelevantVariables = (
   return { relevantQuests, variableTemplates }
 }
 
+type PreparedSolveOptions = {
+  applyCampaigns: boolean
+  nowSec: number
+  podFreeQuestIds?: ReadonlySet<string>
+}
+
 const prepareSolveIndex = (
   drops: Drops,
   params: Params,
-  applyCampaigns: boolean,
-  nowSec: number
+  options: PreparedSolveOptions
 ): PreparedSolveIndex => {
+  const { applyCampaigns, nowSec, podFreeQuestIds } = options
+  const maxPods = normalizeMaxPods(params.maxPods)
   const activeCampaigns = applyCampaigns
     ? filterActiveCampaigns(drops.campaigns ?? [], nowSec)
     : []
   const { dropRatesByQuest, aggregatedDropRates } = indexDropRates(drops.drop_rates)
   const allowedQuestSet = new Set(params.quests)
-  const availableQuests = drops.quests.filter((q) => allowedQuestSet.has(q.id))
+  const availableQuests = drops.quests.filter(
+    (q) =>
+      allowedQuestSet.has(q.id) &&
+      !(maxPods === 0 && questPodCost(q, podFreeQuestIds) > 0)
+  )
   const { constraints, skippedItems } = partitionRequestedItems(
     params.items,
     availableQuests,
@@ -220,7 +241,8 @@ const prepareSolveIndex = (
     availableQuests,
     effectiveApByQuest,
     dropRatesByQuest,
-    constraints
+    constraints,
+    podFreeQuestIds
   )
   return {
     dropRatesByQuest,
@@ -230,6 +252,8 @@ const prepareSolveIndex = (
     effectiveApByQuest,
     relevantQuests,
     variableTemplates,
+    maxPods,
+    podFreeQuestIds,
   }
 }
 
@@ -456,13 +480,18 @@ export const reconcileBothResults = (ap: Result, lap: Result): BothResult => {
     return { ap, lap }
   }
 
+  const apWithinBudget = !ap.pod_budget_exceeded_by_rounding
+  const lapWithinBudget = !lap.pod_budget_exceeded_by_rounding
+
   const useLapForAp =
-    lap.total_ap < ap.total_ap ||
-    (lap.total_ap === ap.total_ap && lap.total_lap < ap.total_lap)
+    (!apWithinBudget || lapWithinBudget) &&
+    (lap.total_ap < ap.total_ap ||
+      (lap.total_ap === ap.total_ap && lap.total_lap < ap.total_lap))
 
   const useApForLap =
-    ap.total_lap < lap.total_lap ||
-    (ap.total_lap === lap.total_lap && ap.total_ap < lap.total_ap)
+    (!lapWithinBudget || apWithinBudget) &&
+    (ap.total_lap < lap.total_lap ||
+      (ap.total_lap === lap.total_lap && ap.total_ap < lap.total_ap))
 
   return {
     ap: useLapForAp ? cloneResultWithParams(lap, ap.params) : ap,
@@ -470,10 +499,18 @@ export const reconcileBothResults = (ap: Result, lap: Result): BothResult => {
   }
 }
 
-const buildModel = (objective: string, prepared: PreparedSolveIndex): solver.Model => {
-  const constraints: Record<string, { min: number }> = Object.fromEntries(
+const buildModel = (
+  objective: string,
+  prepared: PreparedSolveIndex,
+  maxPodsOverride?: number
+): solver.Model => {
+  const constraints: Record<string, { min?: number; max?: number }> = Object.fromEntries(
     Array.from(prepared.constraints, ([itemId, min]) => [itemId, { min }])
   )
+  const effectiveMaxPods = maxPodsOverride ?? prepared.maxPods
+  if (effectiveMaxPods !== undefined && effectiveMaxPods > 0) {
+    constraints.totalPods = { max: effectiveMaxPods }
+  }
   const eps = computeTieBreakEpsilon(
     objective,
     prepared.relevantQuests,
@@ -552,12 +589,55 @@ const buildResultDropRates = (
   return resultDropRates
 }
 
-const solvePrepared = (
+const buildFeasibleResult = (
   drops: Drops,
   params: Params,
-  prepared: PreparedSolveIndex
+  prepared: PreparedSolveIndex,
+  resultQuests: Result['quests']
 ): Result => {
-  const solveResult = solver.Solve(buildModel(params.objective, prepared))
+  const actualCounts = accumulateActualCounts(resultQuests, prepared.dropRatesByQuest)
+  const targetItemsMap = new Map(Object.entries(params.items))
+  const skippedSet = new Set(prepared.skippedItems)
+  const resultItems = drops.items
+    .filter((item) => (targetItemsMap.get(item.id) ?? 0) > 0 && !skippedSet.has(item.id))
+    .map((item) => ({
+      id: item.id,
+      category: item.category,
+      name: item.name,
+      count: Math.round(actualCounts.get(item.id) ?? 0),
+    }))
+
+  const resultDropRates = buildResultDropRates(
+    prepared.aggregatedDropRates,
+    resultQuests,
+    resultItems
+  )
+  const total_lap = resultQuests.reduce((acc, q) => acc + q.lap, 0)
+  const total_ap = resultQuests.reduce(
+    (acc, q) => acc + q.lap * (prepared.effectiveApByQuest.get(q.id) ?? 0),
+    0
+  )
+  const total_pods = computeTotalPods(resultQuests, prepared.podFreeQuestIds)
+
+  return {
+    params,
+    quests: resultQuests,
+    items: resultItems,
+    drop_rates: resultDropRates,
+    total_lap,
+    total_ap,
+    total_pods,
+    skipped_items: [...prepared.skippedItems],
+  }
+}
+
+const runSingleSolve = (
+  drops: Drops,
+  params: Params,
+  prepared: PreparedSolveIndex,
+  maxPodsOverride?: number
+): Result => {
+  const solveResult = solver.Solve(buildModel(params.objective, prepared, maxPodsOverride))
 
   if (!solveResult.feasible) {
     return {
@@ -567,6 +647,7 @@ const solvePrepared = (
       drop_rates: [],
       total_lap: 0,
       total_ap: 0,
+      total_pods: 0,
       skipped_items: [...prepared.skippedItems],
     }
   }
@@ -590,11 +671,19 @@ const solvePrepared = (
     resultQuests.length === 1
   ) {
     const [[itemId, target]] = Array.from(prepared.constraints.entries())
+    const effectiveMaxPods = maxPodsOverride ?? prepared.maxPods
+    const minLap = resultQuests[0].lap
+    const eligible =
+      effectiveMaxPods !== undefined
+        ? prepared.relevantQuests.filter(
+            (q) => questPodCost(q, prepared.podFreeQuestIds) * minLap <= effectiveMaxPods
+          )
+        : prepared.relevantQuests
     const improved = selectBestSingleItemLapQuest(
       itemId,
       target,
-      resultQuests[0].lap,
-      prepared.relevantQuests,
+      minLap,
+      eligible,
       prepared.effectiveApByQuest,
       prepared.dropRatesByQuest
     )
@@ -603,39 +692,48 @@ const solvePrepared = (
     }
   }
 
-  // Recalculate item counts based on ceiled laps, then round to nearest integer
-  const actualCounts = accumulateActualCounts(resultQuests, prepared.dropRatesByQuest)
-  const targetItemsMap = new Map(Object.entries(params.items))
-  const skippedSet = new Set(prepared.skippedItems)
-  const resultItems = drops.items
-    .filter((item) => (targetItemsMap.get(item.id) ?? 0) > 0 && !skippedSet.has(item.id))
-    .map((item) => ({
-      id: item.id,
-      category: item.category,
-      name: item.name,
-      count: Math.round(actualCounts.get(item.id) ?? 0),
-    }))
+  return buildFeasibleResult(drops, params, prepared, resultQuests)
+}
 
-  const resultDropRates = buildResultDropRates(
-    prepared.aggregatedDropRates,
-    resultQuests,
-    resultItems
-  )
+const solvePrepared = (
+  drops: Drops,
+  params: Params,
+  prepared: PreparedSolveIndex,
+  options: PreparedSolveOptions
+): Result => {
+  const initial = runSingleSolve(drops, params, prepared)
+  const maxPods = prepared.maxPods
+  if (
+    maxPods === undefined ||
+    maxPods <= 0 ||
+    initial.quests.length === 0 ||
+    (initial.total_pods ?? 0) <= maxPods
+  ) {
+    return initial
+  }
 
-  const total_lap = resultQuests.reduce((acc, q) => acc + q.lap, 0)
-  const total_ap = resultQuests.reduce(
-    (acc, q) => acc + q.lap * (prepared.effectiveApByQuest.get(q.id) ?? 0),
-    0
-  )
+  // Math.ceil rounding pushed ceiled pod laps above maxPods.
+  // Run at most one bounded re-solve with tightened pod budget to keep CPU bounded.
+  const overshoot = (initial.total_pods ?? 0) - maxPods
+  const tightenedMaxPods = Math.max(0, maxPods - overshoot)
+  const retry =
+    tightenedMaxPods === 0
+      ? runSingleSolve(
+          drops,
+          params,
+          prepareSolveIndex(drops, { ...params, maxPods: 0 }, options)
+        )
+      : runSingleSolve(drops, params, prepared, tightenedMaxPods)
+
+  const retryPreservesItems =
+    (retry.skipped_items?.length ?? 0) === (initial.skipped_items?.length ?? 0)
+  if (retry.quests.length > 0 && retryPreservesItems && (retry.total_pods ?? 0) <= maxPods) {
+    return retry
+  }
 
   return {
-    params,
-    quests: resultQuests,
-    items: resultItems,
-    drop_rates: resultDropRates,
-    total_lap,
-    total_ap,
-    skipped_items: [...prepared.skippedItems],
+    ...initial,
+    pod_budget_exceeded_by_rounding: true,
   }
 }
 
@@ -644,9 +742,13 @@ export const solve = (
   params: Params,
   options: SolveOptions = {}
 ): Result => {
-  const { applyCampaigns = false, nowSec = Math.floor(Date.now() / 1000) } = options
-  const prepared = prepareSolveIndex(drops, params, applyCampaigns, nowSec)
-  return solvePrepared(drops, params, prepared)
+  const resolved: PreparedSolveOptions = {
+    applyCampaigns: options.applyCampaigns ?? false,
+    nowSec: options.nowSec ?? Math.floor(Date.now() / 1000),
+    podFreeQuestIds: options.podFreeQuestIds,
+  }
+  const prepared = prepareSolveIndex(drops, params, resolved)
+  return solvePrepared(drops, params, prepared, resolved)
 }
 
 export const solveBoth = (
@@ -654,9 +756,13 @@ export const solveBoth = (
   params: Params,
   options: SolveOptions = {}
 ): BothResult => {
-  const { applyCampaigns = false, nowSec = Math.floor(Date.now() / 1000) } = options
-  const prepared = prepareSolveIndex(drops, params, applyCampaigns, nowSec)
-  const ap = solvePrepared(drops, { ...params, objective: 'ap' }, prepared)
-  const lap = solvePrepared(drops, { ...params, objective: 'lap' }, prepared)
+  const resolved: PreparedSolveOptions = {
+    applyCampaigns: options.applyCampaigns ?? false,
+    nowSec: options.nowSec ?? Math.floor(Date.now() / 1000),
+    podFreeQuestIds: options.podFreeQuestIds,
+  }
+  const prepared = prepareSolveIndex(drops, params, resolved)
+  const ap = solvePrepared(drops, { ...params, objective: 'ap' }, prepared, resolved)
+  const lap = solvePrepared(drops, { ...params, objective: 'lap' }, prepared, resolved)
   return reconcileBothResults(ap, lap)
 }

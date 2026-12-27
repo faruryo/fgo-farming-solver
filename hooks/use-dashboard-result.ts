@@ -17,6 +17,7 @@ import { useActiveCampaigns } from './use-active-campaigns'
 export const useDashboardResult = (
   recentResult: Result | BothResult | null,
   drops: Drops | null,
+  podFreeQuestIds?: ReadonlySet<string>,
 ): Result | BothResult | null => {
   const { activeCampaigns, digest, nowSec } = useActiveCampaigns(drops?.campaigns)
 
@@ -29,7 +30,11 @@ export const useDashboardResult = (
 
     if (!params || !params.items || !params.quests) return null
 
-    const options = { applyCampaigns: true as const, nowSec }
+    const options = {
+      applyCampaigns: true as const,
+      nowSec,
+      ...(podFreeQuestIds && podFreeQuestIds.size > 0 ? { podFreeQuestIds } : {}),
+    }
 
     const hasMatchingQuests = params.quests.some((id) =>
       drops.quests.some((q) => q.id === id)
@@ -49,5 +54,5 @@ export const useDashboardResult = (
     // (in addition to drops / recentResult changes). They are derived from
     // drops.campaigns + the bucketed nowSec, so listing them keeps the
     // memo's invalidation explicit even though it's transitively covered.
-  }, [recentResult, drops, digest, activeCampaigns.length, nowSec])
+  }, [recentResult, drops, digest, activeCampaigns.length, nowSec, podFreeQuestIds])
 }

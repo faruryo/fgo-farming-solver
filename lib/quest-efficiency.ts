@@ -1,6 +1,7 @@
 import { Drops } from './get-drops'
 import { Campaign } from '../interfaces/fgodrop'
 import { computeEffectiveAp } from './solver'
+import { questPodCost } from './farming/storm-pod'
 import {
   categoryGroup,
   CategoryGroup,
@@ -118,6 +119,10 @@ export type QuestEfficiencyOptions = {
   includeBond?: boolean
   /** マスターEXP を効率ポイントに加算する(default false)。 */
   includeExp?: boolean
+  /** ストーム・ポッド消費クエスト（ポッド無料対象を除く）を除外して再正規化する(default false)。 */
+  excludePodQuests?: boolean
+  /** アクティブなポッド無料期間に含まれるクエスト ID 集合。excludePodQuests=true でも除外しない。 */
+  podFreeQuestIds?: ReadonlySet<string>
   /** 一覧に無いクエスト(イベント周回など)。最良クエストの基準(bestEff)には入れず、既存の基準で採点だけする。relativeEff は 1 を超えうる。 */
   extraQuests?: ExtraQuest[]
 }
@@ -320,6 +325,8 @@ export const computeQuestEfficiency = (
     includeQp = false,
     includeBond = false,
     includeExp = false,
+    excludePodQuests = false,
+    podFreeQuestIds,
   } = options
   // 旧 `surplusThreshold` は normal 群のフォールバック(移行元)。`stockBuffer` が明示されれば優先。
   // 解決ロジックは resolveStockBuffer に集約(コンポーネント側のフック useStockTarget と同一)。
@@ -336,9 +343,13 @@ export const computeQuestEfficiency = (
 
   const itemById = new Map(drops.items.map((i) => [i.id, i]))
 
+  const eligibleQuests = excludePodQuests
+    ? drops.quests.filter((q) => questPodCost(q, podFreeQuestIds) === 0)
+    : drops.quests
+
   // クエストごとの「分母」。'ap'=実効AP / 'turn'=ターン数(wave数)。0以下は無効。
   const denomByQuest = new Map<string, number>()
-  for (const q of drops.quests) {
+  for (const q of eligibleQuests) {
     let denom: number
     if (denominator === 'turn') {
       const turns = (q as { waveCount?: number }).waveCount
@@ -425,7 +436,7 @@ export const computeQuestEfficiency = (
   const bestEffReward = new Map<string, number>()
   for (const rw of enabledRewards) {
     let best = 0
-    for (const q of drops.quests) {
+    for (const q of eligibleQuests) {
       const denom = denomByQuest.get(q.id)
       const amount = amountOf(q, rw.field)
       if (amount > 0 && denom != null && denom > 0)
@@ -434,7 +445,7 @@ export const computeQuestEfficiency = (
     if (best > 0) bestEffReward.set(rw.key, best)
   }
 
-  const result: QuestEfficiency[] = drops.quests.map((q) => {
+  const result: QuestEfficiency[] = eligibleQuests.map((q) => {
     const contributions = [...(acc.get(q.id) ?? [])]
     // 報酬を擬似アイテムとして加算(トグルON時、weight=1)。
     const denom = denomByQuest.get(q.id)

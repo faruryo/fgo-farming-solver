@@ -59,6 +59,7 @@ export const STORAGE_KEYS = {
   /** 箱計画の入力。イベント ID をキーにした object で持つ。端末だけに置き、クラウド同期しない（同期はキーの値を丸ごと置き換えるため、別の端末の別イベントの入力を消してしまう）。 */
   EVENTS_BOX_PLAN: 'events/boxPlan',
   FARMING_RESULT_DEFAULT_PUBLIC: 'farming/defaultPublic',
+  FARMING_MAX_PODS: 'farming/maxPods',
 
   // Quest efficiency filters
   QUEST_EFFICIENCY_SHORTAGE_ONLY: 'quests/efficiency/shortageOnly',
@@ -69,6 +70,7 @@ export const STORAGE_KEYS = {
   QUEST_EFFICIENCY_INCLUDE_BOND: 'quests/efficiency/includeBond',
   QUEST_EFFICIENCY_INCLUDE_EXP: 'quests/efficiency/includeExp',
   QUEST_EFFICIENCY_SHOW_LOW_KANNI: 'quests/efficiency/showLowKanni',
+  QUEST_EFFICIENCY_EXCLUDE_POD_QUESTS: 'quests/efficiency/excludePodQuests',
 } as const
 
 /** 交換所の周回計算の入力（交換回数・所持数・ボーナス）を保存するイベントごとのキー。端末だけに置き、クラウド同期しない。 */

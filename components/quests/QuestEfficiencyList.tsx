@@ -145,6 +145,8 @@ export const QuestEfficiencyList: React.FC = () => {
     setIncludeExp,
     showLowKanni,
     setShowLowKanni,
+    excludePodQuests,
+    setExcludePodQuests,
   } = useQuestEfficiencyOptions()
 
   const [query, setQuery] = useState('')
@@ -170,6 +172,8 @@ export const QuestEfficiencyList: React.FC = () => {
       includeQp,
       includeBond,
       includeExp,
+      excludePodQuests,
+      podFreeQuestIds: podFree.questIds,
     })
     const questById = new Map(dropQuests.map((q) => [q.id, q]))
     return (
@@ -202,6 +206,8 @@ export const QuestEfficiencyList: React.FC = () => {
     includeBond,
     includeExp,
     showLowKanni,
+    excludePodQuests,
+    podFree.questIds,
   ])
 
   const filtered = useMemo(() => {
@@ -256,7 +262,8 @@ export const QuestEfficiencyList: React.FC = () => {
     (includeQp ? 1 : 0) +
     (includeBond ? 1 : 0) +
     (includeExp ? 1 : 0) +
-    (showLowKanni ? 1 : 0)
+    (showLowKanni ? 1 : 0) +
+    (excludePodQuests ? 1 : 0)
 
   const scoreLabel = t(
     efficiencyScoreLabelKey(denominator),
@@ -315,6 +322,13 @@ export const QuestEfficiencyList: React.FC = () => {
               label={t('モニュピ')}
               checked={includePieces}
               onChange={setIncludePieces}
+              t={t}
+            />
+
+            <IncludeExcludeToggle
+              label={t('storm-pod-filter-label', 'ポッド消費')}
+              checked={!excludePodQuests}
+              onChange={(incl) => setExcludePodQuests(!incl)}
               t={t}
             />
 

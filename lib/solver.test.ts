@@ -1087,4 +1087,129 @@ describe('tie-breaking, greedy lap pruning, and cross-mode reconciliation', () =
       }
     })
   })
+
+  describe('Storm Pod budget constraints', () => {
+    const podDrops: Drops = {
+      items: [
+        { id: 'shared', name: 'Shared Mat', category: 'gold' },
+        { id: 'podOnly', name: 'Pod Exclusive', category: 'gold' },
+        { id: 'matA', name: 'Mat A', category: 'silver' },
+        { id: 'matB', name: 'Mat B', category: 'silver' },
+      ],
+      quests: [
+        { id: 'fq1', section: 'Free', area: '冬木', name: '未確認座標X-A', ap: 20 },
+        { id: 'oc1', section: 'Ordeal', area: 'オーディール・コール', name: '白紙化地球A', ap: 40 },
+        { id: 'gd1', section: 'Grand', area: '冠位研鑽戦〔剣〕', name: '研鑽戦VII', ap: 40 },
+        { id: 'ocA', section: 'Ordeal', area: 'オーディール・コール', name: '白紙化A', ap: 40 },
+        { id: 'ocB', section: 'Ordeal', area: 'オーディール・コール', name: '白紙化B', ap: 40 },
+        { id: 'fqA', section: 'Free', area: 'オルレアン', name: 'ティエール', ap: 20 },
+        { id: 'fqB', section: 'Free', area: 'セプテム', name: 'ガリア', ap: 20 },
+      ],
+      drop_rates: [
+        { quest_id: 'fq1', item_id: 'shared', drop_rate: 0.25 },
+        { quest_id: 'oc1', item_id: 'shared', drop_rate: 1.5 },
+        { quest_id: 'oc1', item_id: 'podOnly', drop_rate: 1.0 },
+        { quest_id: 'gd1', item_id: 'shared', drop_rate: 1.2 },
+        { quest_id: 'ocA', item_id: 'matA', drop_rate: 1.0 },
+        { quest_id: 'ocB', item_id: 'matB', drop_rate: 1.0 },
+        { quest_id: 'fqA', item_id: 'matA', drop_rate: 0.2 },
+        { quest_id: 'fqB', item_id: 'matB', drop_rate: 0.2 },
+      ],
+      campaigns: [],
+    } as unknown as Drops
+
+    it('uses zero pod quests when maxPods is 0 for solvable items', () => {
+      const res = solve(podDrops, {
+        objective: 'ap',
+        items: { shared: 10 },
+        quests: ['fq1', 'oc1', 'gd1'],
+        maxPods: 0,
+      })
+
+      expect(res.quests.map((q) => q.id)).toEqual(['fq1'])
+      expect(res.total_pods).toBe(0)
+      expect(res.total_lap).toBe(40)
+    })
+
+    it('returns an empty result when an item drops only in pod quests and maxPods is 0', () => {
+      const res = solve(podDrops, {
+        objective: 'ap',
+        items: { podOnly: 5 },
+        quests: ['fq1', 'oc1'],
+        maxPods: 0,
+      })
+
+      expect(res.quests).toEqual([])
+      expect(res.items).toEqual([])
+      expect(res.total_lap).toBe(0)
+      expect(res.total_pods).toBe(0)
+      expect(res.skipped_items).toEqual(['podOnly'])
+    })
+
+    it('constrains pod-consuming laps to maxPods when positive', () => {
+      const res = solve(podDrops, {
+        objective: 'ap',
+        items: { shared: 30 },
+        quests: ['fq1', 'oc1'],
+        maxPods: 9,
+      })
+
+      const oc1 = res.quests.find((q) => q.id === 'oc1')
+      const fq1 = res.quests.find((q) => q.id === 'fq1')
+      expect(oc1?.lap).toBe(9)
+      expect(fq1).toBeDefined()
+      expect(res.total_pods).toBe(9)
+      expect(res.pod_budget_exceeded_by_rounding).toBeUndefined()
+    })
+
+    it('treats podFreeQuestIds as 0 pods even when maxPods is 0', () => {
+      const res = solve(
+        podDrops,
+        {
+          objective: 'ap',
+          items: { shared: 12 },
+          quests: ['fq1', 'oc1', 'gd1'],
+          maxPods: 0,
+        },
+        { podFreeQuestIds: new Set(['gd1']) }
+      )
+
+      expect(res.quests.map((q) => q.id)).toEqual(['gd1'])
+      expect(res.total_pods).toBe(0)
+    })
+
+    it('handles rounding overshoot above maxPods via bounded re-solve or rounding flag', () => {
+      // Continuous LP with maxPods=3 splits 1.5 laps on ocA + 1.5 laps on ocB -> ceil gives 2+2=4 > 3.
+      // Bounded re-solve with tightenedMaxPods=2 brings ceiled pods <= 3 using fqA/fqB for the rest.
+      const res = solve(podDrops, {
+        objective: 'ap',
+        items: { matA: 1.5, matB: 1.5 },
+        quests: ['ocA', 'ocB', 'fqA', 'fqB'],
+        maxPods: 3,
+      })
+
+      expect(res.quests.length).toBeGreaterThan(0)
+      expect((res.total_pods ?? 0) <= 3 || res.pod_budget_exceeded_by_rounding === true).toBe(true)
+
+      // When no free-quest fallback exists, rounding overshoot must flag pod_budget_exceeded_by_rounding.
+      const flagged = solve(podDrops, {
+        objective: 'ap',
+        items: { matA: 1.5, matB: 1.5 },
+        quests: ['ocA', 'ocB'],
+        maxPods: 3,
+      })
+      expect(flagged.total_pods).toBe(4)
+      expect(flagged.pod_budget_exceeded_by_rounding).toBe(true)
+    })
+
+    it('keeps identical allocation when maxPods is omitted and computes total_pods', () => {
+      const res = solve(podDrops, {
+        objective: 'ap',
+        items: { shared: 15 },
+        quests: ['fq1', 'oc1'],
+      })
+      expect(res.quests.map((q) => [q.id, q.lap])).toEqual([['oc1', 10]])
+      expect(res.total_pods).toBe(10)
+    })
+  })
 })

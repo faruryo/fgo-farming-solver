@@ -121,4 +121,32 @@ describe('GET /api/solve', () => {
     expect(typeof body.id).toBe('string')
     expect(body).not.toHaveProperty('batchId')
   })
+
+  it('maxPods=0 / maxPods=9 を Params へ反映し、不正値は無視する', async () => {
+    const resZero = await callGet('items=i1:10&quests=q1&maxPods=0')
+    expect(resZero.status).toBe(200)
+    const savedZero = savedResultData()
+    expect(savedZero.ap.params.maxPods).toBe(0)
+    expect(savedZero.lap.params.maxPods).toBe(0)
+
+    vi.clearAllMocks()
+    run.mockResolvedValue({ success: true })
+    bind.mockReturnValue({ run })
+    prepare.mockReturnValue({ bind })
+
+    const resNine = await callGet('items=i1:10&quests=q1&maxPods=9')
+    expect(resNine.status).toBe(200)
+    const savedNine = savedResultData()
+    expect(savedNine.ap.params.maxPods).toBe(9)
+
+    vi.clearAllMocks()
+    run.mockResolvedValue({ success: true })
+    bind.mockReturnValue({ run })
+    prepare.mockReturnValue({ bind })
+
+    const resInvalid = await callGet('items=i1:10&quests=q1&maxPods=-3')
+    expect(resInvalid.status).toBe(200)
+    const savedInvalid = savedResultData()
+    expect(savedInvalid.ap.params.maxPods).toBeUndefined()
+  })
 })

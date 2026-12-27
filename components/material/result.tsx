@@ -23,6 +23,7 @@ import {
   buildSolveParams,
   toStockItemLike,
 } from '../../lib/farming/build-solve-params'
+import { parseStoredMaxPods } from '../../lib/farming/storm-pod'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 import { useRequiredMaterials } from '../../hooks/use-required-materials'
 import { sumClassScoreMaterials } from '../../lib/class-score/sum'
@@ -380,6 +381,12 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
     [trackedItems, amounts, possession, purpose],
   )
 
+  const [maxPods] = useLocalStorage<number | null>(
+    STORAGE_KEYS.FARMING_MAX_PODS,
+    null,
+    { onGet: parseStoredMaxPods },
+  )
+
   const {
     needsItemTarget,
     needsQuestSelection,
@@ -394,6 +401,7 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
         resolvedStockBuffer,
         items,
         checkedQuests,
+        maxPods,
       }),
     [
       solverItems,
@@ -403,6 +411,7 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
       resolvedStockBuffer,
       items,
       checkedQuests,
+      maxPods,
     ],
   )
 

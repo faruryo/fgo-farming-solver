@@ -286,5 +286,21 @@ describe('build-solve-params', () => {
       expect(res.queryItemsB).toBe('')
       expect(res.params?.get('items')).toBe('20:10')
     })
+
+    it('forwards non-negative integer maxPods and omits null/undefined', () => {
+      const base = {
+        solverItems: [item1],
+        amounts: { '100': 10 },
+        possession: { '100': 0 },
+        purpose: 'training' as const,
+        resolvedStockBuffer: defaultBuffer,
+        items,
+        checkedQuests: ['q1'],
+      }
+
+      expect(buildSolveParams({ ...base, maxPods: null }).params?.has('maxPods')).toBe(false)
+      expect(buildSolveParams({ ...base, maxPods: 0 }).params?.get('maxPods')).toBe('0')
+      expect(buildSolveParams({ ...base, maxPods: 9 }).params?.get('maxPods')).toBe('9')
+    })
   })
 })

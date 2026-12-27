@@ -17,16 +17,19 @@ import { groupBy } from '../../utils/group-by'
 import { ExpandChevronIcon } from '../common/expand-chevron'
 import { QuestIdentity } from '../common/QuestIdentity'
 import { useSpotIcons } from '../../hooks/use-spot-icons'
+import { questConsumesPod } from '../../lib/quest-consumes-pod'
 import { QuestItemTable } from './quest-item-table'
 
 export const QuestTable = ({
   items,
   quests,
   dropRates,
+  podFreeQuestIds,
 }: {
   items: Item[]
   quests: Quest[]
   dropRates: DropRate[]
+  podFreeQuestIds?: ReadonlySet<string>
 }) => {
   const itemIndexes = useMemo(
     () => Object.fromEntries(items.map((item) => [item.id, item])),
@@ -78,6 +81,8 @@ export const QuestTable = ({
             </TableRow>
             {questGroup.map(({ name, id, ap, lap }, i) => {
               const rowKey = `${area}-${id}-${i}`
+              const consumesPod = questConsumesPod(area)
+              const isPodFree = consumesPod && Boolean(podFreeQuestIds?.has(id))
               return (
                 <Fragment key={rowKey}>
                   <TableRow>
@@ -98,6 +103,8 @@ export const QuestTable = ({
                         name={name}
                         ap={ap}
                         spotIcon={spotIcons[id]}
+                        consumesPod={consumesPod}
+                        podFree={isPodFree}
                       />
                     </TableCell>
                     <TableCell className="text-right px-3 py-2">{lap}</TableCell>
