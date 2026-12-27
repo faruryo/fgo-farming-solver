@@ -10,11 +10,36 @@ export type Localized<I extends Item> = I & {
   atlasId?: number
 }
 
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0
+
+export const hasCompleteLocalMetadata = (item: Item): boolean => {
+  const candidate = item as Partial<Localized<Item>>
+  return (
+    isNonEmptyString(item.name) &&
+    isNonEmptyString(candidate.largeCategory) &&
+    isNonEmptyString(candidate.icon) &&
+    typeof candidate.atlasId === 'number' &&
+    Number.isFinite(candidate.atlasId) &&
+    candidate.atlasId > 0
+  )
+}
+
 export const getLocalItems = async <I extends Item>(
   items: I[],
   locale = 'ja'
 ): Promise<Localized<I>[]> => {
   if (items.length === 0) return []
+
+  if (locale === 'ja' && items.every(hasCompleteLocalMetadata)) {
+    return items.map(({ id, category, name, ...rest }) => ({
+      id,
+      category,
+      shortName: name,
+      name,
+      ...rest,
+    }) as Localized<I>)
+  }
 
   let atlasItemMap = new Map<string, EnrichedItem>()
   let atlasItemById = new Map<number, EnrichedItem>()
