@@ -7,15 +7,7 @@ import {
   StormPodBudgetStatusBadge,
 } from './StormPodBudgetControl'
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (_key: string, fallback: string, options?: Record<string, unknown>) =>
-      Object.entries(options ?? {}).reduce(
-        (text, [key, value]) => text.replace(`{{${key}}}`, String(value)),
-        fallback,
-      ),
-  }),
-}))
+vi.mock('react-i18next', async () => (await import('../i18n-test-utils')).translationMock())
 
 describe('StormPodBudgetControl', () => {
   it('invokes onChange for presets and numeric input edits', async () => {

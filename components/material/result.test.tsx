@@ -17,15 +17,7 @@ import {
 } from '../../lib/farming/solve-request-test-utils'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (_key: string, fallback: string, options?: Record<string, unknown>) =>
-      Object.entries(options ?? {}).reduce(
-        (text, [key, value]) => text.replace(`{{${key}}}`, String(value)),
-        fallback,
-      ),
-  }),
-}))
+vi.mock('react-i18next', async () => (await import('../i18n-test-utils')).translationMock())
 
 const push = vi.fn()
 const search = vi.hoisted(() => ({ query: '' }))
