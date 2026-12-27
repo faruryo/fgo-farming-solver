@@ -19,7 +19,7 @@ vi.mock('../../hooks/use-drops', () => ({
   }),
 }))
 
-// 1箱 250 通貨・中身は素材 g が 100 個。1周 AP40 で通貨 10 個と g が 2 個 → 25 周。
+// 1箱 250 通貨・中身は素材 g が 100 個。1周 AP40 で通貨 10 個と g が 2 個 → 1周で箱の 1/25 ぶん。
 const event: EventPlannerEvent = {
   id: 80002,
   name: 'テストイベント',
@@ -44,21 +44,21 @@ describe('箱計画の周回の効率（画面のつなぎ込み）', () => {
   })
   afterEach(() => localStorage.clear())
 
-  it('通常ドロップに、箱の中身を周回数で割った分を足して採点する', () => {
+  it('通常ドロップに、1周の通貨で開けられる箱の中身を足して採点する', () => {
     render(<EventPlannerClient event={event} />)
 
-    // 1周あたり g = 2 + 100 ÷ 25 = 6 → 6/40 ÷ 0.3 = 0.5、重み 2 で 1.00。
-    // 箱の分を足し忘れると 2/40 ÷ 0.3 × 2 = 0.33、周回数を取り違えると別の値になる。
+    // 1周あたり g = 2 + 100 × (10 ÷ 250) = 6 → 6/40 ÷ 0.3 = 0.5、重み 2 で 1.00。
+    // 箱の分を足し忘れると 2/40 ÷ 0.3 × 2 = 0.33。
     expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
     expect(within(boxRow()).getByText('40 AP')).toBeInTheDocument()
   })
 
-  it('周回クエストごとに、そのクエストの周回数で採点して点の高い順に並べ、推奨レベルを添える', () => {
+  it('周回クエストごとに、そのクエストの1周の通貨で採点して点の高い順に並べ、推奨レベルを添える', () => {
     const [node] = event.farmingNodes
     const second = { ...node, questId: 2, name: '超級', recommendLv: '90++', drops: [{ itemId: 94001, perRun: 25 }, { itemId: 6501, perRun: 2 }] }
     render(<EventPlannerClient event={{ ...event, farmingNodes: [node, second] }} />)
 
-    // 超級は 250 ÷ 25 = 10 周 → g = 2 + 100 ÷ 10 = 12 → 2.00。上級は 25 周のまま 1.00。
+    // 超級は 1周で箱の 25/250 → g = 2 + 10 = 12 → 2.00。上級は 1.00 のまま。
     expect(within(section()).getAllByText(/^(上級|超級)$/).map(e => e.textContent)).toEqual(['超級', '上級'])
     expect(within(boxRow('超級')).getByText('2.00')).toBeInTheDocument()
     expect(within(boxRow('超級')).getByText('Lv 90++')).toBeInTheDocument()
@@ -66,17 +66,16 @@ describe('箱計画の周回の効率（画面のつなぎ込み）', () => {
     expect(within(boxRow()).queryByText(/^Lv /)).not.toBeInTheDocument()
   })
 
-  it('手持ちの通貨で払える箱の分は、周回の成果に数えない', () => {
-    localStorage.setItem('events/boxPlan', JSON.stringify({ [event.id]: { ownedCurrency: 200 } }))
-    render(<EventPlannerClient event={event} />)
+  it('手持ちの通貨と開封済みの箱数は、点に影響しない', () => {
+    const limited = { ...event, lotteries: [0, 1, 2].map(boxIndex => ({ ...event.lotteries[0], boxIndex })) }
+    localStorage.setItem('events/boxPlan', JSON.stringify({ [event.id]: { ownedCurrency: 700, openedBoxes: 2 } }))
+    render(<EventPlannerClient event={limited} />)
 
-    // 残り 50 通貨を 5 周で集める。箱の中身 100 個のうち周回で払う 50/250 ぶんの 20 個を 5 周で割って 4 → 2 + 4 = 6 → 1.00。
-    // 割合を掛け忘れると 2 + 100 ÷ 5 = 22 → 3.67 になる。
     expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
   })
 })
 
-// 交換所の通貨（94002）は1周 40 個 → 25 周で 1000 個。素材 g は 1 個 10 通貨。
+// 交換所の通貨（94002）は1周 40 個、素材 g は 1 個 10 通貨 → 1周で g 4 個ぶん。
 const shopEvent: EventPlannerEvent = {
   ...event,
   shop: [{ itemId: 6501, qty: 1, costItemId: 94002, costAmount: 10, limitNum: 100 }],
@@ -99,12 +98,12 @@ describe('箱計画の周回の効率に足す交換所の分（画面のつな�
   })
   afterEach(() => localStorage.clear())
 
-  it('回数を選んだ品目を周回数で割って足し、注記も交換所を含むものにする', () => {
+  it('回数を選んだ品目のうち1周の通貨で買える分を足し、注記も交換所を含むものにする', () => {
     saveShopInputs()
     render(<EventPlannerClient event={shopEvent} />)
 
-    // g = 2 + 100 ÷ 25 + 50 ÷ 25 = 8 → 8/40 ÷ 0.3 × 2 = 1.33。
-    expect(within(boxRow()).getByText('1.33')).toBeInTheDocument()
+    // g = 2 + 4（箱）+ 4（交換所）= 10 → 10/40 ÷ 0.3 × 2 = 1.67。
+    expect(within(boxRow()).getByText('1.67')).toBeInTheDocument()
     expect(within(section()).getByText(/交換所で回数を選んだ品目/)).toBeInTheDocument()
   })
 
@@ -119,7 +118,7 @@ describe('箱計画の周回の効率に足す交換所の分（画面のつな�
       saveShopInputs()
       window.dispatchEvent(new CustomEvent('ls-sync', { detail: { key: eventShopInputsKey(event.id) } }))
     })
-    expect(within(boxRow()).getByText('1.33')).toBeInTheDocument()
+    expect(within(boxRow()).getByText('1.67')).toBeInTheDocument()
     expect(within(boxRow()).getByText('交換所を買い切った後 1.00')).toBeInTheDocument()
     expect(planStats()).toEqual(before)
   })
@@ -149,12 +148,16 @@ describe('箱計画の周回の効率に足す交換所の分（画面のつな�
   })
 
   it('交換所の分を足しても表示（小数2桁）が同じ行には「買い切った後」を出さない', () => {
-    // 箱の中身 101 個 → 交換所なし 6.04/6 = 1.0067、交換所 1 回分を足して 6.08/6 = 1.0133。どちらも 1.01。
+    // 箱の中身 101 個 → 交換所なし 6.04/6 = 1.0067、g 1 個 1000 通貨の品目（1周で 0.04 個）を足して 6.08/6 = 1.0133。どちらも 1.01。
     const [lottery] = shopEvent.lotteries
-    const fine = { ...shopEvent, lotteries: [{ ...lottery, contents: [{ itemId: 6501, num: 101, name: '金素材' }] }] }
+    const fine = {
+      ...shopEvent,
+      shop: shopEvent.shop.map(item => ({ ...item, costAmount: 1000 })),
+      lotteries: [{ ...lottery, contents: [{ itemId: 6501, num: 101, name: '金素材' }] }],
+    }
     localStorage.setItem(
       eventShopInputsKey(event.id),
-      JSON.stringify({ counts: countsToItemKeys(shopEvent.shop, new Map([[0, 1]])), owned: {} }),
+      JSON.stringify({ counts: countsToItemKeys(fine.shop, new Map([[0, 1]])), owned: {} }),
     )
     render(<EventPlannerClient event={fine} />)
 
@@ -162,12 +165,28 @@ describe('箱計画の周回の効率に足す交換所の分（画面のつな�
     expect(screen.queryByText(/買い切った後/)).not.toBeInTheDocument()
   })
 
-  it('手持ちの交換所の通貨で払える分は数えない', () => {
-    saveShopInputs({ 94002: 400 })
+  it('1周で買い切れるときは、足すのは残りの個数まで（選んだ回数を超えない）', () => {
+    // 1周 40 通貨・1個 10 通貨。残り 1 個（手持ち 490 で 49 個ぶん払える）なら足すのは 1 個で、7/6 = 1.17。
+    saveShopInputs({ 94002: 490 })
+    const { unmount } = render(<EventPlannerClient event={shopEvent} />)
+    expect(within(boxRow()).getByText('1.17')).toBeInTheDocument()
+    unmount()
+
+    // 回数 1 だけ選んだときも同じ。
+    localStorage.setItem(
+      eventShopInputsKey(event.id),
+      JSON.stringify({ counts: countsToItemKeys(shopEvent.shop, new Map([[0, 1]])), owned: {} }),
+    )
+    render(<EventPlannerClient event={shopEvent} />)
+    expect(within(boxRow()).getByText('1.17')).toBeInTheDocument()
+  })
+
+  it('手持ちの交換所の通貨で全部払えるときは足さない', () => {
+    saveShopInputs({ 94002: 500 })
     render(<EventPlannerClient event={shopEvent} />)
 
-    // 対価 500 のうち周回で払う 100 ぶんの 10 個だけ → g = 6.4 → 1.07。
-    expect(within(boxRow()).getByText('1.07')).toBeInTheDocument()
+    expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
+    expect(screen.queryByText(/買い切った後/)).not.toBeInTheDocument()
   })
 
   it('「いらない」の品目は足さない', () => {
@@ -195,6 +214,55 @@ describe('箱計画の周回の効率に足す交換所の分（画面のつな�
     render(<EventPlannerClient event={event} />)
 
     expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
-    expect(within(section()).getByText('通常ドロップ＋箱の中身を周回数で割った分')).toBeInTheDocument()
+    expect(within(section()).getByText('通常ドロップ＋1周で集まる通貨で開けられる箱の中身')).toBeInTheDocument()
+  })
+})
+
+// 11 種類の箱。1〜10 箱目は素材 g が 200 個、くり返す 11 箱目は 100 個。
+const loopEvent: EventPlannerEvent = {
+  ...shopEvent,
+  unlimitedBoxes: true,
+  lotteries: Array.from({ length: 11 }, (_, boxIndex) => ({
+    ...event.lotteries[0],
+    boxIndex,
+    contents: [{ itemId: 6501, num: boxIndex < 10 ? 200 : 100, name: '金素材' }],
+  })),
+}
+
+const renderWithTarget = (targetBoxes: number) => {
+  localStorage.setItem('events/boxPlan', JSON.stringify({ [event.id]: { targetBoxes } }))
+  render(<EventPlannerClient event={loopEvent} />)
+}
+
+describe('箱計画の周回の効率を数える箱', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem('items', JSON.stringify({ g: '1000' }))
+    saveShopInputs()
+  })
+  afterEach(() => localStorage.clear())
+
+  it.each([11, 12, 40])('最終箱のくり返し（目標 %s 箱）では、箱の分も交換所の分も目標箱数で変わらない', (targetBoxes) => {
+    renderWithTarget(targetBoxes)
+
+    expect(within(boxRow()).getByText('1.67')).toBeInTheDocument()
+    expect(within(boxRow()).getByText('交換所を買い切った後 1.00')).toBeInTheDocument()
+    expect(within(section()).getByText('箱の中身は11箱目以降で計算')).toBeInTheDocument()
+  })
+
+  it('目標が箱種類数より少なければ、目標の最後の1箱で数えて何箱目かを出す', () => {
+    renderWithTarget(3)
+
+    // g = 2 + 200 × (10 ÷ 250) + 4 = 14 → 2.33。
+    expect(within(boxRow()).getByText('2.33')).toBeInTheDocument()
+    expect(within(section()).getByText('箱の中身は3箱目で計算')).toBeInTheDocument()
+  })
+
+  it('目標が 0 箱なら箱の分を足さず、何箱目かも出さない', () => {
+    renderWithTarget(0)
+
+    // g = 2 + 4（交換所）= 6 → 1.00。
+    expect(within(boxRow()).getByText('1.00')).toBeInTheDocument()
+    expect(within(section()).queryByText(/箱目/)).not.toBeInTheDocument()
   })
 })

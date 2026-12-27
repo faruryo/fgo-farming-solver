@@ -17,6 +17,7 @@ import {
   applyDropBonus,
   allocateSelectItems,
   lapPatternsByQuest,
+  lastPlannedBox,
   type BoxLayerResult,
   type RosterImpactResult,
   type BoxFillResult,
@@ -304,14 +305,18 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices
     [totalAp, maxAp, goldenFruitOwned, boxLayer.confirmedMaterials],
   )
 
-  // 周回の効率: 周回クエストごとに、そのクエストだけで残りの必要通貨を集める前提の1周あたりを作る。
+  // 周回の効率: 周回クエストごとに、目標の最後の1箱を1周の通貨で開ける分を足した1周あたりを作る。
   // 交換所で買える分は BoxLapEfficiency が足す（箱計画は交換所を読まない）。
+  const lapBox = useMemo(
+    () => lastPlannedBox(effectiveEvent, boxLayer.targetBoxes),
+    [effectiveEvent, boxLayer.targetBoxes],
+  )
   const lapPatterns = useMemo(() => {
     // rosterImpact は roster モードでしか求めない。箱数指定モードには割り当てる不足が無い。
     const demand = rosterImpact?.shortfall ?? (inputMode === 'items' ? itemDemand : new Map<number, number>())
-    const supplied = allocateSelectItems(effectiveEvent, demand, boxLayer.confirmedMaterials)
-    return lapPatternsByQuest(effectiveEvent, supplied, boxLayer)
-  }, [effectiveEvent, inputMode, rosterImpact, itemDemand, boxLayer])
+    const supplied = allocateSelectItems(effectiveEvent, demand, lapBox?.layer.confirmedMaterials ?? new Map())
+    return lapPatternsByQuest(effectiveEvent, supplied, lapBox?.layer.totalCurrencyNeeded ?? 0)
+  }, [effectiveEvent, inputMode, rosterImpact, itemDemand, lapBox])
 
   return (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -632,6 +637,7 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices
               />
               <BoxLapEfficiency
                 patterns={lapPatterns}
+                boxBasis={lapBox}
                 event={effectiveEvent}
                 shopApPrices={shopApPrices}
               />

@@ -888,62 +888,64 @@ export type LapSupply = {
 }
 
 /**
- * 1周あたりの通常ドロップに、これから開ける箱の中身（交換券の割り当て後）を `runs` 周で割った分を足す。
- * `runs` が 0 以下・非有限なら箱の分は足さない。
- * `farmedShare` は、箱の通貨のうち周回で集める割合（0〜1）。手持ちの通貨で払える箱の中身は周回の成果ではないので、
- * 掛けずに割ると手持ちがあるほど点が高く出る。
+ * 1周あたりの通常ドロップに、`runs` 周で手に入る分 `boxSupply`（1箱の中身や交換所の品）を `runs` で割って足す。
+ * `runs` が 0 以下・非有限なら足さない。
  */
 export const addBoxSupplyPerRun = (
   perRun: ReadonlyMap<number, number>,
   boxSupply: ReadonlyMap<number, number>,
   runs: number,
-  farmedShare: number,
 ): Map<number, number> => {
   const result = new Map(perRun)
-  const share = Math.min(1, Math.max(0, farmedShare || 0))
-  if (!Number.isFinite(runs) || runs <= 0 || share === 0) return result
-  for (const [itemId, n] of boxSupply) result.set(itemId, (result.get(itemId) ?? 0) + (n * share) / runs)
+  if (!Number.isFinite(runs) || runs <= 0) return result
+  for (const [itemId, n] of boxSupply) result.set(itemId, (result.get(itemId) ?? 0) + n / runs)
   return result
 }
 
-/** 箱の通貨のうち周回で集める割合。通貨が要らない（箱が無い・0 箱）なら 0。 */
-export const farmedCurrencyShare = (boxLayer: Pick<BoxLayerResult, 'remainingCurrency' | 'totalCurrencyNeeded'>): number =>
-  boxLayer.totalCurrencyNeeded > 0 ? boxLayer.remainingCurrency / boxLayer.totalCurrencyNeeded : 0
+/** 「周回の効率」で箱の分を数える1箱。目標の最後の1箱で、箱種類数を超えたら最終箱のくり返し。目標が 0 箱なら undefined。 */
+export const lastPlannedBox = (
+  event: EventPlannerEvent,
+  targetBoxes: number,
+): { layer: BoxLayerResult; box: number; repeating: boolean } | undefined => {
+  const count = event.lotteries.length
+  const requested = Number.isFinite(targetBoxes) ? Math.floor(targetBoxes) : 0
+  const n = event.unlimitedBoxes ? requested : Math.min(requested, count)
+  if (n <= 0 || count === 0) return undefined
+  // くり返しの箱は最終箱と同じ中身なので、最終箱で数える（巨大な目標でも n - 1 が潰れない）。
+  const box = Math.min(n, count)
+  return { layer: calcBoxLayer(event, box, 0, box - 1), box, repeating: event.unlimitedBoxes && n >= count }
+}
 
-/** 周回クエスト1件だけを回る場合の、周回数と1周の供給。 */
+/** 周回クエスト1件だけを回る場合の、1周の供給。 */
 export interface LapPattern {
   questId: number
   name: string
   recommendLv?: string
-  /** そのクエストだけで残りの必要通貨を集める周回数。通貨が要らない・通貨が落ちないなら 0。 */
-  laps: number
-  /** 1周の供給（通常ドロップ＋箱の中身を laps で割った分）と AP。 */
+  /** 1周の供給（通常ドロップ＋1周の通貨で開けられる箱の中身）と AP。 */
   supply: LapSupply
 }
 
 /**
  * 箱の通貨が落ちる周回クエストごとの回り方。`event` は礼装ボーナス適用後、
- * `boxSupply` はこれから開ける箱の中身（交換券の割り当て後）。
+ * `boxSupply` は {@link lastPlannedBox} の1箱の中身（交換券の割り当て後）、`boxCost` はその値段（0 以下なら箱の分は足さない）。
  * 箱の通貨が落ちないクエスト（高難易度など）は箱の周回ではないので除く。
  */
 export const lapPatternsByQuest = (
   event: EventPlannerEvent,
   boxSupply: ReadonlyMap<number, number>,
-  boxLayer: Pick<BoxLayerResult, 'remainingCurrency' | 'totalCurrencyNeeded'>,
+  boxCost: number,
 ): LapPattern[] =>
   event.farmingNodes.flatMap((node) => {
     const drops = new Map<number, number>()
     for (const { itemId, perRun } of node.drops) drops.set(itemId, (drops.get(itemId) ?? 0) + perRun)
     const currencyPerRun = drops.get(event.currency.id) ?? 0
     if (currencyPerRun <= 0 || node.ap <= 0) return []
-    const laps = boxLayer.remainingCurrency / currencyPerRun
     return [
       {
         questId: node.questId,
         name: node.name,
         recommendLv: node.recommendLv,
-        laps,
-        supply: { ap: node.ap, perRun: addBoxSupplyPerRun(drops, boxSupply, laps, farmedCurrencyShare(boxLayer)) },
+        supply: { ap: node.ap, perRun: addBoxSupplyPerRun(drops, boxSupply, boxCost / currencyPerRun) },
       },
     ]
   })
