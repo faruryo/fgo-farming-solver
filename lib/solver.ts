@@ -233,18 +233,266 @@ const prepareSolveIndex = (
   }
 }
 
+export const LP_EPSILON = 1e-9
+
+/**
+ * Pure conversion from continuous LP solution values to integer lap counts.
+ * Ignores quest variables at or below `LP_EPSILON` (floating-point dust) before
+ * applying `Math.ceil`.
+ */
+export const roundLpQuests = (
+  relevantQuests: Quest[],
+  solveResult: Record<string, unknown>,
+  effectiveApByQuest: Map<string, number>
+): Result['quests'] =>
+  relevantQuests
+    .filter((q) => {
+      const value = solveResult[q.id]
+      return typeof value === 'number' && value > LP_EPSILON
+    })
+    .map((q) => ({
+      id: q.id,
+      section: q.section,
+      area: q.area,
+      name: q.name,
+      ap: effectiveApByQuest.get(q.id) ?? q.ap,
+      lap: Math.ceil(Number(solveResult[q.id] || 0)),
+    }))
+
+const TIE_BREAK_BASE_EPSILON = 1e-6
+const TIE_BREAK_MAX_SECONDARY_WEIGHT = 1e-4
+
+/**
+ * Pure, deterministic tie-break epsilon selection for lexicographic LP objectives.
+ * - In `lap` mode: minimize `totalRuns + eps * totalAp`.
+ * - In `ap` mode: minimize `totalAp + eps * totalRuns`.
+ * Chosen small enough that the secondary term never overrides a strictly better
+ * primary objective, while staying above `javascript-lp-solver`'s 1e-8 pivot precision.
+ */
+export const computeTieBreakEpsilon = (
+  objective: string,
+  relevantQuests: Pick<Quest, 'id' | 'ap'>[],
+  effectiveApByQuest: Map<string, number>
+): number => {
+  if (objective === 'lap') {
+    let maxAp = 1
+    for (const q of relevantQuests) {
+      const ap = effectiveApByQuest.get(q.id) ?? q.ap
+      if (ap > maxAp) maxAp = ap
+    }
+    return Math.min(TIE_BREAK_BASE_EPSILON, TIE_BREAK_MAX_SECONDARY_WEIGHT / maxAp)
+  }
+
+  let minPositiveAp = Number.POSITIVE_INFINITY
+  for (const q of relevantQuests) {
+    const ap = effectiveApByQuest.get(q.id) ?? q.ap
+    if (ap > 0 && ap < minPositiveAp) minPositiveAp = ap
+  }
+  if (!Number.isFinite(minPositiveAp)) {
+    return TIE_BREAK_BASE_EPSILON
+  }
+  return Math.min(TIE_BREAK_BASE_EPSILON, minPositiveAp * TIE_BREAK_BASE_EPSILON)
+}
+
+const compareQuestIds = (a: string, b: string): number => {
+  if (a < b) return -1
+  if (a > b) return 1
+  return 0
+}
+
+const canDecrementQuestLap = (
+  relevantDrops: DropRate[],
+  constraints: Map<string, number>,
+  totals: Map<string, number>
+): boolean => {
+  for (const dr of relevantDrops) {
+    const target = constraints.get(dr.item_id)
+    if (target === undefined) continue
+    const remaining = (totals.get(dr.item_id) ?? 0) - dr.drop_rate
+    if (remaining < target - LP_EPSILON) {
+      return false
+    }
+  }
+  return true
+}
+
+const buildPruningState = (
+  working: Result['quests'],
+  constraints: Map<string, number>,
+  dropRatesByQuest: Map<string, DropRate[]>
+): { constrainedDropsByQuest: Map<string, DropRate[]>; totals: Map<string, number> } => {
+  const constrainedDropsByQuest = new Map<string, DropRate[]>()
+  const totals = new Map<string, number>()
+
+  for (const q of working) {
+    if (q.lap <= 0) continue
+    const questDrops = dropRatesByQuest.get(q.id)
+    if (!questDrops) continue
+    const relevant: DropRate[] = []
+    for (const dr of questDrops) {
+      if (dr.drop_rate > 0 && constraints.has(dr.item_id)) {
+        relevant.push(dr)
+        totals.set(dr.item_id, (totals.get(dr.item_id) ?? 0) + dr.drop_rate * q.lap)
+      }
+    }
+    constrainedDropsByQuest.set(q.id, relevant)
+  }
+
+  return { constrainedDropsByQuest, totals }
+}
+
+/**
+ * Pure, deterministic greedy lap pruning after `Math.ceil` rounding.
+ * Decrements one lap at a time from active quests whenever removing that lap
+ * preserves `sum(drop_rate * lap) >= target - LP_EPSILON` for every constrained item.
+ * Candidate decrements are ordered by highest effective AP first, breaking ties
+ * deterministically by ascending quest ID. Quests whose lap count reaches 0 are dropped.
+ */
+export const pruneRedundantLaps = (
+  quests: Result['quests'],
+  constraints: Map<string, number>,
+  dropRatesByQuest: Map<string, DropRate[]>
+): Result['quests'] => {
+  if (quests.length === 0) return []
+
+  const working = quests.map((q) => ({ ...q }))
+  const { constrainedDropsByQuest, totals } = buildPruningState(
+    working,
+    constraints,
+    dropRatesByQuest
+  )
+
+  const priorityOrder = [...working].sort((a, b) =>
+    b.ap !== a.ap ? b.ap - a.ap : compareQuestIds(a.id, b.id)
+  )
+
+  for (const q of priorityOrder) {
+    const relevant = constrainedDropsByQuest.get(q.id) ?? []
+    while (q.lap > 0 && canDecrementQuestLap(relevant, constraints, totals)) {
+      q.lap -= 1
+      for (const dr of relevant) {
+        totals.set(dr.item_id, (totals.get(dr.item_id) ?? 0) - dr.drop_rate)
+      }
+    }
+  }
+
+  return working.filter((q) => q.lap > 0)
+}
+
+const getQuestItemDropRate = (
+  questId: string,
+  itemId: string,
+  dropRatesByQuest: Map<string, DropRate[]>
+): number => {
+  const questDrops = dropRatesByQuest.get(questId)
+  if (!questDrops) return 0
+  const found = questDrops.find((dr) => dr.item_id === itemId)
+  return found ? found.drop_rate : 0
+}
+
+/**
+ * For single-item `lap` solves, multiple quests with different continuous drop rates
+ * can round to the exact same minimum integer lap count (e.g. target=1 with r=2.4 vs r=1.1).
+ * Selects the quest achieving `minLap` with the lowest effective AP, breaking ties
+ * deterministically by highest drop rate and then ascending quest ID.
+ */
+export const selectBestSingleItemLapQuest = (
+  itemId: string,
+  target: number,
+  minLap: number,
+  relevantQuests: Quest[],
+  effectiveApByQuest: Map<string, number>,
+  dropRatesByQuest: Map<string, DropRate[]>
+): Result['quests'][number] | null => {
+  let bestQuest: Quest | null = null
+  let bestAp = Number.POSITIVE_INFINITY
+  let bestRate = -1
+
+  for (const q of relevantQuests) {
+    const rate = getQuestItemDropRate(q.id, itemId, dropRatesByQuest)
+    if (rate <= 0 || rate * minLap < target - LP_EPSILON) continue
+    const effAp = effectiveApByQuest.get(q.id) ?? q.ap
+    const isBetter =
+      effAp < bestAp ||
+      (effAp === bestAp && rate > bestRate) ||
+      (effAp === bestAp && rate === bestRate && bestQuest !== null && q.id < bestQuest.id)
+    if (isBetter) {
+      bestQuest = q
+      bestAp = effAp
+      bestRate = rate
+    }
+  }
+
+  if (!bestQuest) return null
+  return {
+    id: bestQuest.id,
+    section: bestQuest.section,
+    area: bestQuest.area,
+    name: bestQuest.name,
+    ap: bestAp,
+    lap: minLap,
+  }
+}
+
+const cloneResultWithParams = (source: Result, params: Params): Result => ({
+  ...source,
+  params,
+  quests: source.quests.map((q) => ({ ...q })),
+  items: source.items.map((i) => ({ ...i })),
+  drop_rates: source.drop_rates.map((dr) => ({ ...dr })),
+  skipped_items: source.skipped_items ? [...source.skipped_items] : undefined,
+})
+
+/**
+ * Pure cross-mode reconciliation for `solveBoth`.
+ * When both modes are feasible (non-empty quest plans), ensures:
+ * - `ap` is replaced with `lap` (preserving `ap.params`) if `lap` has strictly lower `total_ap`,
+ *   or equal `total_ap` with strictly lower `total_lap`.
+ * - `lap` is replaced with `ap` (preserving `lap.params`) if `ap` has strictly lower `total_lap`,
+ *   or equal `total_lap` with strictly lower `total_ap`.
+ */
+export const reconcileBothResults = (ap: Result, lap: Result): BothResult => {
+  if (ap.quests.length === 0 || lap.quests.length === 0) {
+    return { ap, lap }
+  }
+
+  const useLapForAp =
+    lap.total_ap < ap.total_ap ||
+    (lap.total_ap === ap.total_ap && lap.total_lap < ap.total_lap)
+
+  const useApForLap =
+    ap.total_lap < lap.total_lap ||
+    (ap.total_lap === lap.total_lap && ap.total_ap < lap.total_ap)
+
+  return {
+    ap: useLapForAp ? cloneResultWithParams(lap, ap.params) : ap,
+    lap: useApForLap ? cloneResultWithParams(ap, lap.params) : lap,
+  }
+}
+
 const buildModel = (objective: string, prepared: PreparedSolveIndex): solver.Model => {
   const constraints: Record<string, { min: number }> = Object.fromEntries(
     Array.from(prepared.constraints, ([itemId, min]) => [itemId, { min }])
   )
+  const eps = computeTieBreakEpsilon(
+    objective,
+    prepared.relevantQuests,
+    prepared.effectiveApByQuest
+  )
+  const isLap = objective === 'lap'
   const variables: Record<string, Record<string, number>> = Object.fromEntries(
     Array.from(prepared.variableTemplates, ([questId, template]) => [
       questId,
-      { ...template },
+      {
+        ...template,
+        objectiveCost: isLap
+          ? template.totalRuns + eps * template.totalAp
+          : template.totalAp + eps * template.totalRuns,
+      },
     ])
   )
   return {
-    optimize: objective === 'lap' ? 'totalRuns' : 'totalAp',
+    optimize: 'objectiveCost',
     opType: 'min',
     constraints,
     variables,
@@ -323,17 +571,37 @@ const solvePrepared = (
     }
   }
 
-  // Ceil each quest's lap count — LP gives continuous solution, we need integers
-  const resultQuests = prepared.relevantQuests
-    .filter((q) => typeof solveResult[q.id] === 'number' && (solveResult[q.id] as number) > 0)
-    .map((q) => ({
-      id: q.id,
-      section: q.section,
-      area: q.area,
-      name: q.name,
-      ap: prepared.effectiveApByQuest.get(q.id) ?? q.ap,
-      lap: Math.ceil(Number(solveResult[q.id] || 0)),
-    }))
+  // Ignore floating-point dust <= LP_EPSILON before ceiling, then greedily prune redundant laps
+  const roundedQuests = roundLpQuests(
+    prepared.relevantQuests,
+    solveResult,
+    prepared.effectiveApByQuest
+  )
+
+  let resultQuests = pruneRedundantLaps(
+    roundedQuests,
+    prepared.constraints,
+    prepared.dropRatesByQuest
+  )
+
+  if (
+    params.objective === 'lap' &&
+    prepared.constraints.size === 1 &&
+    resultQuests.length === 1
+  ) {
+    const [[itemId, target]] = Array.from(prepared.constraints.entries())
+    const improved = selectBestSingleItemLapQuest(
+      itemId,
+      target,
+      resultQuests[0].lap,
+      prepared.relevantQuests,
+      prepared.effectiveApByQuest,
+      prepared.dropRatesByQuest
+    )
+    if (improved) {
+      resultQuests = [improved]
+    }
+  }
 
   // Recalculate item counts based on ceiled laps, then round to nearest integer
   const actualCounts = accumulateActualCounts(resultQuests, prepared.dropRatesByQuest)
@@ -388,8 +656,7 @@ export const solveBoth = (
 ): BothResult => {
   const { applyCampaigns = false, nowSec = Math.floor(Date.now() / 1000) } = options
   const prepared = prepareSolveIndex(drops, params, applyCampaigns, nowSec)
-  return {
-    ap: solvePrepared(drops, { ...params, objective: 'ap' }, prepared),
-    lap: solvePrepared(drops, { ...params, objective: 'lap' }, prepared),
-  }
+  const ap = solvePrepared(drops, { ...params, objective: 'ap' }, prepared)
+  const lap = solvePrepared(drops, { ...params, objective: 'lap' }, prepared)
+  return reconcileBothResults(ap, lap)
 }

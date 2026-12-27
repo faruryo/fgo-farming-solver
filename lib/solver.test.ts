@@ -7,10 +7,28 @@ import {
   computeEffectiveAp,
   filterActiveCampaigns,
   partitionRequestedItems,
+  computeTieBreakEpsilon,
+  roundLpQuests,
+  pruneRedundantLaps,
+  selectBestSingleItemLapQuest,
+  reconcileBothResults,
+  LP_EPSILON,
 } from './solver'
 import { Drops } from './get-drops'
-import { Params } from '../interfaces/api'
+import { Params, Result } from '../interfaces/api'
 import { Campaign } from '../interfaces/fgodrop'
+
+const loadMockDropsFixture = (): Drops => {
+  const raw = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', 'mocks', 'all.json'), 'utf8')
+  ) as Drops
+  return {
+    items: raw.items,
+    quests: raw.quests,
+    drop_rates: raw.drop_rates,
+    campaigns: raw.campaigns ?? [],
+  }
+}
 
 // Correctness at scale. The wall-clock assertions that used to live on the
 // two large-input cases below were removed: they timed a single solve of a
@@ -252,19 +270,7 @@ describe('solver applyCampaigns option', () => {
 })
 
 describe('solver equivalence and edge cases', () => {
-  const loadMockDrops = (): Drops => {
-    const raw = JSON.parse(
-      fs.readFileSync(path.join(__dirname, '..', 'mocks', 'all.json'), 'utf8')
-    ) as Drops
-    return {
-      items: raw.items,
-      quests: raw.quests,
-      drop_rates: raw.drop_rates,
-      campaigns: raw.campaigns ?? [],
-    }
-  }
-
-  const mockDrops = loadMockDrops()
+  const mockDrops = loadMockDropsFixture()
   const allMockQuestIds = mockDrops.quests.map((q) => q.id)
   const uniqueMockItemIds = Array.from(
     new Set(mockDrops.drop_rates.map((dr) => dr.item_id))
@@ -289,8 +295,8 @@ describe('solver equivalence and edge cases', () => {
     expect(smallBoth.ap.total_ap).toBe(1280)
     expect(smallBoth.ap.total_lap).toBe(60)
     expect(smallBoth.ap.quests).toHaveLength(3)
-    expect(smallBoth.lap.total_ap).toBe(1540)
-    expect(smallBoth.lap.total_lap).toBe(59)
+    expect(smallBoth.lap.total_ap).toBe(1520)
+    expect(smallBoth.lap.total_lap).toBe(58)
     expect(smallBoth.lap.quests).toHaveLength(3)
 
     const xlItems = Object.fromEntries(
@@ -304,11 +310,11 @@ describe('solver equivalence and edge cases', () => {
     const xlBoth = solveBoth(mockDrops, xlParams)
     expect(xlBoth.ap).toEqual(solve(mockDrops, { ...xlParams, objective: 'ap' }))
     expect(xlBoth.lap).toEqual(solve(mockDrops, { ...xlParams, objective: 'lap' }))
-    expect(xlBoth.ap.total_ap).toBe(65951)
-    expect(xlBoth.ap.total_lap).toBe(2215)
-    expect(xlBoth.ap.quests).toHaveLength(27)
-    expect(xlBoth.lap.total_ap).toBe(70337)
-    expect(xlBoth.lap.total_lap).toBe(1896)
+    expect(xlBoth.ap.total_ap).toBe(65725)
+    expect(xlBoth.ap.total_lap).toBe(2206)
+    expect(xlBoth.ap.quests).toHaveLength(26)
+    expect(xlBoth.lap.total_ap).toBe(70177)
+    expect(xlBoth.lap.total_lap).toBe(1892)
     expect(xlBoth.lap.quests).toHaveLength(16)
   })
 
@@ -594,5 +600,491 @@ describe('solver equivalence and edge cases', () => {
     expect(both.ap.skipped_items).toEqual(['unknown_item'])
     expect(both.lap.skipped_items).toEqual(['unknown_item'])
     expect(both.ap.skipped_items).not.toBe(both.lap.skipped_items)
+  })
+})
+
+describe('tie-breaking, greedy lap pruning, and cross-mode reconciliation', () => {
+  describe('computeTieBreakEpsilon', () => {
+    it('scales conservatively for high-AP quests in lap mode and stays positive', () => {
+      const quests = [
+        { id: 'q1', ap: 20 },
+        { id: 'q2', ap: 40 },
+      ]
+      const effAp = new Map([
+        ['q1', 20],
+        ['q2', 40],
+      ])
+      const epsNormal = computeTieBreakEpsilon('lap', quests, effAp)
+      expect(epsNormal).toBeGreaterThan(1e-8)
+      expect(epsNormal * 40).toBeLessThanOrEqual(1e-4)
+
+      const hugeAp = new Map([
+        ['q1', 20],
+        ['q2', 10000],
+      ])
+      const epsHuge = computeTieBreakEpsilon('lap', quests, hugeAp)
+      expect(epsHuge).toBeGreaterThan(0)
+      expect(epsHuge * 10000).toBeLessThanOrEqual(1e-4 + 1e-12)
+    })
+
+    it('handles zero-AP quests cleanly in ap mode', () => {
+      const quests = [{ id: 'q0', ap: 0 }]
+      const effAp = new Map([['q0', 0]])
+      const eps = computeTieBreakEpsilon('ap', quests, effAp)
+      expect(eps).toBeGreaterThan(1e-8)
+      expect(eps).toBeLessThanOrEqual(1e-6)
+    })
+  })
+
+  describe('lexicographic tie-breaking in solve', () => {
+    it('picks lower-AP quest in lap mode when drop rates are equal', () => {
+      const drops: Drops = {
+        items: [{ id: 'i1', name: 'Item 1', category: 'bronze' }],
+        quests: [
+          // Higher-AP quest listed first to ensure selection is not order-dependent
+          { id: 'q_expensive', section: 'Free', area: 'A', name: 'Expensive', ap: 40 },
+          { id: 'q_cheap', section: 'Free', area: 'A', name: 'Cheap', ap: 10 },
+        ],
+        drop_rates: [
+          { quest_id: 'q_expensive', item_id: 'i1', drop_rate: 0.5 },
+          { quest_id: 'q_cheap', item_id: 'i1', drop_rate: 0.5 },
+        ],
+        campaigns: [],
+      } as unknown as Drops
+
+      const res = solve(drops, {
+        objective: 'lap',
+        items: { i1: 10 },
+        quests: ['q_expensive', 'q_cheap'],
+      })
+      expect(res.total_lap).toBe(20)
+      expect(res.total_ap).toBe(200)
+      expect(res.quests.map((q) => q.id)).toEqual(['q_cheap'])
+    })
+
+    it('picks lower-AP quest in single-item lap mode when different drop rates ceil to the same lap count', () => {
+      const drops: Drops = {
+        items: [{ id: 'i1', name: 'Item 1', category: 'bronze' }],
+        quests: [
+          { id: 'q_high_rate_high_ap', section: 'Free', area: 'A', name: 'High AP', ap: 40 },
+          { id: 'q_mid_rate_low_ap', section: 'Free', area: 'A', name: 'Low AP', ap: 10 },
+        ],
+        drop_rates: [
+          { quest_id: 'q_high_rate_high_ap', item_id: 'i1', drop_rate: 1.83 },
+          { quest_id: 'q_mid_rate_low_ap', item_id: 'i1', drop_rate: 1.19 },
+        ],
+        campaigns: [],
+      } as unknown as Drops
+
+      const res = solve(drops, {
+        objective: 'lap',
+        items: { i1: 1 },
+        quests: ['q_high_rate_high_ap', 'q_mid_rate_low_ap'],
+      })
+      expect(res.total_lap).toBe(1)
+      expect(res.total_ap).toBe(10)
+      expect(res.quests.map((q) => q.id)).toEqual(['q_mid_rate_low_ap'])
+    })
+
+    it('picks fewer-lap quest in ap mode when AP-per-drop is identical', () => {
+      const drops: Drops = {
+        items: [{ id: 'i1', name: 'Item 1', category: 'bronze' }],
+        quests: [
+          // Both have 40 AP/item; q_fewer_laps requires half the runs
+          { id: 'q_more_laps', section: 'Free', area: 'A', name: 'More Laps', ap: 20 },
+          { id: 'q_fewer_laps', section: 'Free', area: 'A', name: 'Fewer Laps', ap: 40 },
+        ],
+        drop_rates: [
+          { quest_id: 'q_more_laps', item_id: 'i1', drop_rate: 0.5 },
+          { quest_id: 'q_fewer_laps', item_id: 'i1', drop_rate: 1.0 },
+        ],
+        campaigns: [],
+      } as unknown as Drops
+
+      const res = solve(drops, {
+        objective: 'ap',
+        items: { i1: 10 },
+        quests: ['q_more_laps', 'q_fewer_laps'],
+      })
+      expect(res.total_ap).toBe(400)
+      expect(res.total_lap).toBe(10)
+      expect(res.quests.map((q) => q.id)).toEqual(['q_fewer_laps'])
+    })
+
+    it('never allows tie-breaking to override a strictly better primary objective', () => {
+      const drops: Drops = {
+        items: [{ id: 'i1', name: 'Item 1', category: 'bronze' }],
+        quests: [
+          // Slightly fewer laps (10 vs 11) even though much higher AP
+          { id: 'q_fast', section: 'Free', area: 'A', name: 'Fast', ap: 100 },
+          { id: 'q_cheap', section: 'Free', area: 'A', name: 'Cheap', ap: 1 },
+        ],
+        drop_rates: [
+          { quest_id: 'q_fast', item_id: 'i1', drop_rate: 1.0 },
+          { quest_id: 'q_cheap', item_id: 'i1', drop_rate: 0.91 },
+        ],
+        campaigns: [],
+      } as unknown as Drops
+
+      const lapRes = solve(drops, {
+        objective: 'lap',
+        items: { i1: 10 },
+        quests: ['q_fast', 'q_cheap'],
+      })
+      expect(lapRes.total_lap).toBe(10)
+      expect(lapRes.quests.map((q) => q.id)).toEqual(['q_fast'])
+    })
+  })
+
+  describe('pruneRedundantLaps and floating-point noise filtering', () => {
+    it('roundLpQuests ignores variables at or below LP_EPSILON before applying Math.ceil', () => {
+      const quests = [
+        { id: 'q_zero', section: 'S', area: 'A', name: 'Zero', ap: 20 },
+        { id: 'q_dust', section: 'S', area: 'A', name: 'Dust', ap: 20 },
+        { id: 'q_boundary', section: 'S', area: 'A', name: 'Boundary', ap: 20 },
+        { id: 'q_above', section: 'S', area: 'A', name: 'Above', ap: 20 },
+        { id: 'q_frac', section: 'S', area: 'A', name: 'Frac', ap: 30 },
+      ]
+      const effAp = new Map(quests.map((q) => [q.id, q.ap]))
+      const rounded = roundLpQuests(
+        quests,
+        {
+          q_zero: 0,
+          q_dust: 1e-12,
+          q_boundary: LP_EPSILON,
+          q_above: LP_EPSILON * 10,
+          q_frac: 2.3,
+        },
+        effAp
+      )
+      expect(rounded.map((q) => [q.id, q.lap])).toEqual([
+        ['q_above', 1],
+        ['q_frac', 3],
+      ])
+    })
+
+    it('prunes highest-AP quests first and breaks AP ties deterministically by ascending quest ID', () => {
+      const quests: Result['quests'] = [
+        { id: 'q_low', section: 'S', area: 'A', name: 'Low', ap: 10, lap: 2 },
+        { id: 'q_mid_b', section: 'S', area: 'A', name: 'Mid B', ap: 20, lap: 2 },
+        { id: 'q_mid_a', section: 'S', area: 'A', name: 'Mid A', ap: 20, lap: 2 },
+        { id: 'q_high', section: 'S', area: 'A', name: 'High', ap: 40, lap: 2 },
+      ]
+      const originalSnapshot = quests.map((q) => ({ ...q }))
+      const dropRatesByQuest = new Map([
+        ['q_low', [{ quest_id: 'q_low', item_id: 'i1', drop_rate: 1.0 }]],
+        ['q_mid_b', [{ quest_id: 'q_mid_b', item_id: 'i1', drop_rate: 1.0 }]],
+        ['q_mid_a', [{ quest_id: 'q_mid_a', item_id: 'i1', drop_rate: 1.0 }]],
+        ['q_high', [{ quest_id: 'q_high', item_id: 'i1', drop_rate: 1.0 }]],
+      ])
+      // Initial total = 8, target = 3 -> 5 redundant laps to remove:
+      // 1) q_high (40 AP): 2 -> 0 (dropped)
+      // 2) q_mid_a (20 AP, 'q_mid_a' < 'q_mid_b'): 2 -> 0 (dropped)
+      // 3) q_mid_b (20 AP): 2 -> 1
+      // 4) q_low (10 AP): stays 2
+      const pruned = pruneRedundantLaps(quests, new Map([['i1', 3]]), dropRatesByQuest)
+
+      expect(pruned.map((q) => [q.id, q.lap])).toEqual([
+        ['q_low', 2],
+        ['q_mid_b', 1],
+      ])
+      // Does not mutate caller's input
+      expect(quests).toEqual(originalSnapshot)
+    })
+
+    it('drops zero-lap quests and recalculates items, drop_rates, total_lap, and total_ap in solve', () => {
+      // Construct a 2-item LP where continuous solution uses fractional laps of 2 quests,
+      // and after Math.ceil one quest becomes completely redundant (0 laps after pruning).
+      const drops: Drops = {
+        items: [
+          { id: 'a', name: 'A', category: 'bronze' },
+          { id: 'b', name: 'B', category: 'bronze' },
+        ],
+        quests: [
+          { id: 'q_both', section: 'Free', area: 'X', name: 'Both', ap: 10 },
+          { id: 'q_b_only', section: 'Free', area: 'X', name: 'B Only', ap: 20 },
+        ],
+        drop_rates: [
+          { quest_id: 'q_both', item_id: 'a', drop_rate: 0.6 },
+          { quest_id: 'q_both', item_id: 'b', drop_rate: 0.6 },
+          { quest_id: 'q_b_only', item_id: 'b', drop_rate: 1.0 },
+        ],
+        campaigns: [],
+      } as unknown as Drops
+
+      // Continuous LP for a >= 1, b >= 1.1:
+      // q_both = 1 / 0.6 = 1.6667 (gives a=1, b=1), q_b_only = 0.1 (gives b=0.1)
+      // After Math.ceil: q_both = 2 (gives a=1.2, b=1.2 >= 1.1!), q_b_only = 1 (redundant!)
+      // Pruning drops q_b_only (lap 1 -> 0) because q_both=2 already covers both a and b.
+      const res = solve(drops, {
+        objective: 'ap',
+        items: { a: 1, b: 1.1 },
+        quests: ['q_both', 'q_b_only'],
+      })
+
+      expect(res.quests.map((q) => [q.id, q.lap])).toEqual([['q_both', 2]])
+      expect(res.total_lap).toBe(2)
+      expect(res.total_ap).toBe(20)
+      expect(res.drop_rates.every((dr) => dr.quest_id === 'q_both')).toBe(true)
+      expect(res.items.find((i) => i.id === 'a')?.count).toBe(Math.round(0.6 * 2))
+      expect(res.items.find((i) => i.id === 'b')?.count).toBe(Math.round(0.6 * 2))
+    })
+
+    it('handles LP floating-point dust near exact integer boundaries without adding an extra lap', () => {
+      // 3 * (1/3) = 1.0, but in IEEE-754 0.3 * 10 = 3 and 0.1 + 0.2 = 0.30000000000000004.
+      // Target 0.9 with drop_rate 0.3 gives continuous 3.0000000000000004 -> ceil would be 4 without pruning.
+      const drops: Drops = {
+        items: [{ id: 'i1', name: 'Item 1', category: 'bronze' }],
+        quests: [{ id: 'q1', section: 'Free', area: 'A', name: 'Q1', ap: 20 }],
+        drop_rates: [{ quest_id: 'q1', item_id: 'i1', drop_rate: 0.3 }],
+        campaigns: [],
+      } as unknown as Drops
+
+      const res = solve(drops, {
+        objective: 'ap',
+        items: { i1: 0.9 },
+        quests: ['q1'],
+      })
+      expect(res.total_lap).toBe(3)
+      expect(res.total_ap).toBe(60)
+    })
+
+    it('selectBestSingleItemLapQuest breaks ties by lowest AP, then highest rate, then ascending ID', () => {
+      const relevantQuests = [
+        { id: 'q_b', section: 'S', area: 'A', name: 'B', ap: 20 },
+        { id: 'q_a', section: 'S', area: 'A', name: 'A', ap: 20 },
+        { id: 'q_high_rate', section: 'S', area: 'A', name: 'HighRate', ap: 20 },
+      ]
+      const effAp = new Map([
+        ['q_b', 20],
+        ['q_a', 20],
+        ['q_high_rate', 20],
+      ])
+      const dropRates = new Map([
+        ['q_b', [{ quest_id: 'q_b', item_id: 'i1', drop_rate: 1.2 }]],
+        ['q_a', [{ quest_id: 'q_a', item_id: 'i1', drop_rate: 1.2 }]],
+        ['q_high_rate', [{ quest_id: 'q_high_rate', item_id: 'i1', drop_rate: 1.5 }]],
+      ])
+
+      const best = selectBestSingleItemLapQuest('i1', 1, 1, relevantQuests, effAp, dropRates)
+      expect(best?.id).toBe('q_high_rate')
+
+      // Equal AP and equal drop rate -> ascending quest ID ('q_a' < 'q_b')
+      const bestTie = selectBestSingleItemLapQuest(
+        'i1',
+        1,
+        1,
+        relevantQuests.slice(0, 2),
+        effAp,
+        dropRates
+      )
+      expect(bestTie?.id).toBe('q_a')
+    })
+  })
+
+  describe('reconcileBothResults', () => {
+    const makeResult = (
+      objective: 'ap' | 'lap',
+      total_ap: number,
+      total_lap: number,
+      questId = 'q1'
+    ): Result => ({
+      params: { objective, items: { i1: 10 }, quests: [questId] },
+      quests: [
+        { id: questId, section: 'S', area: 'A', name: questId, ap: 20, lap: total_lap },
+      ],
+      items: [{ id: 'i1', category: 'bronze', name: 'I1', count: 10 }],
+      drop_rates: [
+        { quest_id: questId, quest_name: questId, item_id: 'i1', item_name: 'I1', drop_rate: 1 },
+      ],
+      total_lap,
+      total_ap,
+      skipped_items: ['skipped_x'],
+    })
+
+    it('replaces ap with lap when lap has strictly lower total_ap, preserving ap.params and isolating arrays', () => {
+      const ap = makeResult('ap', 220, 11, 'q_ap')
+      const lap = makeResult('lap', 200, 10, 'q_lap')
+
+      const reconciled = reconcileBothResults(ap, lap)
+      expect(reconciled.ap.total_ap).toBe(200)
+      expect(reconciled.ap.total_lap).toBe(10)
+      expect(reconciled.ap.params.objective).toBe('ap')
+      expect(reconciled.ap.quests[0].id).toBe('q_lap')
+      expect(reconciled.ap.quests).not.toBe(reconciled.lap.quests)
+      expect(reconciled.ap.skipped_items).not.toBe(reconciled.lap.skipped_items)
+    })
+
+    it('replaces ap with lap on equal total_ap when lap has strictly lower total_lap', () => {
+      const ap = makeResult('ap', 200, 12, 'q_ap')
+      const lap = makeResult('lap', 200, 10, 'q_lap')
+
+      const reconciled = reconcileBothResults(ap, lap)
+      expect(reconciled.ap.total_ap).toBe(200)
+      expect(reconciled.ap.total_lap).toBe(10)
+      expect(reconciled.ap.params.objective).toBe('ap')
+    })
+
+    it('symmetrically replaces lap with ap when ap has strictly lower total_lap or equal total_lap with lower total_ap', () => {
+      const apBetterLap = makeResult('ap', 240, 9, 'q_ap')
+      const lapWorseLap = makeResult('lap', 200, 10, 'q_lap')
+      const r1 = reconcileBothResults(apBetterLap, lapWorseLap)
+      // Simultaneous swap: lap beats ap on total_ap (200 < 240), ap beats lap on total_lap (9 < 10)
+      expect(r1.ap.total_ap).toBe(200)
+      expect(r1.ap.params.objective).toBe('ap')
+      expect(r1.lap.total_lap).toBe(9)
+      expect(r1.lap.params.objective).toBe('lap')
+
+      const apTieBetterAp = makeResult('ap', 180, 10, 'q_ap')
+      const lapTieWorseAp = makeResult('lap', 200, 10, 'q_lap')
+      const r2 = reconcileBothResults(apTieBetterAp, lapTieWorseAp)
+      expect(r2.lap.total_lap).toBe(10)
+      expect(r2.lap.total_ap).toBe(180)
+      expect(r2.lap.params.objective).toBe('lap')
+      expect(r2.lap.quests).not.toBe(r2.ap.quests)
+    })
+
+    it('does not replace a feasible result with an empty/infeasible result', () => {
+      const emptyAp: Result = {
+        params: { objective: 'ap', items: { i1: 10 }, quests: [] },
+        quests: [],
+        items: [],
+        drop_rates: [],
+        total_lap: 0,
+        total_ap: 0,
+        skipped_items: [],
+      }
+      const feasibleLap = makeResult('lap', 200, 10, 'q_lap')
+      const reconciled = reconcileBothResults(emptyAp, feasibleLap)
+      expect(reconciled.ap).toBe(emptyAp)
+      expect(reconciled.lap).toBe(feasibleLap)
+    })
+  })
+
+  describe('mocks/all.json optimality invariants', () => {
+    const mockDrops = loadMockDropsFixture()
+    const allQuestIds = mockDrops.quests.map((q) => q.id)
+    const uniqueItemIds = Array.from(new Set(mockDrops.drop_rates.map((dr) => dr.item_id)))
+
+    const dropRateMapByQuest = new Map<string, Map<string, number>>()
+    for (const dr of mockDrops.drop_rates) {
+      if (dr.drop_rate <= 0) continue
+      let itemMap = dropRateMapByQuest.get(dr.quest_id)
+      if (!itemMap) {
+        itemMap = new Map()
+        dropRateMapByQuest.set(dr.quest_id, itemMap)
+      }
+      itemMap.set(dr.item_id, (itemMap.get(dr.item_id) ?? 0) + dr.drop_rate)
+    }
+
+    const findBestSingleItemLap = (itemId: string, target: number) => {
+      let bestLap = Number.POSITIVE_INFINITY
+      let bestApAtBestLap = Number.POSITIVE_INFINITY
+      for (const q of mockDrops.quests) {
+        const rate = dropRateMapByQuest.get(q.id)?.get(itemId) ?? 0
+        if (rate <= 0) continue
+        const laps = Math.ceil(target / rate - LP_EPSILON)
+        const ap = laps * q.ap
+        if (laps < bestLap || (laps === bestLap && ap < bestApAtBestLap)) {
+          bestLap = laps
+          bestApAtBestLap = ap
+        }
+      }
+      return { bestLap, bestApAtBestLap }
+    }
+
+    const computeExpectedTotals = (quests: Result['quests']): Map<string, number> => {
+      const totals = new Map<string, number>()
+      for (const q of quests) {
+        const questMap = dropRateMapByQuest.get(q.id)
+        if (!questMap) continue
+        for (const [itemId, rate] of questMap) {
+          totals.set(itemId, (totals.get(itemId) ?? 0) + rate * q.lap)
+        }
+      }
+      return totals
+    }
+
+    const wouldDecrementViolate = (
+      questId: string,
+      activeTargets: [string, number][],
+      totals: Map<string, number>
+    ): boolean => {
+      const questMap = dropRateMapByQuest.get(questId)
+      return activeTargets.some(([itemId, target]) => {
+        const rate = questMap?.get(itemId) ?? 0
+        return (totals.get(itemId) ?? 0) - rate < target - LP_EPSILON
+      })
+    }
+
+    const assertFeasibleAndNonPrunable = (
+      res: Result,
+      items: Record<string, number>
+    ) => {
+      const skipped = new Set(res.skipped_items ?? [])
+      const activeTargets = Object.entries(items).filter(([id]) => !skipped.has(id))
+      const totals = computeExpectedTotals(res.quests)
+
+      for (const [itemId, target] of activeTargets) {
+        expect(totals.get(itemId) ?? 0).toBeGreaterThanOrEqual(target - LP_EPSILON)
+      }
+      for (const q of res.quests) {
+        expect(wouldDecrementViolate(q.id, activeTargets, totals)).toBe(true)
+      }
+    }
+
+    it('produces zero single-item lap tie-breaking AP waste across all 388 cases', () => {
+      let checked = 0
+      for (const itemId of uniqueItemIds) {
+        for (const target of [1, 5, 10, 50]) {
+          checked++
+          const res = solve(mockDrops, {
+            objective: 'lap',
+            items: { [itemId]: target },
+            quests: allQuestIds,
+          })
+          const { bestLap, bestApAtBestLap } = findBestSingleItemLap(itemId, target)
+          expect(res.total_lap).toBe(bestLap)
+          expect(res.total_ap).toBe(bestApAtBestLap)
+        }
+      }
+      expect(checked).toBe(388)
+    })
+
+    it('produces zero prunable laps, zero constraint violations, and zero solveBoth inversions across seeded multi-item trials', () => {
+      let seed = 42
+      const nextRand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0
+        return seed / 0x100000000
+      }
+
+      const pickTrialItems = (size: number): Record<string, number> => {
+        const picked = new Set<string>()
+        while (picked.size < size) {
+          picked.add(uniqueItemIds[Math.floor(nextRand() * uniqueItemIds.length)])
+        }
+        return Object.fromEntries(
+          Array.from(picked, (id) => [id, 1 + Math.floor(nextRand() * 50)])
+        )
+      }
+
+      for (const size of [10, 25]) {
+        for (let trial = 0; trial < 20; trial++) {
+          const items = pickTrialItems(size)
+          const both = solveBoth(mockDrops, {
+            objective: 'both',
+            items,
+            quests: allQuestIds,
+          })
+
+          // Cross-mode dominance invariants
+          expect(both.ap.total_ap).toBeLessThanOrEqual(both.lap.total_ap)
+          expect(both.lap.total_lap).toBeLessThanOrEqual(both.ap.total_lap)
+
+          assertFeasibleAndNonPrunable(both.ap, items)
+          assertFeasibleAndNonPrunable(both.lap, items)
+        }
+      }
+    })
   })
 })
