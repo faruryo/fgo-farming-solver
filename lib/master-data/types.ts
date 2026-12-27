@@ -136,6 +136,8 @@ export interface EventFarmingNode {
   name: string
   /** AP 消費。 */
   ap: number
+  /** 推奨レベル（"90+"、"90++" など）。取り込み直す前のデータには無い。 */
+  recommendLv?: string
   /**
    * 1周あたり期待ドロップ数。
    * Atlas ドロップデータ（dropCount / runs * num）から算出。
