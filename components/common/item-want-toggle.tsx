@@ -21,7 +21,7 @@ export const ItemWantToggle: React.FC<{
       className="relative h-6 min-w-11 px-2 text-[11px] font-medium whitespace-nowrap first:rounded-l-[calc(var(--radius-md)_-_1px)] last:rounded-r-[calc(var(--radius-md)_-_1px)] before:absolute before:inset-x-0 before:-inset-y-2.5"
       style={
         wanted === value
-          ? { background: 'var(--gold)', color: 'var(--bg)' }
+          ? { background: 'var(--gold)', color: '#ffffff' }
           : { background: 'transparent', color: 'var(--text2)' }
       }
     >
@@ -34,7 +34,7 @@ export const ItemWantToggle: React.FC<{
       aria-label={t('item-want-label', '{{name}} は欲しいか', { name })}
       // overflow-hidden を付けると、ボタンの押せる範囲（疑似要素）が切られる。角はボタン側で丸める。
       className="inline-flex flex-shrink-0 rounded-md"
-      style={{ border: '1px solid var(--border)' }}
+      style={{ border: '1px solid var(--input)' }}
     >
       {option(true, t('item-want-wanted', '欲しい'))}
       {option(false, t('item-want-unwanted', 'いらない'))}

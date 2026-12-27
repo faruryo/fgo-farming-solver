@@ -4,9 +4,10 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* shadcn Switch - gold color when unchecked */
+/* shadcn Switch - visible muted track when unchecked (WCAG 1.4.11 >= 3:1) */
 .gold-switch[data-unchecked] {
-  background-color: rgba(154,114,36,0.2) !important;
+  background-color: var(--input) !important;
+  border-color: var(--input) !important;
 }
 
 @layer base {
@@ -21,16 +22,17 @@
   --border:   rgba(42,58,92,0.13);
   --border2:  rgba(42,58,92,0.26);
   --navy:     #1e2e4a;
-  --gold:     #9a7224;
+  --gold:     #7c5914;
   --gold2:    #c09030;
-  --gold-dim: rgba(154,114,36,0.4);
+  --gold-on-dark: #d4a843;
+  --gold-dim: rgba(124,89,20,0.45);
   --steel:    #4a6888;
   --efficiency-ap: var(--gold);
   --efficiency-turn: var(--steel);
   --steel2:   #2a4868;
   --text:     #14203a;
   --text2:    #46607e;
-  --text3:    #8898b8;
+  --text3:    #526380;
   --red:      #b03030;
   --green:    #1e7040;
   --ok:       #60c890;
@@ -51,9 +53,9 @@
   --muted-foreground: #46607e;
   --accent: rgba(154,114,36,0.08);
   --accent-foreground: #1e2e4a;
-  --destructive: oklch(0.577 0.245 27.325);
-  --input: rgba(42,58,92,0.13);
-  --ring: rgba(154,114,36,0.5);
+  --destructive: #b91c1c;
+  --input: #6b7a94;
+  --ring: #7c5914;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -109,20 +111,20 @@ body {
 }
 .c-logo-emblem svg { width: 18px; height: 18px; }
 .c-logo-emblem img { border-radius: 50%; }
-.c-logo-main { font-family: var(--serif); font-size: 15px; letter-spacing: 0.15em; color: var(--gold2); line-height: 1; }
-.c-logo-sub  { font-size: 9px; color: rgba(200,218,240,0.5); letter-spacing: 0.1em; margin-top: 2px; }
+.c-logo-main { font-family: var(--serif); font-size: 15px; letter-spacing: 0.15em; color: var(--gold-on-dark); line-height: 1; }
+.c-logo-sub  { font-size: 9px; color: rgba(200,218,240,0.78); letter-spacing: 0.1em; margin-top: 2px; }
 
 .c-nav { display: flex; gap: 2px; flex: 1; overflow-x: auto; }
 .c-nav-btn {
   background: none; border: none; cursor: pointer;
-  color: rgba(200,218,240,0.55); font-family: var(--sans); font-size: 12px;
+  color: rgba(200,218,240,0.78); font-family: var(--sans); font-size: 12px;
   padding: 6px 14px; letter-spacing: 0.04em; position: relative; transition: color 0.2s; white-space: nowrap;
   text-decoration: none; display: inline-flex; align-items: center;
 }
-.c-nav-btn:hover { color: rgba(200,218,240,0.9); }
-.c-nav-btn.active { color: var(--gold2); }
+.c-nav-btn:hover { color: rgba(200,218,240,0.95); }
+.c-nav-btn.active { color: var(--gold-on-dark); }
 .c-nav-btn.active::after {
-  content: ''; position: absolute; bottom: -1px; left: 8px; right: 8px; height: 2px; background: var(--gold2);
+  content: ''; position: absolute; bottom: -1px; left: 8px; right: 8px; height: 2px; background: var(--gold-on-dark);
 }
 
 /* ===== PAGE ===== */
@@ -433,8 +435,8 @@ body {
 [data-slot="table-row"]:hover { background-color: rgba(154,114,36,0.04) !important; }
 
 /* shadcn Input - FGO themed */
-[data-slot="input"] { background: var(--panel2); border-color: var(--border2); }
-[data-slot="input"]:focus { border-color: var(--gold-dim); outline: none; box-shadow: 0 0 0 2px rgba(154,114,36,0.2); }
+[data-slot="input"] { background: var(--panel2); border-color: var(--input); }
+[data-slot="input"]:focus { border-color: var(--ring); outline: none; box-shadow: 0 0 0 2px rgba(124,89,20,0.35); }
 /* 上の2つは layer の外で Tailwind の aria-invalid: を打ち消すので、範囲外の欄はここで示す */
 [data-slot="input"][aria-invalid="true"] { border-color: var(--red); box-shadow: 0 0 0 2px rgba(176,48,48,0.2); }
 
@@ -450,17 +452,17 @@ body {
 }
 .c-calc-btn {
   background: linear-gradient(135deg, rgba(192,144,48,0.18) 0%, rgba(192,144,48,0.06) 100%);
-  border: 1px solid rgba(192,144,48,0.5); color: var(--gold2); cursor: pointer;
+  border: 1px solid rgba(212,168,67,0.55); color: var(--gold-on-dark); cursor: pointer;
   font-family: var(--sans); padding: 10px 52px;
   display: flex; flex-direction: column; align-items: center; gap: 2px; transition: all 0.2s;
   clip-path: polygon(12px 0%, 100% 0%, calc(100% - 12px) 100%, 0% 100%);
 }
 .c-calc-btn:hover {
   background: linear-gradient(135deg, rgba(192,144,48,0.28) 0%, rgba(192,144,48,0.12) 100%);
-  border-color: var(--gold2); box-shadow: 0 0 16px rgba(192,144,48,0.2);
+  border-color: var(--gold-on-dark); box-shadow: 0 0 16px rgba(192,144,48,0.2);
 }
 .c-calc-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.c-calc-btn-en { font-family: var(--serif); font-size: 9px; letter-spacing: 0.2em; opacity: 0.65; }
+.c-calc-btn-en { font-family: var(--serif); font-size: 9px; letter-spacing: 0.2em; opacity: 0.85; }
 .c-calc-btn-jp { font-size: 14px; font-weight: 500; letter-spacing: 0.05em; }
 
 .c-farming-footer {
@@ -598,7 +600,7 @@ body {
   box-shadow: -1px 1px 4px rgba(0,0,0,0.1);
 }
 .c-mat-stock-badge {
-  position: absolute; top: -1px; right: -1px; background: var(--gold2); color: #fff;
+  position: absolute; top: -1px; right: -1px; background: var(--gold); color: #fff;
   font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 0 0 0 4px; line-height: 1; z-index: 2;
   box-shadow: -1px 1px 4px rgba(0,0,0,0.1);
 }

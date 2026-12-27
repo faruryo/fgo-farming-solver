@@ -147,7 +147,7 @@ export const EventPlanResultCard: React.FC<Props> = ({
                   {icon && (
                     <img src={icon} alt={name} className="w-4 h-4 object-contain" onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
                   )}
-                  <span className="text-[10px] opacity-60">{name || `#${itemId}`}</span>
+                  <span className="text-[10px]" style={{ color: 'var(--text3)' }}>{name || `#${itemId}`}</span>
                   <span className="font-medium">×{num.toLocaleString()}</span>
                 </div>
               )
@@ -174,7 +174,7 @@ export const EventPlanResultCard: React.FC<Props> = ({
                 className="flex items-center gap-1 text-xs px-2 py-1 rounded"
                 style={{ background: 'var(--panel)', color: 'var(--text2)' }}
               >
-                <span className="text-[10px] opacity-60">{item.name}</span>
+                <span className="text-[10px]" style={{ color: 'var(--text3)' }}>{item.name}</span>
                 <span className="font-medium">×{Math.floor(item.count).toLocaleString()}</span>
               </div>
             ))}

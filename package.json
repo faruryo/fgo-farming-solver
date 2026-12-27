@@ -21,6 +21,7 @@
     "check:preview-bindings": "tsx scripts/check-preview-bindings.ts",
     "test": "vitest",
     "test:perf": "vitest run --config vitest.perf.config.ts",
+    "test:a11y": "playwright test e2e/a11y-contrast.spec.ts",
     "update-data": "tsx scripts/update-data.ts",
     "bench:updater": "tsx scripts/bench-updater.ts",
     "update:mock:dashboard": "tsx scripts/update-mock-dashboard.ts",
@@ -55,6 +56,7 @@
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@cloudflare/workers-types": "^4.20260502.1",
     "@opennextjs/cloudflare": "^1.21.0",
     "@playwright/test": "^1.60.0",
