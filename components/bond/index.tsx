@@ -17,13 +17,52 @@ import { useBondTracker } from './use-bond-tracker'
 
 const SEARCH_LIMIT = 20
 
+function TeapotStockControls({
+  stock,
+  usedTeapots,
+  onStockChange,
+}: Readonly<{ stock: number; usedTeapots: number; onStockChange: (stock: number) => void }>) {
+  const { t } = useTranslation('bond')
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex w-fit items-center gap-3" htmlFor="bond-teapot-stock">
+          <span>{t('teapot-stock', 'ティーポット所持数')}</span>
+          <Input
+            id="bond-teapot-stock"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            className="w-24"
+            value={stock || ''}
+            onChange={e => onStockChange(Math.max(0, Math.floor(Number(e.target.value)) || 0))}
+          />
+        </label>
+        {stock > 0 && (
+          <span className="text-xs tabular-nums" style={{ color: 'var(--text3)' }} data-testid="bond-teapot-used">
+            {t('teapot-used-summary', '合計 {{used}} / {{stock}}個 使用', { used: usedTeapots, stock })}
+          </span>
+        )}
+      </div>
+      <p className="text-[11px]" style={{ color: 'var(--text3)' }}>
+        {t(
+          'teapot-note',
+          '所持しているティーポットを全クエストで分け合い、ストームポッドやAPの消費が大きいクエストから自動で割り当てます',
+        )}
+      </p>
+    </>
+  )
+}
+
 function TeapotSettings({
   teapot,
+  usedTeapots,
   onChange,
   useApples,
   onUseApplesChange,
 }: Readonly<{
   teapot: BondTrackerState['teapot']
+  usedTeapots: number
   onChange: (teapot: Partial<BondTrackerState['teapot']>) => void
   useApples: boolean
   onUseApplesChange: (useApples: boolean) => void
@@ -40,23 +79,11 @@ function TeapotSettings({
         <span>{t('teapot-enabled', 'ティーポットを使う')}</span>
       </label>
       {teapot.enabled && (
-        <>
-          <label className="flex w-fit items-center gap-3" htmlFor="bond-teapot-stock">
-            <span>{t('teapot-stock', 'ティーポット所持数')}</span>
-            <Input
-              id="bond-teapot-stock"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              className="w-24"
-              value={teapot.stock || ''}
-              onChange={e => onChange({ stock: Math.max(0, Math.floor(Number(e.target.value)) || 0) })}
-            />
-          </label>
-          <p className="text-[11px]" style={{ color: 'var(--text3)' }}>
-            {t('teapot-note', '所持数はクエストごとに全数を充てて見積もります')}
-          </p>
-        </>
+        <TeapotStockControls
+          stock={teapot.stock}
+          usedTeapots={usedTeapots}
+          onStockChange={stock => onChange({ stock })}
+        />
       )}
       <label className="flex w-fit items-center gap-3">
         <Switch
@@ -126,6 +153,7 @@ function BondTrackerBody({ servants, bondUpCraftEssences }: Readonly<BondTracker
     <div className="flex flex-col gap-4">
       <TeapotSettings
         teapot={tracker.state.teapot}
+        usedTeapots={tracker.summary.total.teapotRuns}
         onChange={tracker.setTeapot}
         useApples={tracker.state.useApples}
         onUseApplesChange={tracker.setUseApples}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import mockAll from '../../mocks/all.json'
 import { bondIncrement, bondPerRun, estimateRuns, groupByQuest, remainingBond } from './estimate'
 import { podFreeEndsAtByQuest } from './pod-free'
 import { timeToGoal } from './progress'
@@ -96,12 +97,19 @@ describe('estimateRuns', () => {
     ['exact division', 2400, 1200, null, { runs: 2, runsWithoutTeapot: 2, teapotRuns: 0 }],
     ['teapot stock is enough', 4000, 1000, 5, { runs: 2, runsWithoutTeapot: 4, teapotRuns: 2 }],
     ['teapot stock runs out', 5000, 1000, 2, { runs: 3, runsWithoutTeapot: 5, teapotRuns: 2 }],
-    ['last teapot run overshoots', 4500, 1000, 5, { runs: 3, runsWithoutTeapot: 5, teapotRuns: 3 }],
+    ['last teapot run does not overshoot without saving a run', 4500, 1000, 5, { runs: 3, runsWithoutTeapot: 5, teapotRuns: 2 }],
     ['zero stock', 5000, 1000, 0, { runs: 5, runsWithoutTeapot: 5, teapotRuns: 0 }],
     ['nothing remaining', 0, 1000, 5, { runs: 0, runsWithoutTeapot: 0, teapotRuns: 0 }],
     ['negative remaining', -10, 1000, null, { runs: 0, runsWithoutTeapot: 0, teapotRuns: 0 }],
   ])('%s', (_label, remaining, perRun, stock, expected) => {
     expect(estimateRuns(remaining, perRun, stock)).toEqual(expected)
+  })
+
+  it('saves exactly 1 run per spent teapot for every remaining from 1 to 10,000', () => {
+    for (let remaining = 1; remaining <= 10_000; remaining++) {
+      const result = estimateRuns(remaining, 1000, 100)
+      expect(result.teapotRuns).toBe(result.runsWithoutTeapot - result.runs)
+    }
   })
 })
 
@@ -115,11 +123,11 @@ describe('groupByQuest', () => {
       { questId: 'broken', area: '冠位研鑽戦', effectiveAp: 40, runs: null },
     ])
     expect(result.groups).toEqual([
-      { questId: 'grand', runs: 150, ap: 6000, pods: 150, freeRuns: 0, freeEndsAt: null, servantCount: 2 },
-      { questId: 'ordeal', runs: 800, ap: 32000, pods: 800, freeRuns: 0, freeEndsAt: null, servantCount: 1 },
-      { questId: 'daily', runs: 10, ap: 400, pods: 0, freeRuns: 0, freeEndsAt: null, servantCount: 1 },
+      { questId: 'grand', runs: 150, ap: 6000, pods: 150, teapotRuns: 0, freeRuns: 0, freeEndsAt: null, servantCount: 2 },
+      { questId: 'ordeal', runs: 800, ap: 32000, pods: 800, teapotRuns: 0, freeRuns: 0, freeEndsAt: null, servantCount: 1 },
+      { questId: 'daily', runs: 10, ap: 400, pods: 0, teapotRuns: 0, freeRuns: 0, freeEndsAt: null, servantCount: 1 },
     ])
-    expect(result.total).toEqual({ runs: 960, ap: 38400, pods: 950, freeRuns: 0, freeEndsAt: null })
+    expect(result.total).toEqual({ runs: 960, ap: 38400, pods: 950, teapotRuns: 0, freeRuns: 0, freeEndsAt: null })
   })
 
   it('keeps the max regardless of order', () => {
@@ -133,7 +141,7 @@ describe('groupByQuest', () => {
   it('returns empty totals when every entry has an error', () => {
     expect(groupByQuest([{ questId: 'q', area: 'a', effectiveAp: 20, runs: null }])).toEqual({
       groups: [],
-      total: { runs: 0, ap: 0, pods: 0, freeRuns: 0, freeEndsAt: null },
+      total: { runs: 0, ap: 0, pods: 0, teapotRuns: 0, freeRuns: 0, freeEndsAt: null },
     })
   })
 })
@@ -159,7 +167,7 @@ describe('groupByQuest during a pod-free period', () => {
     const result = groupByQuest([grand(150), ordeal(50)], context({ grand: 10, ordeal: 10 }))
     expect(pods(result)).toEqual([96, 32])
     expect(result.groups.map(group => group.freeRuns)).toEqual([54, 18])
-    expect(result.total).toEqual({ runs: 200, ap: 8000, pods: 128, freeRuns: 72, freeEndsAt: NOW + 10 * DAY })
+    expect(result.total).toEqual({ runs: 200, ap: 8000, pods: 128, teapotRuns: 0, freeRuns: 72, freeEndsAt: NOW + 10 * DAY })
   })
 
   it('gives the earlier period its AP first', () => {
@@ -221,5 +229,54 @@ describe('groupByQuest during a pod-free period', () => {
   it('passes the pods left after free runs to time to goal', () => {
     const { total } = groupByQuest([grand(150), ordeal(50)], context({ grand: 10, ordeal: 10 }))
     expect(timeToGoal(total)).toEqual(timeToGoal({ ap: 8000, pods: 128 }))
+  })
+
+  it('applies quest-level teapot allocations before pod-free runs without exceeding remaining runs', () => {
+    // grand 20 runs with 10 teapots -> 10 post-teapot runs; 5 days pod-free can cover up to 36 runs -> capped at 10 free runs
+    const result = groupByQuest([grand(20)], context({ grand: 5 }), 10)
+    expect(result.groups[0]).toMatchObject({ runs: 10, teapotRuns: 10, freeRuns: 10, pods: 0, ap: 400 })
+    expect(result.total).toMatchObject({ runs: 10, teapotRuns: 10, freeRuns: 10, pods: 0, ap: 400 })
+  })
+})
+
+describe('groupByQuest with shared teapot stock', () => {
+  it('conserves 20 teapots across mock Ordeal Call quests 190, 191, 192 with 300,000 remaining bond each', () => {
+    const targetIds = ['190', '191', '192']
+    const quests = targetIds.map(id => {
+      const quest = mockAll.quests.find(q => q.id === id)
+      if (!quest) throw new Error(`Missing mock quest ${id}`)
+      return quest
+    })
+    const inputs = quests.map(quest => ({
+      questId: quest.id,
+      area: quest.area,
+      effectiveAp: quest.ap,
+      runs: Math.ceil(300_000 / quest.bondPoints),
+    }))
+    const result = groupByQuest(inputs, undefined, 20)
+    expect(result.total).toEqual({
+      runs: 322,
+      ap: 12_880,
+      pods: 322,
+      teapotRuns: 20,
+      freeRuns: 0,
+      freeEndsAt: null,
+    })
+    expect(timeToGoal(result.total)).toEqual({ days: 75, bottleneck: 'pods' })
+  })
+
+  it('shares allocated teapots across servants on the same quest up to half the max unboosted runs', () => {
+    const result = groupByQuest(
+      [
+        { questId: 'grand', area: '冠位研鑽戦', effectiveAp: 40, runs: 100 },
+        { questId: 'grand', area: '冠位研鑽戦', effectiveAp: 40, runs: 40 },
+      ],
+      undefined,
+      60,
+    )
+    expect(result.groups).toEqual([
+      { questId: 'grand', runs: 50, ap: 2000, pods: 50, teapotRuns: 50, freeRuns: 0, freeEndsAt: null, servantCount: 2 },
+    ])
+    expect(result.total).toEqual({ runs: 50, ap: 2000, pods: 50, teapotRuns: 50, freeRuns: 0, freeEndsAt: null })
   })
 })

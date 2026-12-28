@@ -80,6 +80,13 @@ function GoalSummary({ total }: Readonly<{ total: Summary['total'] }>) {
         )}
         {t('goal-note', 'AP自然回復(1日288)とポッドの配布(ログイン3個/日・交換40個/月)だけで回した概算です。果実は含みません')}
       </p>
+      {total.teapotRuns > 0 && (
+        <p className="text-[11px]" style={{ color: 'var(--text3)' }} data-testid="bond-teapot-note">
+          {t('teapot-total-note', '全クエスト合計でティーポットを{{count}}個使い、{{count}}周短縮しています', {
+            count: total.teapotRuns,
+          })}
+        </p>
+      )}
     </div>
   )
 }
