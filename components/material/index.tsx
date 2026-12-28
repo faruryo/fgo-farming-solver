@@ -17,6 +17,7 @@ import { computeServantResult } from '../../lib/required-materials'
 import { useTrackingLedger } from '../../hooks/use-tracking-ledger'
 import { groupActiveEventBonuses, nextEventBonusBoundary, type ActiveEventBonuses, type EventBonusGroup } from '../../lib/event-bonus'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
+import { safeSetItem } from '../../lib/storage/safe-storage'
 import { useLocalStorage } from '../../hooks/use-local-storage'
 import { applyViewPatch, DEFAULT_MATERIAL_VIEW, hasViewFilter, parseMaterialView, type MaterialView, type ServantFilter, type ServantSortMode } from '../../lib/material-view'
 import Image from 'next/image'
@@ -345,11 +346,12 @@ export const Index = ({
   const handleCalc = () => {
     // 育成ぶんだけを保存する。クラススコアぶんは読むときに足す。
     const result = computeServantResult(chaldeaState, materials)
-    localStorage.setItem(STORAGE_KEYS.MATERIAL_SERVANT_RESULT, JSON.stringify(result))
-    // 同じ画面の読み手に知らせる（同期の対象外のキーなので未保存の変更にはならない）
-    window.dispatchEvent(
-      new CustomEvent('ls-sync', { detail: { key: STORAGE_KEYS.MATERIAL_SERVANT_RESULT } })
-    )
+    if (safeSetItem(STORAGE_KEYS.MATERIAL_SERVANT_RESULT, JSON.stringify(result)).ok) {
+      // 同じ画面の読み手に知らせる（同期の対象外のキーなので未保存の変更にはならない）
+      window.dispatchEvent(
+        new CustomEvent('ls-sync', { detail: { key: STORAGE_KEYS.MATERIAL_SERVANT_RESULT } })
+      )
+    }
     router.push('/material/result')
   }
 

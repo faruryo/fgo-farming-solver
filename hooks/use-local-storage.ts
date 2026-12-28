@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { safeGetItem, safeSetItem } from '../lib/storage/safe-storage'
 
 /**
  * `onGet` 用。保存値が object（配列を除く）でなければ空の object として読む。
@@ -27,6 +28,16 @@ export const itemCountsOrEmpty = <V extends string | number = string | number>(i
       typeof v === 'number' ? Number.isFinite(v) : typeof v === 'string' && Number.isFinite(Number(v))
     )
   ) as Record<string, V>
+
+const shouldIgnoreStorageEvent = (e: Event, key: string): boolean => {
+  if (e instanceof CustomEvent && e.type === 'ls-sync') {
+    return (e.detail as { key?: string })?.key !== key
+  }
+  if (e instanceof StorageEvent) {
+    return e.key !== null && e.key !== key
+  }
+  return false
+}
 
 export const useLocalStorage = <T>(
   key: string,
@@ -58,6 +69,10 @@ export const useLocalStorage = <T>(
 
   const stateRef = useRef(state)
   stateRef.current = state
+  const initialStateRef = useRef(initialState)
+  useEffect(() => {
+    initialStateRef.current = initialState
+  })
   const editedRef = useRef(false)
   const lazyWrite = options?.lazyWrite
 
@@ -66,8 +81,9 @@ export const useLocalStorage = <T>(
     if (!options?.onGet) return parsed
     const obj = options.onGet(parsed)
     if (options.repairOnGet && JSON.stringify(obj) !== JSON.stringify(parsed)) {
-      localStorage.setItem(key, JSON.stringify(obj))
-      window.dispatchEvent(new CustomEvent('ls-sync', { detail: { key, derived: true } }))
+      if (safeSetItem(key, JSON.stringify(obj)).ok) {
+        window.dispatchEvent(new CustomEvent('ls-sync', { detail: { key, derived: true } }))
+      }
     }
     return obj
   }
@@ -76,7 +92,7 @@ export const useLocalStorage = <T>(
   useEffect(() => {
     if (!options?.useInitial) {
       try {
-        const json = localStorage.getItem(key)
+        const json = safeGetItem(key)
         if (json) setState(parseStored(json))
       } catch (e) {
         console.error(e)
@@ -92,13 +108,13 @@ export const useLocalStorage = <T>(
     if (!isInitialized || options?.useInitial) return
     if (lazyWrite && !editedRef.current) return
     const json = JSON.stringify(state)
-    const oldJson = localStorage.getItem(key)
+    const oldJson = safeGetItem(key)
     if (json !== oldJson) {
-      localStorage.setItem(key, json)
+      const { ok } = safeSetItem(key, json)
       // Persisting a missing key's default value is initialization, not a user
       // edit. Reporting it as dirty can turn a fresh device's safe cloud restore
       // into a false conflict. Later writes still emit the normal sync signal.
-      if (oldJson !== null || lazyWrite) {
+      if (ok && (oldJson !== null || lazyWrite)) {
         window.dispatchEvent(new CustomEvent('ls-sync', { detail: { key } }))
       }
     }
@@ -108,19 +124,22 @@ export const useLocalStorage = <T>(
   useEffect(() => {
     if (options?.useInitial) return
     const handleUpdate = (e: Event) => {
-      if (e instanceof CustomEvent && e.type === 'ls-sync') {
-        if ((e.detail as { key?: string })?.key !== key) return
-      }
-      const json = localStorage.getItem(key)
-      if (json) {
-        try {
-          const obj = parseStored(json)
-          if (JSON.stringify(obj) !== JSON.stringify(stateRef.current)) {
-            setState(obj)
-          }
-        } catch (e) {
-          console.error(e)
+      if (shouldIgnoreStorageEvent(e, key)) return
+      const json = safeGetItem(key)
+      if (json === null) {
+        if (JSON.stringify(initialStateRef.current) !== JSON.stringify(stateRef.current)) {
+          setState(initialStateRef.current)
         }
+        return
+      }
+      if (!json) return
+      try {
+        const obj = parseStored(json)
+        if (JSON.stringify(obj) !== JSON.stringify(stateRef.current)) {
+          setState(obj)
+        }
+      } catch (err) {
+        console.error(err)
       }
     }
     window.addEventListener('ls-sync', handleUpdate)

@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { useLocalStorage } from './use-local-storage'
 import { STORAGE_KEYS } from '../lib/constants/storage-keys'
+import { safeSetItem } from '../lib/storage/safe-storage'
 
 /**
  * 周回対象クエスト選択の永続化ロジック。
@@ -84,10 +85,11 @@ export const useExcludedQuests = (
     }
     const json = JSON.stringify(checkedQuests)
     if (localStorage.getItem(STORAGE_KEYS.QUESTS) !== json) {
-      localStorage.setItem(STORAGE_KEYS.QUESTS, json)
-      window.dispatchEvent(
-        new CustomEvent('ls-sync', { detail: { key: STORAGE_KEYS.QUESTS } })
-      )
+      if (safeSetItem(STORAGE_KEYS.QUESTS, json).ok) {
+        window.dispatchEvent(
+          new CustomEvent('ls-sync', { detail: { key: STORAGE_KEYS.QUESTS } })
+        )
+      }
     }
   }, [checkedQuests])
 
