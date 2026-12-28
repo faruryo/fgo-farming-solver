@@ -856,15 +856,17 @@ describe('planShopCurrencies', () => {
   it('Event 80429: 複数スロットの交換所通貨を合算して最小 AP 周回を求める', () => {
     const event80429 = (eventsJson as { events: EventPlannerEvent[] }).events.find((e) => e.id === 80429)
     if (!event80429) throw new Error('Event 80429 not found in mocks/events.json')
-    // 94083601 (からくりプロテクター): 第三関門 サーチ・ザ・ボール (94083716, AP35) が
-    // 20.1615 + 12 = 32.1615/周 (≈0.919/AP) で AP 効率最良 → ceil(360 / 32.1615) = 12 周
+    // 94083601 (からくりプロテクター): 第三関門 急の関所・王者の道 (94083721, AP40) が
+    // 25.521 + 10.5015 = 36.0225/周 で ceil(360 / 36.0225) = 10 周 = 400 AP
+    // (94083716 は AP35・32.1615/周 で 12 周 = 420 AP のため整数 AP では 94083721 が最良)
     const result = plannedResult(event80429, new Map([[94083601, 360]]))
     expect(result.quests).toHaveLength(1)
-    expect(result.quests[0].id).toBe('94083716')
-    expect(result.quests[0].lap).toBe(12)
-    expect(result.items.find((i) => i.id === '94083601')?.count).toBe(Math.round((20.1615 + 12) * 12))
+    expect(result.quests[0].id).toBe('94083721')
+    expect(result.quests[0].lap).toBe(10)
+    expect(result.total_ap).toBe(400)
+    expect(result.items.find((i) => i.id === '94083601')?.count).toBe(Math.round((25.521 + 10.5015) * 10))
     expect(result.drop_rates).toHaveLength(1)
-    expect(result.drop_rates[0].drop_rate).toBeCloseTo(20.1615 + 12, 10)
+    expect(result.drop_rates[0].drop_rate).toBeCloseTo(25.521 + 10.5015, 10)
   })
 })
 
