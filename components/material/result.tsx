@@ -23,6 +23,7 @@ import {
   buildSolveParams,
   toStockItemLike,
 } from '../../lib/farming/build-solve-params'
+import { useStormPodBudget } from '../../hooks/use-storm-pod-budget'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 import { useRequiredMaterials } from '../../hooks/use-required-materials'
 import { sumClassScoreMaterials } from '../../lib/class-score/sum'
@@ -40,6 +41,10 @@ import {
 } from '@/components/ui/dialog'
 import { StockTargetSettings } from '../common/StockTargetSettings'
 import { FarmingPurposeSelector } from '../common/FarmingPurposeSelector'
+import {
+  StormPodBudgetControl,
+  StormPodBudgetStatusBadge,
+} from '../common/StormPodBudgetControl'
 import { PossessionImportDialog } from '../common/possession-import/PossessionImportDialog'
 import { MaterialSelectionAdvisor } from './material-selection-advisor'
 
@@ -380,6 +385,8 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
     [trackedItems, amounts, possession, purpose],
   )
 
+  const { maxPods, setMaxPods } = useStormPodBudget()
+
   const {
     needsItemTarget,
     needsQuestSelection,
@@ -394,6 +401,7 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
         resolvedStockBuffer,
         items,
         checkedQuests,
+        maxPods,
       }),
     [
       solverItems,
@@ -403,6 +411,7 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
       resolvedStockBuffer,
       items,
       checkedQuests,
+      maxPods,
     ],
   )
 
@@ -760,6 +769,18 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
                   onExpand={onExpandQuests}
                 />
               </div>
+            </CollapsibleSection>
+          </div>
+
+          <div className="c-mat-section">
+            <CollapsibleSection
+              id="storm-pod-budget"
+              defaultOpen
+              headerClassName="text-[var(--gold)]"
+              title={t('farming:storm-pod-budget-section', 'ストーム・ポッドの上限')}
+              badge={<StormPodBudgetStatusBadge maxPods={maxPods} />}
+            >
+              <StormPodBudgetControl maxPods={maxPods} onChange={setMaxPods} />
             </CollapsibleSection>
           </div>
 

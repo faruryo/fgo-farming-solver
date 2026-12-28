@@ -22,7 +22,9 @@ import { CheckboxTree } from '../common/checkbox-tree'
 import { PageHeader } from '../common/page-header'
 import { ItemFieldset } from './item-fieldset'
 import { ResetAlertDialog } from './reset-alert-dialog'
+import { StormPodBudgetFieldset } from './StormPodBudgetFieldset'
 import { parseRecord } from '../../lib/cloud-sync/parse'
+import { useStormPodBudget } from '../../hooks/use-storm-pod-budget'
 
 export type FarmingIndexProps = {
   items: Localized<Item>[]
@@ -119,6 +121,7 @@ export const Index = ({ items, quests }: FarmingIndexProps) => {
       onGet: (val: unknown) => (typeof val === 'boolean' ? val : true),
     }
   )
+  const { maxPods, setMaxPods } = useStormPodBudget()
 
   useEffect(() => {
     if (!searchParams) return
@@ -163,6 +166,9 @@ export const Index = ({ items, quests }: FarmingIndexProps) => {
           fields: 'id',
           isPublic: String(isPublic),
         })
+        if (maxPods !== null) {
+          params.set('maxPods', String(maxPods))
+        }
         await submitSolve(params, router, status === 'authenticated')
       } catch (e) {
         console.error('[farming] solve submission failed:', e)
@@ -170,13 +176,14 @@ export const Index = ({ items, quests }: FarmingIndexProps) => {
         setIsLoading.off()
       }
     },
-    [checkedQuests, defaultPublic, itemCounts, router, setIsLoading, status]
+    [checkedQuests, defaultPublic, itemCounts, maxPods, router, setIsLoading, status]
   )
 
   const onReset = useCallback(() => {
     setItemCounts(initialItemCounts)
     setCheckedQuests(questIds)
-  }, [initialItemCounts, questIds, setCheckedQuests, setItemCounts])
+    setMaxPods(null)
+  }, [initialItemCounts, questIds, setCheckedQuests, setItemCounts, setMaxPods])
 
   const handleItemChange = useCallback(
     (event: React.FormEvent<HTMLInputElement>) => {
@@ -236,6 +243,7 @@ export const Index = ({ items, quests }: FarmingIndexProps) => {
                 />
               </div>
             </fieldset>
+            <StormPodBudgetFieldset maxPods={maxPods} onChange={setMaxPods} />
             <fieldset style={{ width: '100%' }}>
               <legend className="c-settings-section-label mb-4 flex">
                 {t('farming-result-visibility-section', '計算結果の公開設定')}

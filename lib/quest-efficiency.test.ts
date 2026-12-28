@@ -670,3 +670,88 @@ describe('buildNeedByApiItemId', () => {
     ).toEqual({})
   })
 })
+
+describe('computeQuestEfficiency: excludePodQuests と bestEffByItem 再正規化', () => {
+  const podFilterDrops: Drops = {
+    items: [
+      {
+        id: 'g',
+        atlasId: 1,
+        category: '金素材',
+        largeCategory: '強化素材',
+        name: 'gold',
+        shortName: 'g',
+      },
+      {
+        id: 's',
+        atlasId: 2,
+        category: '銀素材',
+        largeCategory: '強化素材',
+        name: 'silver',
+        shortName: 's',
+      },
+    ],
+    quests: [
+      { id: 'oc1', section: 'OC', area: 'オーディール・コール', name: '白紙化地球', ap: 40 },
+      { id: 'gd1', section: 'GD', area: '冠位研鑽戦〔剣〕', name: '研鑽戦VII', ap: 40 },
+      { id: 'fq1', section: 'Free', area: '冬木', name: '未確認座標', ap: 20 },
+      { id: 'fq2', section: 'Free', area: 'オルレアン', name: 'ティエール', ap: 20 },
+    ],
+    drop_rates: [
+      { quest_id: 'oc1', item_id: 'g', drop_rate: 2.0 },
+      { quest_id: 'gd1', item_id: 'g', drop_rate: 1.6 },
+      { quest_id: 'fq1', item_id: 'g', drop_rate: 0.4 },
+      { quest_id: 'fq2', item_id: 'g', drop_rate: 0.2 },
+      { quest_id: 'fq2', item_id: 's', drop_rate: 0.5 },
+    ],
+    campaigns: [],
+  }
+
+  it('excludePodQuests=true でポッドクエストを除き最良フリークエストの relativeEff が 1 になる', () => {
+    const withPods = computeQuestEfficiency(podFilterDrops, {
+      purpose: 'all',
+      excludePodQuests: false,
+    })
+    const fq1WithPods = withPods.find((q) => q.questId === 'fq1')
+    expect(fq1WithPods?.contributions[0]?.relativeEff).toBeCloseTo(0.4, 5)
+
+    const withoutPods = computeQuestEfficiency(podFilterDrops, {
+      purpose: 'all',
+      excludePodQuests: true,
+    })
+    expect(withoutPods.map((q) => q.questId)).not.toContain('oc1')
+    expect(withoutPods.map((q) => q.questId)).not.toContain('gd1')
+    const fq1WithoutPods = withoutPods.find((q) => q.questId === 'fq1')
+    expect(fq1WithoutPods?.contributions[0]?.relativeEff).toBeCloseTo(1, 5)
+  })
+
+  it('podFreeQuestIds に含まれるポッドクエストは excludePodQuests=true でも除外されない', () => {
+    const res = computeQuestEfficiency(podFilterDrops, {
+      purpose: 'all',
+      excludePodQuests: true,
+      podFreeQuestIds: new Set(['gd1']),
+    })
+    expect(res.map((q) => q.questId)).toContain('gd1')
+    expect(res.map((q) => q.questId)).not.toContain('oc1')
+    const gd1 = res.find((q) => q.questId === 'gd1')
+    expect(gd1?.contributions[0]?.relativeEff).toBeCloseTo(1, 5)
+  })
+
+  it('excludePodQuests=true でも training / reserve の未入力所持数境界を維持する', () => {
+    const training = computeQuestEfficiency(podFilterDrops, {
+      purpose: 'training',
+      goals: { '1': 10 },
+      possession: {},
+      excludePodQuests: true,
+    })
+    expect(training.find((q) => q.questId === 'fq1')?.score).toBeGreaterThan(0)
+
+    const reserve = computeQuestEfficiency(podFilterDrops, {
+      purpose: 'reserve',
+      goals: { '1': 10 },
+      possession: {},
+      excludePodQuests: true,
+    })
+    expect(reserve.find((q) => q.questId === 'fq1')?.score).toBe(0)
+  })
+})

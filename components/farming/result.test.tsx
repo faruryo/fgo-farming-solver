@@ -271,4 +271,115 @@ describe('components/farming/result Page', () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
+
+  it('displays Storm Pod count, estimated days, and pod indicator for pod quests (including legacy results without total_pods)', () => {
+    const legacyPodResult = {
+      ...mockResult,
+      quests: [
+        {
+          id: 'OC01',
+          section: 'OC',
+          area: 'オーディール・コール',
+          name: '白紙化地球クエスト',
+          ap: 40,
+          lap: 9,
+        },
+      ],
+      drop_rates: [
+        {
+          quest_id: 'OC01',
+          quest_name: '白紙化地球クエスト',
+          item_id: '100',
+          item_name: '灯火の焔',
+          drop_rate: 1.0,
+        },
+      ],
+      total_ap: 360,
+      total_lap: 9,
+      params: { objective: 'ap', items: { '100': 9 }, quests: ['OC01'] },
+    }
+    render(
+      <Page
+        legacyResult={legacyPodResult}
+        createdAt="2026-09-27T00:00:00.000Z"
+        isOwner={false}
+        isPublic={true}
+        resultId="res-legacy-pod"
+      />
+    )
+
+    expect(screen.getByText('ポッド消費')).toBeInTheDocument()
+    expect(screen.getByText('目安日数')).toBeInTheDocument()
+    expect(screen.getByLabelText('ポッド消費')).toBeInTheDocument()
+  })
+
+  it('displays rounding notice when pod_budget_exceeded_by_rounding is true', () => {
+    const roundingResult = {
+      ...mockResult,
+      quests: [
+        {
+          id: 'OC01',
+          section: 'OC',
+          area: 'オーディール・コール',
+          name: '白紙化地球クエスト',
+          ap: 40,
+          lap: 4,
+        },
+      ],
+      drop_rates: [
+        {
+          quest_id: 'OC01',
+          quest_name: '白紙化地球クエスト',
+          item_id: '100',
+          item_name: '灯火の焔',
+          drop_rate: 1.0,
+        },
+      ],
+      total_ap: 160,
+      total_lap: 4,
+      total_pods: 4,
+      pod_budget_exceeded_by_rounding: true,
+      params: { objective: 'ap', items: { '100': 4 }, quests: ['OC01'], maxPods: 3 },
+    }
+    render(
+      <Page
+        legacyResult={roundingResult}
+        createdAt="2026-09-27T00:00:00.000Z"
+        isOwner={false}
+        isPublic={true}
+        resultId="res-rounding"
+      />
+    )
+
+    expect(
+      screen.getByText('周回数の切り上げによりポッド消費が上限を超えています')
+    ).toBeInTheDocument()
+    expect(screen.getByText('ポッド上限 3個')).toBeInTheDocument()
+  })
+
+  it('displays Storm Pod budget guidance when empty result has maxPods=0', () => {
+    const emptyPodResult = {
+      ...mockResult,
+      items: [],
+      quests: [],
+      drop_rates: [],
+      total_ap: 0,
+      total_lap: 0,
+      total_pods: 0,
+      params: { objective: 'ap', items: { '100': 5 }, quests: ['OC01'], maxPods: 0 },
+    }
+    render(
+      <Page
+        legacyResult={emptyPodResult}
+        createdAt="2026-09-27T00:00:00.000Z"
+        isOwner={false}
+        isPublic={true}
+        resultId="res-empty-pod"
+      />
+    )
+
+    expect(
+      screen.getByText('ストーム・ポッドの上限により周回計画を組めませんでした')
+    ).toBeInTheDocument()
+  })
 })

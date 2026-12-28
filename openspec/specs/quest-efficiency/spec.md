@@ -361,3 +361,19 @@
 #### Scenario: 所持十分なら達成間近から外れる
 - **WHEN** ある目標素材の所持数が目標以上になった
 - **THEN** その素材は達成間近の候補から外れる
+
+### Requirement: ストーム・ポッド消費クエストの除外フィルタ
+
+システムは、クエスト効率計算および `/quests` のフィルターポップオーバーにおいて、ストーム・ポッドを消費するクエストを除外する切り替え（`excludePodQuests`、既定 OFF、端末保存）を提供しなければならない (SHALL)。除外が有効なとき、アクティブなポッド無料期間に含まれるクエスト（`podFreeQuestIds`）を除くポッド消費クエストを `bestEffByItem` 算出前に除外し、残りのフリークエスト内で相対効率を `1.0` へ再正規化しなければならない (SHALL)。
+
+#### Scenario: ポッド消費クエスト除外時の再正規化
+
+- **WHEN** `excludePodQuests: true` で `computeQuestEfficiency` を実行する
+- **THEN** ポッド消費クエスト（`podFreeQuestIds` に含まれるものを除く）は結果に含まれない。
+- **THEN** 各素材の最良効率（`bestEffByItem`）は残りのクエストのみで算出され、各素材の最良フリークエストの `relativeEff` が `1` になる。
+
+#### Scenario: ポッド無料期間中のクエストは除外しない
+
+- **WHEN** `excludePodQuests: true` かつ `podFreeQuestIds` に該当クエスト ID が含まれる
+- **THEN** 当該クエストはポッド消費なしのため除外されず、効率ランキングと `bestEffByItem` に含まれる。
+

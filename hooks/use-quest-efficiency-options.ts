@@ -23,6 +23,11 @@ export const useQuestEfficiencyOptions = () => {
   const [includeBond, setIncludeBond] = useLocalStorage<boolean>(STORAGE_KEYS.QUEST_EFFICIENCY_INCLUDE_BOND, false)
   const [includeExp, setIncludeExp] = useLocalStorage<boolean>(STORAGE_KEYS.QUEST_EFFICIENCY_INCLUDE_EXP, false)
   const [showLowKanni, setShowLowKanni] = useLocalStorage<boolean>(STORAGE_KEYS.QUEST_EFFICIENCY_SHOW_LOW_KANNI, false)
+  const [excludePodQuests, setExcludePodQuests] = useLocalStorage<boolean>(
+    STORAGE_KEYS.QUEST_EFFICIENCY_EXCLUDE_POD_QUESTS,
+    false,
+    { onGet: (val: unknown) => (typeof val === 'boolean' ? val : false) },
+  )
 
   return {
     possession,
@@ -49,5 +54,7 @@ export const useQuestEfficiencyOptions = () => {
     setIncludeExp,
     showLowKanni,
     setShowLowKanni,
+    excludePodQuests,
+    setExcludePodQuests,
   }
 }
