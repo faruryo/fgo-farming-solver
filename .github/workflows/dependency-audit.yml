@@ -3,7 +3,7 @@ name: Dependency audit
 # Report-only by design:
 # - pnpm audit --prod --json reports the full production dependency advisory inventory,
 #   including moderate/high backlog items tracked incrementally via Dependabot.
-# - Critical production advisories are enforced as a blocking gate in deploy.yml;
+# - Critical production advisories are enforced as a blocking gate in both ci.yml and deploy.yml;
 #   this workflow uploads the full JSON report as an artifact without blocking unrelated PRs.
 #
 # PR 時に全量監査されるため、マージ後の main push 重複実行は行わず PR と週次 cron で担保する。

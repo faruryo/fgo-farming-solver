@@ -4,13 +4,14 @@
 
 ## Required gates
 
-| Gate            | Command                                   | Role                                                        |
-| --------------- | ----------------------------------------- | ----------------------------------------------------------- |
-| Lint errors     | `pnpm run lint`（CI は ratchet が兼ねる） | 新規に許容しない決定的な型・Promise・Hook・構文エラーを拒否 |
-| Warning ratchet | `pnpm run lint:ratchet`                   | 既存負債をファイル・ルール単位で固定し、増加を拒否          |
-| TypeScript      | `pnpm run type-check`                     | `strict` 型検査                                             |
-| Tests           | `pnpm test --run` / `pnpm test:perf`      | 振る舞い・回帰・性能境界                                    |
-| OpenSpec        | 該当change/specのvalidate                 | 製品/runtime挙動を変更する場合だけ仕様と実装を同期          |
+| Gate                        | Command                                    | Role                                                                      |
+| --------------------------- | ------------------------------------------ | ------------------------------------------------------------------------- |
+| Dependency audit (critical) | `pnpm audit --prod --audit-level=critical` | 本番依存の Critical 脆弱性を PR（`ci.yml`）・デプロイ（`deploy.yml`）で拒否 |
+| Lint errors                 | `pnpm run lint`（CI は ratchet が兼ねる）  | 新規に許容しない決定的な型・Promise・Hook・構文エラーを拒否               |
+| Warning ratchet             | `pnpm run lint:ratchet`                    | 既存負債をファイル・ルール単位で固定し、増加を拒否                        |
+| TypeScript                  | `pnpm run type-check`                      | `strict` 型検査                                                           |
+| Tests                       | `pnpm test --run` / `pnpm test:perf`       | 振る舞い・回帰・性能境界                                                  |
+| OpenSpec                    | 該当change/specのvalidate                  | 製品/runtime挙動を変更する場合だけ仕様と実装を同期                        |
 
 lint は Oxlint（`.oxlintrc.json`）で行う。型を使うルールは `oxlint-tsgolint`、sonarjs と security は Oxlint の JS plugins（alpha）で動かすので、`oxlint`・`oxlint-tsgolint` の版は固定し、上げるときは公開から2週間以上たった版を選んで warning ratchet の baseline を作り直す。例外は `.oxlintrc.json` の `overrides` にファイル別allowlistとして理由付きで置く。ソース内の `oxlint-disable`・`eslint-disable`、`@ts-ignore`、`@ts-expect-error` は使わない。Oxlint には ESLint の `noInlineConfig` に当たる設定が無く、disable コメントは機械では拒否されない（使われていない disable コメントだけは `reportUnusedDisableDirectives` でエラーになる）。
 

@@ -19,5 +19,6 @@
     "!.open-next/**",
     "!reports/**"
   ],
-  "ignore": ["types/**/*.d.ts"]
+  "ignore": ["types/**/*.d.ts"],
+  "ignoreDependencies": ["shadcn"]
 }
