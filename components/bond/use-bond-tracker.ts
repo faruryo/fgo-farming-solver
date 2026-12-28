@@ -11,6 +11,7 @@ import { bondIncrement, groupByQuest } from '../../lib/bond/estimate'
 import { plannedLapsByQuest } from '../../lib/bond/plan'
 import { podFreeEndsAtByQuest } from '../../lib/bond/pod-free'
 import { bondQuestCandidates } from '../../lib/bond/quest-candidates'
+import { allocateTeapotRuns } from '../../lib/bond/teapot'
 import {
   defaultBondQuestId,
   emptyBondTrackerState,
@@ -51,6 +52,54 @@ export const newBondEntry = (servant: MaterialCatalogServant, questId: string): 
   measuredQuestId: questId,
 })
 
+const computeBondEstimates = ({
+  entries,
+  servantsById,
+  candidatesByClass,
+  questsById,
+  teapotStock,
+  podFree,
+}: {
+  entries: readonly BondTrackerEntry[]
+  servantsById: ReadonlyMap<number, MaterialCatalogServant>
+  candidatesByClass: ReadonlyMap<string, ReturnType<typeof bondQuestCandidates>>
+  questsById: ReadonlyMap<string, Parameters<typeof estimateEntry>[0]['questsById'] extends ReadonlyMap<string, infer Q> ? Q : never>
+  teapotStock: number | null
+  podFree: NonNullable<Parameters<typeof estimateEntry>[0]['podFree']>
+}) => {
+  const baseCards = entries.map(entry => {
+    const servant = servantsById.get(entry.servantId)
+    const candidates = (servant && candidatesByClass.get(servant.className)) || []
+    const estimate = estimateEntry({ entry, growth: servant?.bondGrowth, candidates, questsById, teapotStock: null, podFree })
+    return { servant, candidates, estimate }
+  })
+  const questInputs = baseCards.map(({ estimate }) => ({
+    questId: estimate.entry.questId,
+    area: estimate.candidate?.quest.area ?? '',
+    effectiveAp: estimate.candidate?.effectiveAp ?? 0,
+    runs: estimate.result?.runs.runsWithoutTeapot ?? null,
+  }))
+  const summary = groupByQuest(questInputs, podFree, teapotStock)
+  if (teapotStock === null) return { cards: baseCards, summary }
+  const teapotByQuest = allocateTeapotRuns(
+    questInputs.map(({ questId, area, effectiveAp, runs }) => ({ questId, area, effectiveAp, runsWithoutTeapot: runs })),
+    teapotStock,
+  )
+  const cards = baseCards.map(({ servant, candidates, estimate: base }) => ({
+    servant,
+    candidates,
+    estimate: estimateEntry({
+      entry: base.entry,
+      growth: servant?.bondGrowth,
+      candidates,
+      questsById,
+      teapotStock: teapotByQuest.get(base.entry.questId) ?? 0,
+      podFree,
+    }),
+  }))
+  return { cards, summary }
+}
+
 export const useBondTracker = (servants: MaterialCatalogServant[] | undefined) => {
   const drops = useDrops()
   const { activeCampaigns, nowSec } = useActiveCampaigns(drops.campaigns)
@@ -75,28 +124,9 @@ export const useBondTracker = (servants: MaterialCatalogServant[] | undefined) =
     () => ({ podFreeEndsAt: podFreeEndsAtByQuest(podFreePeriods, nowSec), nowSec, useApples: state.useApples }),
     [podFreePeriods, nowSec, state.useApples],
   )
-  const cards = useMemo(
-    () =>
-      state.entries.map(entry => {
-        const servant = servantsById.get(entry.servantId)
-        const candidates = (servant && candidatesByClass.get(servant.className)) || []
-        const estimate = estimateEntry({ entry, growth: servant?.bondGrowth, candidates, questsById, teapotStock, podFree })
-        return { servant, candidates, estimate }
-      }),
+  const { cards, summary } = useMemo(
+    () => computeBondEstimates({ entries: state.entries, servantsById, candidatesByClass, questsById, teapotStock, podFree }),
     [state.entries, servantsById, candidatesByClass, questsById, teapotStock, podFree],
-  )
-  const summary = useMemo(
-    () =>
-      groupByQuest(
-        cards.map(({ estimate }) => ({
-          questId: estimate.entry.questId,
-          area: estimate.candidate?.quest.area ?? '',
-          effectiveAp: estimate.candidate?.effectiveAp ?? 0,
-          runs: estimate.result?.runs.runs ?? null,
-        })),
-        podFree,
-      ),
-    [cards, podFree],
   )
   const actions = useBondActions(setState)
   const addServant = (servant: MaterialCatalogServant) =>

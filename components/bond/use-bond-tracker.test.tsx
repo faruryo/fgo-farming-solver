@@ -112,3 +112,62 @@ describe('useBondTracker のポッド無料期間', () => {
     expect(tracker.summary.total).toMatchObject({ runs: 20, ap: 800, pods: 20, freeRuns: 0 })
   })
 })
+
+describe('useBondTracker のティーポット共有配分', () => {
+  const GROWTH = [
+    3000, 9125, 15250, 21375, 27500, 310000, 610000, 930000, 1270000, 1640000, 2730000, 3960000,
+    5320000, 6820000, 8460000, 13460000,
+  ]
+  const servants = [
+    { id: 1, className: 'caster', bondGrowth: GROWTH },
+    { id: 2, className: 'caster', bondGrowth: GROWTH },
+    { id: 3, className: 'caster', bondGrowth: GROWTH },
+  ] as unknown as MaterialCatalogServant[]
+
+  it('複数クエストにまたがる見積もりで所持数を超えず、カードと集計の値が一致する', () => {
+    dashboardResultValue = null
+    dashboardMetaData = null
+    dropQuests = [
+      { id: '190', section: 'Free', area: 'オーディール・コール', name: 'ロシアエリア', ap: 40, bondPoints: 2636 },
+      { id: '191', section: 'Free', area: 'オーディール・コール', name: '東欧エリア', ap: 40, bondPoints: 2636 },
+      { id: '192', section: 'Free', area: 'オーディール・コール', name: 'ハワイエリア', ap: 40, bondPoints: 2636 },
+    ]
+    storedState = {
+      entries: [
+        { servantId: 1, questId: '190', currentLevel: 14, remainingToNext: 300_000, targetLevel: 15, observedPerRun: 0, observedTeapotRun: false, measuredQuestId: '190' },
+        { servantId: 2, questId: '191', currentLevel: 14, remainingToNext: 300_000, targetLevel: 15, observedPerRun: 0, observedTeapotRun: false, measuredQuestId: '191' },
+        { servantId: 3, questId: '192', currentLevel: 14, remainingToNext: 300_000, targetLevel: 15, observedPerRun: 0, observedTeapotRun: false, measuredQuestId: '192' },
+      ],
+      teapot: { enabled: true, stock: 20 },
+      useApples: false,
+    }
+    const tracker = renderHook(() => useBondTracker(servants)).result.current
+    expect(tracker.summary.total).toMatchObject({ runs: 322, ap: 12_880, pods: 322, teapotRuns: 20 })
+    const cardTeapots = tracker.cards.map(c => c.estimate.result?.runs.teapotRuns)
+    const cardRuns = tracker.cards.map(c => c.estimate.result?.runs.runs)
+    expect(cardTeapots).toEqual([20, 0, 0])
+    expect(cardRuns).toEqual([94, 114, 114])
+    expect(tracker.summary.groups.map(g => g.runs)).toEqual(cardRuns)
+  })
+
+  it('同じクエストの2騎にはクエストに割り当てたティーポットを共有して反映する', () => {
+    dashboardResultValue = null
+    dashboardMetaData = null
+    dropQuests = [
+      { id: 'grand', section: 'Free', area: '冠位研鑽戦', name: '〔キャスター〕 Ⅶ', ap: 40, bondPoints: 4748 },
+    ]
+    storedState = {
+      entries: [
+        { servantId: 1, questId: 'grand', currentLevel: 14, remainingToNext: 100_000, targetLevel: 15, observedPerRun: 1000, observedTeapotRun: false, measuredQuestId: 'grand' },
+        { servantId: 2, questId: 'grand', currentLevel: 14, remainingToNext: 40_000, targetLevel: 15, observedPerRun: 1000, observedTeapotRun: false, measuredQuestId: 'grand' },
+      ],
+      teapot: { enabled: true, stock: 60 },
+      useApples: false,
+    }
+    const tracker = renderHook(() => useBondTracker(servants)).result.current
+    // max unboosted is 100 -> 50 teapots allocated to grand
+    expect(tracker.summary.total).toMatchObject({ runs: 50, ap: 2000, pods: 50, teapotRuns: 50 })
+    expect(tracker.cards[0]?.estimate.result?.runs).toEqual({ runs: 50, runsWithoutTeapot: 100, teapotRuns: 50 })
+    expect(tracker.cards[1]?.estimate.result?.runs).toEqual({ runs: 20, runsWithoutTeapot: 40, teapotRuns: 20 })
+  })
+})
