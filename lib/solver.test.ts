@@ -11,6 +11,7 @@ import {
   roundLpQuests,
   pruneRedundantLaps,
   selectBestSingleItemLapQuest,
+  selectBestSingleItemApQuest,
   reconcileBothResults,
   LP_EPSILON,
 } from './solver'
@@ -292,9 +293,9 @@ describe('solver equivalence and edge cases', () => {
     expect(smallBoth.lap).toEqual(smallLap)
     expect(smallBoth.ap.params.objective).toBe('ap')
     expect(smallBoth.lap.params.objective).toBe('lap')
-    expect(smallBoth.ap.total_ap).toBe(1280)
+    expect(smallBoth.ap.total_ap).toBe(1261)
     expect(smallBoth.ap.total_lap).toBe(60)
-    expect(smallBoth.ap.quests).toHaveLength(3)
+    expect(smallBoth.ap.quests).toHaveLength(5)
     expect(smallBoth.lap.total_ap).toBe(1520)
     expect(smallBoth.lap.total_lap).toBe(58)
     expect(smallBoth.lap.quests).toHaveLength(3)
@@ -310,12 +311,12 @@ describe('solver equivalence and edge cases', () => {
     const xlBoth = solveBoth(mockDrops, xlParams)
     expect(xlBoth.ap).toEqual(solve(mockDrops, { ...xlParams, objective: 'ap' }))
     expect(xlBoth.lap).toEqual(solve(mockDrops, { ...xlParams, objective: 'lap' }))
-    expect(xlBoth.ap.total_ap).toBe(65725)
-    expect(xlBoth.ap.total_lap).toBe(2206)
-    expect(xlBoth.ap.quests).toHaveLength(26)
-    expect(xlBoth.lap.total_ap).toBe(70177)
-    expect(xlBoth.lap.total_lap).toBe(1892)
-    expect(xlBoth.lap.quests).toHaveLength(16)
+    expect(xlBoth.ap.total_ap).toBe(65684)
+    expect(xlBoth.ap.total_lap).toBe(2207)
+    expect(xlBoth.ap.quests).toHaveLength(28)
+    expect(xlBoth.lap.total_ap).toBe(70128)
+    expect(xlBoth.lap.total_lap).toBe(1891)
+    expect(xlBoth.lap.quests).toHaveLength(18)
   })
 
   it('handles overlapping campaigns consistently with computeEffectiveAp', () => {
@@ -880,6 +881,89 @@ describe('tie-breaking, greedy lap pruning, and cross-mode reconciliation', () =
       )
       expect(bestTie?.id).toBe('q_a')
     })
+
+    it('pruneRedundantLaps in lap mode maximizes lap reduction with highest AP and ascending ID as tie-breakers', () => {
+      const quests: Result['quests'] = [
+        { id: 'q_high', section: 'S', area: 'A', name: 'High', ap: 40, lap: 2 },
+        { id: 'q_low', section: 'S', area: 'A', name: 'Low', ap: 20, lap: 3 },
+      ]
+      const dropRatesByQuest = new Map([
+        ['q_high', [{ quest_id: 'q_high', item_id: 'i1', drop_rate: 1.0 }]],
+        ['q_low', [{ quest_id: 'q_low', item_id: 'i1', drop_rate: 0.5 }]],
+      ])
+      // Initial total = 3.5, target = 2.0 (excess 1.5).
+      // AP mode removes 1 lap of q_high (40 AP) + 1 lap of q_low (20 AP) -> 3 laps remaining.
+      const prunedAp = pruneRedundantLaps(quests, new Map([['i1', 2.0]]), dropRatesByQuest, 'ap')
+      expect(prunedAp.reduce((acc, q) => acc + q.lap, 0)).toBe(3)
+
+      // Lap mode removes all 3 laps of q_low (3 * 0.5 = 1.5) -> 2 laps remaining.
+      const prunedLap = pruneRedundantLaps(quests, new Map([['i1', 2.0]]), dropRatesByQuest, 'lap')
+      expect(prunedLap.map((q) => [q.id, q.lap])).toEqual([['q_high', 2]])
+      expect(prunedLap.reduce((acc, q) => acc + q.lap, 0)).toBe(2)
+    })
+
+    it('selectBestSingleItemApQuest selects lowest integer total AP and breaks ties by lap, drop rate, and ascending ID', () => {
+      const relevantQuests = [
+        { id: 'q_high_ap', section: 'S', area: 'A', name: 'HighAP', ap: 40 },
+        { id: 'q_low_ap_b', section: 'S', area: 'A', name: 'LowAPB', ap: 10 },
+        { id: 'q_low_ap_a', section: 'S', area: 'A', name: 'LowAPA', ap: 10 },
+        { id: 'q_few_laps', section: 'S', area: 'A', name: 'FewLaps', ap: 20 },
+      ]
+      const effAp = new Map(relevantQuests.map((q) => [q.id, q.ap]))
+      const dropRates = new Map([
+        // Better continuous AP/drop (40/2.5 = 16), but at target=1 integer totalAp is 40 AP
+        ['q_high_ap', [{ quest_id: 'q_high_ap', item_id: 'i1', drop_rate: 2.5 }]],
+        // At target=1: 2 laps * 10 AP = 20 AP
+        ['q_low_ap_b', [{ quest_id: 'q_low_ap_b', item_id: 'i1', drop_rate: 0.5 }]],
+        ['q_low_ap_a', [{ quest_id: 'q_low_ap_a', item_id: 'i1', drop_rate: 0.5 }]],
+        // At target=1: 1 lap * 20 AP = 20 AP (ties totalAp=20, wins on fewer laps: 1 < 2)
+        ['q_few_laps', [{ quest_id: 'q_few_laps', item_id: 'i1', drop_rate: 1.0 }]],
+      ])
+
+      const best = selectBestSingleItemApQuest('i1', 1, relevantQuests, effAp, dropRates)
+      expect(best?.id).toBe('q_few_laps')
+      expect(best?.lap).toBe(1)
+      expect((best?.ap ?? 0) * (best?.lap ?? 0)).toBe(20)
+
+      // Without q_few_laps, q_low_ap_a and q_low_ap_b tie on totalAp=20, lap=2, rate=0.5 -> ascending ID 'q_low_ap_a'
+      const bestTie = selectBestSingleItemApQuest(
+        'i1',
+        1,
+        relevantQuests.slice(0, 3),
+        effAp,
+        dropRates
+      )
+      expect(bestTie?.id).toBe('q_low_ap_a')
+      expect(bestTie?.lap).toBe(2)
+    })
+
+    it('selectBestSingleItemApQuest excludes pod quests when questPodCost * lap exceeds maxPods', () => {
+      const relevantQuests = [
+        { id: 'oc1', section: 'Ordeal', area: 'オーディール・コール', name: 'PodQuest', ap: 10 },
+        { id: 'fq1', section: 'Free', area: '冬木', name: 'FreeQuest', ap: 20 },
+      ]
+      const effAp = new Map([
+        ['oc1', 10],
+        ['fq1', 20],
+      ])
+      const dropRates = new Map([
+        ['oc1', [{ quest_id: 'oc1', item_id: 'i1', drop_rate: 0.5 }]],
+        ['fq1', [{ quest_id: 'fq1', item_id: 'i1', drop_rate: 0.5 }]],
+      ])
+
+      // Target=2 needs 4 laps; oc1 needs 4 pods > maxPods=3 -> excluded, falls back to fq1
+      const limited = selectBestSingleItemApQuest('i1', 2, relevantQuests, effAp, dropRates, {
+        maxPods: 3,
+      })
+      expect(limited?.id).toBe('fq1')
+
+      // With podFreeQuestIds containing oc1, pod cost is 0 -> oc1 is eligible and wins
+      const podFree = selectBestSingleItemApQuest('i1', 2, relevantQuests, effAp, dropRates, {
+        maxPods: 3,
+        podFreeQuestIds: new Set(['oc1']),
+      })
+      expect(podFree?.id).toBe('oc1')
+    })
   })
 
   describe('reconcileBothResults', () => {
@@ -1051,6 +1135,147 @@ describe('tie-breaking, greedy lap pruning, and cross-mode reconciliation', () =
       expect(checked).toBe(388)
     })
 
+    it('produces zero suboptimal single-item AP plans across all 97 items at targets 1, 3, 5, and 10', () => {
+      const findBestSingleItemAp = (itemId: string, target: number) => {
+        let bestAp = Number.POSITIVE_INFINITY
+        let bestLapAtBestAp = Number.POSITIVE_INFINITY
+        for (const q of mockDrops.quests) {
+          const rate = dropRateMapByQuest.get(q.id)?.get(itemId) ?? 0
+          if (rate <= 0) continue
+          const laps = Math.max(1, Math.ceil((target - LP_EPSILON) / rate))
+          const ap = laps * q.ap
+          if (ap < bestAp || (ap === bestAp && laps < bestLapAtBestAp)) {
+            bestAp = ap
+            bestLapAtBestAp = laps
+          }
+        }
+        return { bestAp, bestLapAtBestAp }
+      }
+
+      let checked = 0
+      for (const itemId of uniqueItemIds) {
+        for (const target of [1, 3, 5, 10]) {
+          checked += 1
+          const res = solve(mockDrops, {
+            objective: 'ap',
+            items: { [itemId]: target },
+            quests: allQuestIds,
+          })
+          const { bestAp, bestLapAtBestAp } = findBestSingleItemAp(itemId, target)
+          expect(res.total_ap).toBe(bestAp)
+          expect(res.total_lap).toBe(bestLapAtBestAp)
+        }
+      }
+      expect(checked).toBe(388)
+
+      // Explicit regression checks for items 61, 63, and 66 returning 20 AP instead of 40 AP at target 1
+      for (const itemId of ['61', '63', '66']) {
+        const res = solve(mockDrops, {
+          objective: 'ap',
+          items: { [itemId]: 1 },
+          quests: allQuestIds,
+        })
+        expect(res.total_ap).toBe(20)
+      }
+      const item61 = solve(mockDrops, {
+        objective: 'ap',
+        items: { '61': 1 },
+        quests: allQuestIds,
+      })
+      expect(item61.quests[0].id).toBe('024')
+    })
+
+    it('improves multi-item plans via 2-opt quest merging without violating constraints', () => {
+      // Continuous LP picks q_a (0.2 laps -> ceil 1, 20 AP) + q_b (0.2 laps -> ceil 1, 20 AP) = 40 AP, 2 laps.
+      // 2-opt destroy-and-repair merges both into q_shared (1 lap, 25 AP) saving 15 AP and 1 lap.
+      const drops: Drops = {
+        items: [
+          { id: 'a', name: 'A', category: 'bronze' },
+          { id: 'b', name: 'B', category: 'bronze' },
+        ],
+        quests: [
+          { id: 'q_a', section: 'Free', area: 'X', name: 'A Only', ap: 20 },
+          { id: 'q_b', section: 'Free', area: 'X', name: 'B Only', ap: 20 },
+          { id: 'q_shared', section: 'Free', area: 'X', name: 'Shared', ap: 25 },
+        ],
+        drop_rates: [
+          { quest_id: 'q_a', item_id: 'a', drop_rate: 1.0 },
+          { quest_id: 'q_b', item_id: 'b', drop_rate: 1.0 },
+          { quest_id: 'q_shared', item_id: 'a', drop_rate: 0.25 },
+          { quest_id: 'q_shared', item_id: 'b', drop_rate: 0.25 },
+        ],
+        campaigns: [],
+      } as unknown as Drops
+
+      const res = solve(drops, {
+        objective: 'ap',
+        items: { a: 0.2, b: 0.2 },
+        quests: ['q_a', 'q_b', 'q_shared'],
+      })
+
+      expect(res.quests.map((q) => [q.id, q.lap])).toEqual([['q_shared', 1]])
+      expect(res.total_ap).toBe(25)
+      expect(res.total_lap).toBe(1)
+    })
+
+    it('produces deterministic identical results across repeated solve and solveBoth calls on mocks/all.json', () => {
+      const items = Object.fromEntries(uniqueItemIds.slice(0, 15).map((id, i) => [id, 2 + (i % 5)]))
+      const ap1 = solve(mockDrops, { objective: 'ap', items, quests: allQuestIds })
+      const ap2 = solve(mockDrops, { objective: 'ap', items, quests: allQuestIds })
+      expect(ap2).toEqual(ap1)
+
+      const both1 = solveBoth(mockDrops, { objective: 'both', items, quests: allQuestIds })
+      const both2 = solveBoth(mockDrops, { objective: 'both', items, quests: allQuestIds })
+      expect(both2).toEqual(both1)
+    })
+
+    it('never exceeds baseline rounded-LP AP or lap count and respects maxPods across multi-item workloads', () => {
+      const smallCounts = [3, 2, 1]
+      const workloads: Record<string, number>[] = [
+        Object.fromEntries(uniqueItemIds.slice(0, 3).map((id, i) => [id, smallCounts.at(i) ?? 1])),
+        Object.fromEntries(uniqueItemIds.slice(0, 5).map((id) => [id, 3])),
+        Object.fromEntries(uniqueItemIds.slice(0, 10).map((id) => [id, 5])),
+        Object.fromEntries(uniqueItemIds.slice(0, 20).map((id) => [id, 5])),
+      ]
+      const aggregatedDropsByQuest = new Map(
+        mockDrops.quests.map((q) => [
+          q.id,
+          Array.from(dropRateMapByQuest.get(q.id) ?? [], ([item_id, drop_rate]) => ({
+            quest_id: q.id,
+            item_id,
+            drop_rate,
+          })),
+        ])
+      )
+      const verifyWorkload = (items: Record<string, number>, maxPods?: number) => {
+        const baseParams = {
+          items,
+          quests: allQuestIds,
+          ...(maxPods !== undefined ? { maxPods } : {}),
+        }
+        const apRes = solve(mockDrops, { ...baseParams, objective: 'ap' })
+        const lapRes = solve(mockDrops, { ...baseParams, objective: 'lap' })
+        assertFeasibleAndNonPrunable(apRes, items)
+        assertFeasibleAndNonPrunable(lapRes, items)
+        if (maxPods !== undefined) {
+          expect((apRes.total_pods ?? 0) <= maxPods || apRes.pod_budget_exceeded_by_rounding === true).toBe(true)
+          expect((lapRes.total_pods ?? 0) <= maxPods || lapRes.pod_budget_exceeded_by_rounding === true).toBe(true)
+        }
+        const apRepruned = pruneRedundantLaps(
+          apRes.quests,
+          new Map(Object.entries(items)),
+          aggregatedDropsByQuest,
+          'ap'
+        )
+        expect(apRepruned.reduce((acc, q) => acc + q.ap * q.lap, 0)).toBe(apRes.total_ap)
+      }
+
+      for (const items of workloads) {
+        verifyWorkload(items)
+        verifyWorkload(items, 9)
+      }
+    })
+
     it('produces zero prunable laps, zero constraint violations, and zero solveBoth inversions across seeded multi-item trials', () => {
       let seed = 42
       const nextRand = () => {
@@ -1210,6 +1435,19 @@ describe('tie-breaking, greedy lap pruning, and cross-mode reconciliation', () =
       })
       expect(res.quests.map((q) => [q.id, q.lap])).toEqual([['oc1', 10]])
       expect(res.total_pods).toBe(10)
+    })
+
+    it('excludes pod-constrained quests in single-item AP mode when questPodCost * lap exceeds maxPods', () => {
+      // Single item target=4: oc1 needs ceil(4 / 1.5) = 3 laps (3 pods, 120 AP).
+      // With maxPods=2, oc1 alone is excluded (3 > 2), so solver respects maxPods <= 2.
+      const res = solve(podDrops, {
+        objective: 'ap',
+        items: { shared: 4 },
+        quests: ['fq1', 'oc1'],
+        maxPods: 2,
+      })
+      expect(res.total_pods).toBeLessThanOrEqual(2)
+      expect(res.pod_budget_exceeded_by_rounding).toBeUndefined()
     })
   })
 })

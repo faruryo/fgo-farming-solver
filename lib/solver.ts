@@ -365,17 +365,75 @@ const buildPruningState = (
   return { constrainedDropsByQuest, totals }
 }
 
+const computeRemovableLaps = (
+  lap: number,
+  relevantDrops: DropRate[],
+  constraints: Map<string, number>,
+  totals: Map<string, number>
+): number => {
+  let removable = lap
+  for (const dr of relevantDrops) {
+    const target = constraints.get(dr.item_id)
+    if (target === undefined) continue
+    const slack = (totals.get(dr.item_id) ?? 0) - target + LP_EPSILON
+    if (slack < dr.drop_rate) return 0
+    const maxForItem = Math.floor(slack / dr.drop_rate)
+    if (maxForItem < removable) removable = maxForItem
+    if (removable <= 0) return 0
+  }
+  return removable
+}
+
+const pickNextLapPruneCandidate = (
+  working: Result['quests'],
+  constrainedDropsByQuest: Map<string, DropRate[]>,
+  constraints: Map<string, number>,
+  totals: Map<string, number>
+): Result['quests'][number] | null => {
+  let best: Result['quests'][number] | null = null
+  let bestRemovable = 0
+  for (const q of working) {
+    if (q.lap <= 0) continue
+    const relevant = constrainedDropsByQuest.get(q.id) ?? []
+    const removable = computeRemovableLaps(q.lap, relevant, constraints, totals)
+    if (removable <= 0) continue
+    const isBetter =
+      best === null ||
+      removable > bestRemovable ||
+      (removable === bestRemovable && q.ap > best.ap) ||
+      (removable === bestRemovable && q.ap === best.ap && compareQuestIds(q.id, best.id) < 0)
+    if (isBetter) {
+      best = q
+      bestRemovable = removable
+    }
+  }
+  return best
+}
+
+const decrementQuestTotals = (
+  relevant: DropRate[],
+  totals: Map<string, number>
+): void => {
+  for (const dr of relevant) {
+    totals.set(dr.item_id, (totals.get(dr.item_id) ?? 0) - dr.drop_rate)
+  }
+}
+
 /**
  * Pure, deterministic greedy lap pruning after `Math.ceil` rounding.
  * Decrements one lap at a time from active quests whenever removing that lap
  * preserves `sum(drop_rate * lap) >= target - LP_EPSILON` for every constrained item.
- * Candidate decrements are ordered by highest effective AP first, breaking ties
- * deterministically by ascending quest ID. Quests whose lap count reaches 0 are dropped.
+ * - In `ap` mode (default): orders candidate decrements by highest effective AP first,
+ *   breaking ties deterministically by ascending quest ID.
+ * - In `lap` mode: prioritizes decrements that maximize removable laps, breaking ties
+ *   by highest effective AP and then ascending quest ID.
+ * Quests whose lap count reaches 0 are dropped.
  */
 export const pruneRedundantLaps = (
   quests: Result['quests'],
   constraints: Map<string, number>,
-  dropRatesByQuest: Map<string, DropRate[]>
+  dropRatesByQuest: Map<string, DropRate[]>,
+  objective: string = 'ap'
 ): Result['quests'] => {
   if (quests.length === 0) return []
 
@@ -386,6 +444,16 @@ export const pruneRedundantLaps = (
     dropRatesByQuest
   )
 
+  if (objective === 'lap') {
+    let next = pickNextLapPruneCandidate(working, constrainedDropsByQuest, constraints, totals)
+    while (next !== null) {
+      next.lap -= 1
+      decrementQuestTotals(constrainedDropsByQuest.get(next.id) ?? [], totals)
+      next = pickNextLapPruneCandidate(working, constrainedDropsByQuest, constraints, totals)
+    }
+    return working.filter((q) => q.lap > 0)
+  }
+
   const priorityOrder = [...working].sort((a, b) =>
     b.ap !== a.ap ? b.ap - a.ap : compareQuestIds(a.id, b.id)
   )
@@ -394,9 +462,7 @@ export const pruneRedundantLaps = (
     const relevant = constrainedDropsByQuest.get(q.id) ?? []
     while (q.lap > 0 && canDecrementQuestLap(relevant, constraints, totals)) {
       q.lap -= 1
-      for (const dr of relevant) {
-        totals.set(dr.item_id, (totals.get(dr.item_id) ?? 0) - dr.drop_rate)
-      }
+      decrementQuestTotals(relevant, totals)
     }
   }
 
@@ -456,6 +522,636 @@ export const selectBestSingleItemLapQuest = (
     ap: bestAp,
     lap: minLap,
   }
+}
+
+type SingleItemPodOptions = {
+  maxPods?: number
+  podFreeQuestIds?: ReadonlySet<string>
+}
+
+const isBetterSingleItemApCandidate = (
+  cand: { totalAp: number; lap: number; rate: number; id: string },
+  best: { totalAp: number; lap: number; rate: number; id: string } | null
+): boolean => {
+  if (best === null) return true
+  if (cand.totalAp !== best.totalAp) return cand.totalAp < best.totalAp
+  if (cand.lap !== best.lap) return cand.lap < best.lap
+  if (cand.rate !== best.rate) return cand.rate > best.rate
+  return compareQuestIds(cand.id, best.id) < 0
+}
+
+/**
+ * Exact integer single-item quest selection for `ap` mode.
+ * Computes exact integer lap counts `Math.ceil((target - LP_EPSILON) / r)` and
+ * total AP `lap * effAp` for every eligible quest with positive drop rate `r`,
+ * respecting `maxPods` when set. Picks lowest `totalAp`, breaking ties by
+ * lowest `lap`, highest `drop_rate`, and ascending quest ID.
+ */
+export const selectBestSingleItemApQuest = (
+  itemId: string,
+  target: number,
+  relevantQuests: Quest[],
+  effectiveApByQuest: Map<string, number>,
+  dropRatesByQuest: Map<string, DropRate[]>,
+  podOptions?: SingleItemPodOptions
+): Result['quests'][number] | null => {
+  const maxPods = podOptions?.maxPods
+  const podFreeQuestIds = podOptions?.podFreeQuestIds
+  let bestQuest: Quest | null = null
+  let bestMeta: { totalAp: number; lap: number; rate: number; id: string; ap: number } | null = null
+
+  for (const q of relevantQuests) {
+    const rate = getQuestItemDropRate(q.id, itemId, dropRatesByQuest)
+    if (rate <= 0) continue
+    const lap = Math.max(1, Math.ceil((target - LP_EPSILON) / rate))
+    if (maxPods !== undefined && questPodCost(q, podFreeQuestIds) * lap > maxPods) continue
+    const effAp = effectiveApByQuest.get(q.id) ?? q.ap
+    const cand = { totalAp: lap * effAp, lap, rate, id: q.id, ap: effAp }
+    if (isBetterSingleItemApCandidate(cand, bestMeta)) {
+      bestQuest = q
+      bestMeta = cand
+    }
+  }
+
+  if (!bestQuest || !bestMeta) return null
+  return {
+    id: bestQuest.id,
+    section: bestQuest.section,
+    area: bestQuest.area,
+    name: bestQuest.name,
+    ap: bestMeta.ap,
+    lap: bestMeta.lap,
+  }
+}
+
+type QuestDropEntry = {
+  questId: string
+  dropRate: number
+}
+
+type RefinementContext = {
+  relevantQuests: Quest[]
+  constraints: Map<string, number>
+  apByQuest: Map<string, number>
+  podCostByQuest: Map<string, number>
+  constrainedDropsByQuest: Map<string, DropRate[]>
+  questsByItem: Map<string, QuestDropEntry[]>
+  objective: string
+  maxPods?: number
+}
+
+type PlanMetrics = {
+  totalAp: number
+  totalLap: number
+  totalPods: number
+}
+
+type PlanState = {
+  laps: Map<string, number>
+  totals: Map<string, number>
+  metrics: PlanMetrics
+}
+
+const MAX_LOCAL_SEARCH_PASSES = 4
+const MAX_LOCAL_SEARCH_REPAIR_STEPS = 12
+const MAX_2OPT_CANDIDATES = 14
+const MAX_2OPT_TRIALS_PER_PASS = 60
+
+const buildRefinementContext = (
+  prepared: PreparedSolveIndex,
+  objective: string,
+  maxPods?: number
+): RefinementContext => {
+  const apByQuest = new Map<string, number>()
+  const podCostByQuest = new Map<string, number>()
+  const constrainedDropsByQuest = new Map<string, DropRate[]>()
+  const questsByItem = new Map<string, QuestDropEntry[]>()
+
+  for (const q of prepared.relevantQuests) {
+    apByQuest.set(q.id, prepared.effectiveApByQuest.get(q.id) ?? q.ap)
+    podCostByQuest.set(q.id, questPodCost(q, prepared.podFreeQuestIds))
+    const drops = prepared.dropRatesByQuest.get(q.id) ?? []
+    const constrained: DropRate[] = []
+    for (const dr of drops) {
+      if (dr.drop_rate <= 0 || !prepared.constraints.has(dr.item_id)) continue
+      constrained.push(dr)
+      let list = questsByItem.get(dr.item_id)
+      if (!list) {
+        list = []
+        questsByItem.set(dr.item_id, list)
+      }
+      list.push({ questId: q.id, dropRate: dr.drop_rate })
+    }
+    constrainedDropsByQuest.set(q.id, constrained)
+  }
+
+  for (const list of questsByItem.values()) {
+    list.sort((a, b) => compareQuestIds(a.questId, b.questId))
+  }
+
+  return {
+    relevantQuests: prepared.relevantQuests,
+    constraints: prepared.constraints,
+    apByQuest,
+    podCostByQuest,
+    constrainedDropsByQuest,
+    questsByItem,
+    objective,
+    maxPods,
+  }
+}
+
+const buildPlanState = (
+  laps: Map<string, number>,
+  ctx: RefinementContext
+): PlanState => {
+  const totals = new Map<string, number>()
+  let totalAp = 0
+  let totalLap = 0
+  let totalPods = 0
+
+  for (const [questId, lap] of laps) {
+    if (lap <= 0) continue
+    totalLap += lap
+    totalAp += lap * (ctx.apByQuest.get(questId) ?? 0)
+    totalPods += lap * (ctx.podCostByQuest.get(questId) ?? 0)
+    const drops = ctx.constrainedDropsByQuest.get(questId)
+    if (!drops) continue
+    for (const dr of drops) {
+      totals.set(dr.item_id, (totals.get(dr.item_id) ?? 0) + dr.drop_rate * lap)
+    }
+  }
+
+  return { laps, totals, metrics: { totalAp, totalLap, totalPods } }
+}
+
+const isStrictlyBetterMetrics = (
+  cand: PlanMetrics,
+  inc: PlanMetrics,
+  objective: string,
+  maxPods?: number
+): boolean => {
+  if (maxPods !== undefined) {
+    const candOk = cand.totalPods <= maxPods
+    const incOk = inc.totalPods <= maxPods
+    if (candOk !== incOk) return candOk
+    if (!candOk && cand.totalPods !== inc.totalPods) {
+      return cand.totalPods < inc.totalPods
+    }
+  }
+  if (objective === 'lap') {
+    return (
+      cand.totalLap < inc.totalLap ||
+      (cand.totalLap === inc.totalLap && cand.totalAp < inc.totalAp)
+    )
+  }
+  return (
+    cand.totalAp < inc.totalAp ||
+    (cand.totalAp === inc.totalAp && cand.totalLap < inc.totalLap)
+  )
+}
+
+const applyLapDelta = (
+  plan: PlanState,
+  questId: string,
+  delta: number,
+  ctx: RefinementContext
+): void => {
+  const nextLap = (plan.laps.get(questId) ?? 0) + delta
+  if (nextLap <= 0) {
+    plan.laps.delete(questId)
+  } else {
+    plan.laps.set(questId, nextLap)
+  }
+  plan.metrics.totalLap += delta
+  plan.metrics.totalAp += delta * (ctx.apByQuest.get(questId) ?? 0)
+  plan.metrics.totalPods += delta * (ctx.podCostByQuest.get(questId) ?? 0)
+  const drops = ctx.constrainedDropsByQuest.get(questId)
+  if (!drops) return
+  for (const dr of drops) {
+    plan.totals.set(dr.item_id, (plan.totals.get(dr.item_id) ?? 0) + dr.drop_rate * delta)
+  }
+}
+
+const pickNextLapPruneQuestId = (
+  plan: PlanState,
+  ctx: RefinementContext
+): string | null => {
+  let bestId: string | null = null
+  let bestRemovable = 0
+  let bestAp = -1
+  for (const [questId, lap] of plan.laps) {
+    const drops = ctx.constrainedDropsByQuest.get(questId) ?? []
+    const removable = computeRemovableLaps(lap, drops, ctx.constraints, plan.totals)
+    if (removable <= 0) continue
+    const ap = ctx.apByQuest.get(questId) ?? 0
+    const isBetter =
+      bestId === null ||
+      removable > bestRemovable ||
+      (removable === bestRemovable && ap > bestAp) ||
+      (removable === bestRemovable && ap === bestAp && compareQuestIds(questId, bestId) < 0)
+    if (isBetter) {
+      bestId = questId
+      bestRemovable = removable
+      bestAp = ap
+    }
+  }
+  return bestId
+}
+
+const prunePlanState = (plan: PlanState, ctx: RefinementContext): void => {
+  if (ctx.objective === 'lap') {
+    let nextId = pickNextLapPruneQuestId(plan, ctx)
+    while (nextId !== null) {
+      applyLapDelta(plan, nextId, -1, ctx)
+      nextId = pickNextLapPruneQuestId(plan, ctx)
+    }
+    return
+  }
+
+  const orderedIds = Array.from(plan.laps.keys()).sort((a, b) => {
+    const apDiff = (ctx.apByQuest.get(b) ?? 0) - (ctx.apByQuest.get(a) ?? 0)
+    return apDiff !== 0 ? apDiff : compareQuestIds(a, b)
+  })
+  for (const questId of orderedIds) {
+    const drops = ctx.constrainedDropsByQuest.get(questId) ?? []
+    while (
+      (plan.laps.get(questId) ?? 0) > 0 &&
+      canDecrementQuestLap(drops, ctx.constraints, plan.totals)
+    ) {
+      applyLapDelta(plan, questId, -1, ctx)
+    }
+  }
+}
+
+const collectDeficits = (
+  totals: Map<string, number>,
+  constraints: Map<string, number>
+): Map<string, number> => {
+  const deficits = new Map<string, number>()
+  for (const [itemId, target] of constraints) {
+    const diff = target - (totals.get(itemId) ?? 0)
+    if (diff > LP_EPSILON) {
+      deficits.set(itemId, diff)
+    }
+  }
+  return deficits
+}
+
+const isBetterRepairChoice = (
+  cand: { score: number; progress: number; ap: number; questId: string },
+  best: { score: number; progress: number; ap: number; questId: string } | null
+): boolean => {
+  if (best === null) return true
+  if (Math.abs(cand.score - best.score) > LP_EPSILON) return cand.score < best.score
+  if (Math.abs(cand.progress - best.progress) > LP_EPSILON) return cand.progress > best.progress
+  if (cand.ap !== best.ap) return cand.ap < best.ap
+  return compareQuestIds(cand.questId, best.questId) < 0
+}
+
+const scoreRepairCandidate = (
+  questId: string,
+  progress: number,
+  ctx: RefinementContext
+): { score: number; progress: number; ap: number; questId: string } => {
+  const ap = ctx.apByQuest.get(questId) ?? 0
+  let score: number
+  if (ctx.objective === 'lap') {
+    score = 1 / progress
+  } else {
+    score = ap === 0 ? -progress : ap / progress
+  }
+  return { score, progress, ap, questId }
+}
+
+const accumulateItemRepairProgress = (
+  entries: QuestDropEntry[],
+  deficit: number,
+  currentPods: number,
+  ctx: RefinementContext,
+  progressByQuest: Map<string, number>,
+  excludedQuestIds?: ReadonlySet<string>
+): void => {
+  for (const entry of entries) {
+    if (excludedQuestIds?.has(entry.questId)) continue
+    const podCost = ctx.podCostByQuest.get(entry.questId) ?? 0
+    if (ctx.maxPods !== undefined && currentPods + podCost > ctx.maxPods) continue
+    const frac = Math.min(deficit, entry.dropRate) / deficit
+    progressByQuest.set(entry.questId, (progressByQuest.get(entry.questId) ?? 0) + frac)
+  }
+}
+
+const pickBestRepairQuest = (
+  deficits: Map<string, number>,
+  currentPods: number,
+  ctx: RefinementContext,
+  excludedQuestIds?: ReadonlySet<string>
+): string | null => {
+  const progressByQuest = new Map<string, number>()
+  for (const [itemId, deficit] of deficits) {
+    const entries = ctx.questsByItem.get(itemId)
+    if (!entries) continue
+    accumulateItemRepairProgress(
+      entries,
+      deficit,
+      currentPods,
+      ctx,
+      progressByQuest,
+      excludedQuestIds
+    )
+  }
+
+  let best: { score: number; progress: number; ap: number; questId: string } | null = null
+  for (const [questId, progress] of progressByQuest) {
+    if (progress <= 0) continue
+    const cand = scoreRepairCandidate(questId, progress, ctx)
+    if (isBetterRepairChoice(cand, best)) {
+      best = cand
+    }
+  }
+  return best ? best.questId : null
+}
+
+const repairPlanState = (
+  plan: PlanState,
+  ctx: RefinementContext,
+  maxSteps: number,
+  excludedQuestIds?: ReadonlySet<string>
+): boolean => {
+  let deficits = collectDeficits(plan.totals, ctx.constraints)
+  let steps = 0
+  while (deficits.size > 0) {
+    if (steps >= maxSteps) return false
+    const bestQuestId = pickBestRepairQuest(
+      deficits,
+      plan.metrics.totalPods,
+      ctx,
+      excludedQuestIds
+    )
+    if (bestQuestId === null) return false
+    applyLapDelta(plan, bestQuestId, 1, ctx)
+    steps += 1
+    deficits = collectDeficits(plan.totals, ctx.constraints)
+  }
+  return true
+}
+
+const clonePlanState = (plan: PlanState): PlanState => ({
+  laps: new Map(plan.laps),
+  totals: new Map(plan.totals),
+  metrics: { ...plan.metrics },
+})
+
+const buildFlooredLpCandidate = (
+  solveResult: Record<string, unknown>,
+  ctx: RefinementContext
+): PlanState | null => {
+  const flooredLaps = new Map<string, number>()
+  for (const q of ctx.relevantQuests) {
+    const raw = solveResult[q.id]
+    if (typeof raw !== 'number' || raw <= LP_EPSILON) continue
+    const floored = Math.floor(raw + LP_EPSILON)
+    if (floored > 0) {
+      flooredLaps.set(q.id, floored)
+    }
+  }
+  const plan = buildPlanState(flooredLaps, ctx)
+  if (ctx.maxPods !== undefined && plan.metrics.totalPods > ctx.maxPods) {
+    return null
+  }
+  const maxSteps = Math.max(64, ctx.constraints.size * 4)
+  if (!repairPlanState(plan, ctx, maxSteps)) {
+    return null
+  }
+  prunePlanState(plan, ctx)
+  return plan
+}
+
+const tryDestroyAndRepair = (
+  base: PlanState,
+  removals: ReadonlyArray<[string, number]>,
+  ctx: RefinementContext
+): PlanState | null => {
+  const cand = clonePlanState(base)
+  const excluded = new Set<string>()
+  for (const [questId, count] of removals) {
+    excluded.add(questId)
+    applyLapDelta(cand, questId, -count, ctx)
+  }
+  if (!repairPlanState(cand, ctx, MAX_LOCAL_SEARCH_REPAIR_STEPS, excluded)) {
+    return null
+  }
+  prunePlanState(cand, ctx)
+  if (!isStrictlyBetterMetrics(cand.metrics, base.metrics, ctx.objective, ctx.maxPods)) {
+    return null
+  }
+  return cand
+}
+
+const sortActiveQuestIdsForSearch = (
+  plan: PlanState,
+  ctx: RefinementContext
+): string[] =>
+  Array.from(plan.laps.keys()).sort((a, b) => {
+    if (ctx.objective === 'lap') {
+      const lapDiff = (plan.laps.get(a) ?? 0) - (plan.laps.get(b) ?? 0)
+      if (lapDiff !== 0) return lapDiff
+    }
+    const apDiff = (ctx.apByQuest.get(b) ?? 0) - (ctx.apByQuest.get(a) ?? 0)
+    if (apDiff !== 0) return apDiff
+    return compareQuestIds(a, b)
+  })
+
+const runOneOptPass = (
+  current: PlanState,
+  activeIds: string[],
+  ctx: RefinementContext
+): PlanState | null => {
+  for (const questId of activeIds) {
+    const lap = current.laps.get(questId) ?? 0
+    if (lap <= 0) continue
+    const singleDec = tryDestroyAndRepair(current, [[questId, 1]], ctx)
+    if (singleDec !== null) return singleDec
+    if (lap > 1 && lap <= 3) {
+      const fullDrop = tryDestroyAndRepair(current, [[questId, lap]], ctx)
+      if (fullDrop !== null) return fullDrop
+    }
+  }
+  return null
+}
+
+const runTwoOptPass = (
+  current: PlanState,
+  activeIds: string[],
+  ctx: RefinementContext
+): PlanState | null => {
+  const capped = activeIds.slice(0, MAX_2OPT_CANDIDATES)
+  let trials = 0
+  for (const [i, q1] of capped.entries()) {
+    for (const q2 of capped.slice(i + 1)) {
+      if (trials >= MAX_2OPT_TRIALS_PER_PASS) return null
+      trials += 1
+      const improved = tryDestroyAndRepair(
+        current,
+        [
+          [q1, 1],
+          [q2, 1],
+        ],
+        ctx
+      )
+      if (improved !== null) return improved
+    }
+  }
+  return null
+}
+
+const planStateToResultQuests = (
+  plan: PlanState,
+  ctx: RefinementContext
+): Result['quests'] => {
+  const result: Result['quests'] = []
+  for (const q of ctx.relevantQuests) {
+    const lap = plan.laps.get(q.id) ?? 0
+    if (lap <= 0) continue
+    result.push({
+      id: q.id,
+      section: q.section,
+      area: q.area,
+      name: q.name,
+      ap: ctx.apByQuest.get(q.id) ?? q.ap,
+      lap,
+    })
+  }
+  return result
+}
+
+const refineMultiItemPlan = (
+  baselineQuests: Result['quests'],
+  solveResult: Record<string, unknown>,
+  prepared: PreparedSolveIndex,
+  objective: string,
+  effectiveMaxPods?: number
+): Result['quests'] => {
+  const ctx = buildRefinementContext(prepared, objective, effectiveMaxPods)
+  const baseLaps = new Map<string, number>()
+  for (const q of baselineQuests) {
+    if (q.lap > 0) baseLaps.set(q.id, q.lap)
+  }
+  let best = buildPlanState(baseLaps, ctx)
+
+  const floored = buildFlooredLpCandidate(solveResult, ctx)
+  if (
+    floored !== null &&
+    isStrictlyBetterMetrics(floored.metrics, best.metrics, objective, effectiveMaxPods)
+  ) {
+    best = floored
+  }
+
+  for (let pass = 0; pass < MAX_LOCAL_SEARCH_PASSES; pass += 1) {
+    const activeIds = sortActiveQuestIdsForSearch(best, ctx)
+    const oneOpt = runOneOptPass(best, activeIds, ctx)
+    if (oneOpt !== null) {
+      best = oneOpt
+      continue
+    }
+    const twoOpt = runTwoOptPass(best, activeIds, ctx)
+    if (twoOpt !== null) {
+      best = twoOpt
+      continue
+    }
+    break
+  }
+
+  return planStateToResultQuests(best, ctx)
+}
+
+const shouldReplaceSingleItemPlan = (
+  improved: Result['quests'][number],
+  currentQuests: Result['quests'],
+  objective: string,
+  effectiveMaxPods: number | undefined,
+  podFreeQuestIds?: ReadonlySet<string>
+): boolean => {
+  const currentMetrics: PlanMetrics = {
+    totalAp: currentQuests.reduce((acc, q) => acc + q.ap * q.lap, 0),
+    totalLap: currentQuests.reduce((acc, q) => acc + q.lap, 0),
+    totalPods: computeTotalPods(currentQuests, podFreeQuestIds),
+  }
+  const candMetrics: PlanMetrics = {
+    totalAp: improved.ap * improved.lap,
+    totalLap: improved.lap,
+    totalPods: questPodCost(improved, podFreeQuestIds) * improved.lap,
+  }
+  if (isStrictlyBetterMetrics(candMetrics, currentMetrics, objective, effectiveMaxPods)) {
+    return true
+  }
+  const sameScore =
+    candMetrics.totalAp === currentMetrics.totalAp &&
+    candMetrics.totalLap === currentMetrics.totalLap
+  const podsOk = effectiveMaxPods === undefined || candMetrics.totalPods <= effectiveMaxPods
+  return sameScore && podsOk && currentQuests.length === 1
+}
+
+const applySingleItemExactSelection = (
+  resultQuests: Result['quests'],
+  objective: string,
+  prepared: PreparedSolveIndex,
+  effectiveMaxPods?: number
+): Result['quests'] => {
+  const [[itemId, target]] = Array.from(prepared.constraints.entries())
+  if (objective === 'lap') {
+    const minLap = resultQuests.reduce((acc, q) => acc + q.lap, 0)
+    if (minLap <= 0) return resultQuests
+    const eligible =
+      effectiveMaxPods !== undefined
+        ? prepared.relevantQuests.filter(
+            (q) => questPodCost(q, prepared.podFreeQuestIds) * minLap <= effectiveMaxPods
+          )
+        : prepared.relevantQuests
+    const improved = selectBestSingleItemLapQuest(
+      itemId,
+      target,
+      minLap,
+      eligible,
+      prepared.effectiveApByQuest,
+      prepared.dropRatesByQuest
+    )
+    if (
+      improved &&
+      shouldReplaceSingleItemPlan(
+        improved,
+        resultQuests,
+        objective,
+        effectiveMaxPods,
+        prepared.podFreeQuestIds
+      )
+    ) {
+      return [improved]
+    }
+    return resultQuests
+  }
+
+  const improved = selectBestSingleItemApQuest(
+    itemId,
+    target,
+    prepared.relevantQuests,
+    prepared.effectiveApByQuest,
+    prepared.dropRatesByQuest,
+    { maxPods: effectiveMaxPods, podFreeQuestIds: prepared.podFreeQuestIds }
+  )
+  if (
+    improved &&
+    shouldReplaceSingleItemPlan(
+      improved,
+      resultQuests,
+      objective,
+      effectiveMaxPods,
+      prepared.podFreeQuestIds
+    )
+  ) {
+    return [improved]
+  }
+  return resultQuests
 }
 
 const cloneResultWithParams = (source: Result, params: Params): Result => ({
@@ -662,34 +1358,26 @@ const runSingleSolve = (
   let resultQuests = pruneRedundantLaps(
     roundedQuests,
     prepared.constraints,
-    prepared.dropRatesByQuest
+    prepared.dropRatesByQuest,
+    params.objective
   )
 
-  if (
-    params.objective === 'lap' &&
-    prepared.constraints.size === 1 &&
-    resultQuests.length === 1
-  ) {
-    const [[itemId, target]] = Array.from(prepared.constraints.entries())
-    const effectiveMaxPods = maxPodsOverride ?? prepared.maxPods
-    const minLap = resultQuests[0].lap
-    const eligible =
-      effectiveMaxPods !== undefined
-        ? prepared.relevantQuests.filter(
-            (q) => questPodCost(q, prepared.podFreeQuestIds) * minLap <= effectiveMaxPods
-          )
-        : prepared.relevantQuests
-    const improved = selectBestSingleItemLapQuest(
-      itemId,
-      target,
-      minLap,
-      eligible,
-      prepared.effectiveApByQuest,
-      prepared.dropRatesByQuest
+  const effectiveMaxPods = maxPodsOverride ?? prepared.maxPods
+  if (prepared.constraints.size === 1) {
+    resultQuests = applySingleItemExactSelection(
+      resultQuests,
+      params.objective,
+      prepared,
+      effectiveMaxPods
     )
-    if (improved) {
-      resultQuests = [improved]
-    }
+  } else if (prepared.constraints.size > 1 && resultQuests.length > 0) {
+    resultQuests = refineMultiItemPlan(
+      resultQuests,
+      solveResult,
+      prepared,
+      params.objective,
+      effectiveMaxPods
+    )
   }
 
   return buildFeasibleResult(drops, params, prepared, resultQuests)
