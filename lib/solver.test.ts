@@ -792,6 +792,43 @@ describe('tie-breaking, greedy lap pruning, and cross-mode reconciliation', () =
       expect(quests).toEqual(originalSnapshot)
     })
 
+    it('prioritizes pod-consuming quests over higher-AP non-pod quests when prioritizePodQuests is true', () => {
+      const quests: Result['quests'] = [
+        { id: 'free_high', section: 'Free', area: '冬木', name: 'Free High', ap: 60, lap: 2 },
+        { id: 'pod_free', section: 'Ordeal', area: 'オーディール・コール', name: 'Pod Free', ap: 50, lap: 2 },
+        { id: 'pod_b', section: 'Ordeal', area: 'オーディール・コール', name: 'Pod B', ap: 40, lap: 2 },
+        { id: 'pod_a', section: 'Ordeal', area: 'オーディール・コール', name: 'Pod A', ap: 40, lap: 2 },
+      ]
+      const dropRatesByQuest = new Map(
+        quests.map((q) => [q.id, [{ quest_id: q.id, item_id: 'i1', drop_rate: 1.0 }]])
+      )
+
+      // Initial total = 8, target = 3 -> 5 redundant laps to remove.
+      // With prioritizePodQuests=true and pod_free exempted:
+      // 1) pod_a (pod=1, 40 AP, 'pod_a' < 'pod_b'): 2 -> 0
+      // 2) pod_b (pod=1, 40 AP): 2 -> 0
+      // 3) free_high (pod=0, 60 AP): 2 -> 1
+      // 4) pod_free (pod=0, 50 AP): stays 2
+      const prunedPodFirst = pruneRedundantLaps(
+        quests,
+        new Map([['i1', 3]]),
+        dropRatesByQuest,
+        { prioritizePodQuests: true, podFreeQuestIds: new Set(['pod_free']) }
+      )
+      expect(prunedPodFirst.map((q) => [q.id, q.lap])).toEqual([
+        ['free_high', 1],
+        ['pod_free', 2],
+      ])
+
+      // Without prioritizePodQuests, existing AP-descending order is preserved:
+      // free_high (60): 2->0, pod_free (50): 2->0, pod_a (40): 2->1, pod_b (40): stays 2
+      const prunedDefault = pruneRedundantLaps(quests, new Map([['i1', 3]]), dropRatesByQuest)
+      expect(prunedDefault.map((q) => [q.id, q.lap])).toEqual([
+        ['pod_b', 2],
+        ['pod_a', 1],
+      ])
+    })
+
     it('drops zero-lap quests and recalculates items, drop_rates, total_lap, and total_ap in solve', () => {
       // Construct a 2-item LP where continuous solution uses fractional laps of 2 quests,
       // and after Math.ceil one quest becomes completely redundant (0 laps after pruning).
@@ -958,6 +995,59 @@ describe('tie-breaking, greedy lap pruning, and cross-mode reconciliation', () =
       const reconciled = reconcileBothResults(emptyAp, feasibleLap)
       expect(reconciled.ap).toBe(emptyAp)
       expect(reconciled.lap).toBe(feasibleLap)
+    })
+
+    it('replaces an over-budget mode with a compliant sibling regardless of AP or lap difference when skipped_items match', () => {
+      const compliantAp: Result = {
+        ...makeResult('ap', 1641, 66, 'q_ap'),
+        total_pods: 4,
+      }
+      const overBudgetLap: Result = {
+        ...makeResult('lap', 1723, 54, 'q_lap'),
+        total_pods: 10,
+        pod_budget_exceeded_by_rounding: true,
+      }
+      const r1 = reconcileBothResults(compliantAp, overBudgetLap)
+      expect(r1.ap).toBe(compliantAp)
+      expect(r1.lap.quests[0].id).toBe('q_ap')
+      expect(r1.lap.total_lap).toBe(66)
+      expect(r1.lap.total_pods).toBe(4)
+      expect(r1.lap.pod_budget_exceeded_by_rounding).toBeUndefined()
+      expect(r1.lap.params.objective).toBe('lap')
+
+      const overBudgetAp: Result = {
+        ...makeResult('ap', 1500, 70, 'q_ap'),
+        total_pods: 10,
+        pod_budget_exceeded_by_rounding: true,
+      }
+      const compliantLap: Result = {
+        ...makeResult('lap', 1800, 60, 'q_lap'),
+        total_pods: 8,
+      }
+      const r2 = reconcileBothResults(overBudgetAp, compliantLap)
+      expect(r2.lap).toBe(compliantLap)
+      expect(r2.ap.quests[0].id).toBe('q_lap')
+      expect(r2.ap.total_ap).toBe(1800)
+      expect(r2.ap.total_pods).toBe(8)
+      expect(r2.ap.pod_budget_exceeded_by_rounding).toBeUndefined()
+      expect(r2.ap.params.objective).toBe('ap')
+    })
+
+    it('does not replace an over-budget mode when skipped_items differ', () => {
+      const compliantAp: Result = {
+        ...makeResult('ap', 1600, 60, 'q_ap'),
+        total_pods: 4,
+        skipped_items: ['pod_only'],
+      }
+      const overBudgetLap: Result = {
+        ...makeResult('lap', 1700, 50, 'q_lap'),
+        total_pods: 10,
+        pod_budget_exceeded_by_rounding: true,
+        skipped_items: [],
+      }
+      const reconciled = reconcileBothResults(compliantAp, overBudgetLap)
+      expect(reconciled.ap).toBe(compliantAp)
+      expect(reconciled.lap).toBe(overBudgetLap)
     })
   })
 
@@ -1210,6 +1300,127 @@ describe('tie-breaking, greedy lap pruning, and cross-mode reconciliation', () =
       })
       expect(res.quests.map((q) => [q.id, q.lap])).toEqual([['oc1', 10]])
       expect(res.total_pods).toBe(10)
+    })
+
+    it('repairs multi-step pod rounding overshoots within bounded tightening attempts', () => {
+      // 4 pod quests each needing 0.5 laps -> sum = 2.0 <= maxPods=3, so initial ceil gives
+      // 1+1+1+1 = 4 pods (overshoot 1). Single-shot tightening to cap=2 STILL allows all 4 quests
+      // at 0.5 laps (sum = 2.0 <= 2 -> ceil = 4 > 3). A 2nd tightening step to cap=1 forces
+      // at most 2 pod quests (ceil <= 2 <= 3), repairing the overshoot without dropping items.
+      const multiStepDrops: Drops = {
+        items: [
+          { id: 'm1', name: 'M1', category: 'gold' },
+          { id: 'm2', name: 'M2', category: 'gold' },
+          { id: 'm3', name: 'M3', category: 'gold' },
+          { id: 'm4', name: 'M4', category: 'gold' },
+        ],
+        quests: [
+          { id: 'p1', section: 'Ordeal', area: 'オーディール・コール', name: 'P1', ap: 40 },
+          { id: 'p2', section: 'Ordeal', area: 'オーディール・コール', name: 'P2', ap: 40 },
+          { id: 'p3', section: 'Ordeal', area: 'オーディール・コール', name: 'P3', ap: 40 },
+          { id: 'p4', section: 'Ordeal', area: 'オーディール・コール', name: 'P4', ap: 40 },
+          { id: 'f1', section: 'Free', area: '冬木', name: 'F1', ap: 20 },
+          { id: 'f2', section: 'Free', area: '冬木', name: 'F2', ap: 20 },
+          { id: 'f3', section: 'Free', area: '冬木', name: 'F3', ap: 20 },
+          { id: 'f4', section: 'Free', area: '冬木', name: 'F4', ap: 20 },
+        ],
+        drop_rates: [
+          { quest_id: 'p1', item_id: 'm1', drop_rate: 1.0 },
+          { quest_id: 'p2', item_id: 'm2', drop_rate: 1.0 },
+          { quest_id: 'p3', item_id: 'm3', drop_rate: 1.0 },
+          { quest_id: 'p4', item_id: 'm4', drop_rate: 1.0 },
+          { quest_id: 'f1', item_id: 'm1', drop_rate: 0.2 },
+          { quest_id: 'f2', item_id: 'm2', drop_rate: 0.2 },
+          { quest_id: 'f3', item_id: 'm3', drop_rate: 0.2 },
+          { quest_id: 'f4', item_id: 'm4', drop_rate: 0.2 },
+        ],
+        campaigns: [],
+      } as unknown as Drops
+
+      const res = solve(multiStepDrops, {
+        objective: 'ap',
+        items: { m1: 0.5, m2: 0.5, m3: 0.5, m4: 0.5 },
+        quests: ['p1', 'p2', 'p3', 'p4', 'f1', 'f2', 'f3', 'f4'],
+        maxPods: 3,
+      })
+
+      expect(res.quests.length).toBeGreaterThan(0)
+      expect(res.skipped_items).toEqual([])
+      expect(res.total_pods).toBeLessThanOrEqual(3)
+      expect(res.pod_budget_exceeded_by_rounding).toBeUndefined()
+    })
+
+    it('falls back to maxPods: 0 baseline when fractional pod rounding increases AP', () => {
+      // Continuous LP prefers oc1 (40 AP / 2.0 = 20 AP/item) for 0.5 laps = 20 AP,
+      // but Math.ceil rounds oc1 to 1 lap = 40 AP, whereas free quest fq1 needs 1 lap = 25 AP.
+      const monoDrops: Drops = {
+        items: [{ id: 'm1', name: 'M1', category: 'gold' }],
+        quests: [
+          { id: 'fq1', section: 'Free', area: '冬木', name: 'FQ1', ap: 25 },
+          { id: 'oc1', section: 'Ordeal', area: 'オーディール・コール', name: 'OC1', ap: 40 },
+        ],
+        drop_rates: [
+          { quest_id: 'fq1', item_id: 'm1', drop_rate: 1.0 },
+          { quest_id: 'oc1', item_id: 'm1', drop_rate: 2.0 },
+        ],
+        campaigns: [],
+      } as unknown as Drops
+
+      const zeroRes = solve(monoDrops, {
+        objective: 'ap',
+        items: { m1: 1 },
+        quests: ['fq1', 'oc1'],
+        maxPods: 0,
+      })
+      const cappedRes = solve(monoDrops, {
+        objective: 'ap',
+        items: { m1: 1 },
+        quests: ['fq1', 'oc1'],
+        maxPods: 3,
+      })
+
+      expect(zeroRes.total_ap).toBe(25)
+      expect(cappedRes.total_ap).toBe(25)
+      expect(cappedRes.total_pods).toBe(0)
+      expect(cappedRes.params.maxPods).toBe(3)
+    })
+
+    it('eliminates cap violations and zero-pod AP regressions on mocks/all.json regression bundles', () => {
+      const mockDrops = loadMockDropsFixture()
+      const allQuestIds = mockDrops.quests.map((q) => q.id)
+
+      // Cap violation regression: both ap and lap stay <= 9 pods without rounding flag
+      const capRes = solveBoth(mockDrops, {
+        objective: 'both',
+        items: { '12': 8, '22': 4, '52': 11, '64': 5, '66': 6, '05': 9 },
+        quests: allQuestIds,
+        maxPods: 9,
+      })
+      expect(capRes.ap.total_pods).toBeLessThanOrEqual(9)
+      expect(capRes.lap.total_pods).toBeLessThanOrEqual(9)
+      expect(capRes.ap.pod_budget_exceeded_by_rounding).toBeUndefined()
+      expect(capRes.lap.pod_budget_exceeded_by_rounding).toBeUndefined()
+
+      // Zero-pod monotonicity regression: ap mode never exceeds maxPods: 0 (416 AP)
+      const monoItems = { '28': 1, '36': 5, '56': 2, '63': 3 }
+      const zeroBaseline = solveBoth(mockDrops, {
+        objective: 'both',
+        items: monoItems,
+        quests: allQuestIds,
+        maxPods: 0,
+      })
+      expect(zeroBaseline.ap.total_ap).toBe(416)
+      for (const maxPods of [3, 6, 9]) {
+        const res = solveBoth(mockDrops, {
+          objective: 'both',
+          items: monoItems,
+          quests: allQuestIds,
+          maxPods,
+        })
+        expect(res.ap.total_ap).toBeLessThanOrEqual(416)
+        expect(res.ap.total_pods).toBeLessThanOrEqual(maxPods)
+        expect(res.lap.total_pods).toBeLessThanOrEqual(maxPods)
+      }
     })
   })
 })

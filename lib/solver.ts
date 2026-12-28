@@ -365,17 +365,39 @@ const buildPruningState = (
   return { constrainedDropsByQuest, totals }
 }
 
+export type PruneRedundantLapsOptions = {
+  prioritizePodQuests?: boolean
+  podFreeQuestIds?: ReadonlySet<string>
+}
+
+const comparePruningPriority = (
+  a: Result['quests'][number],
+  b: Result['quests'][number],
+  podCostByQuest?: Map<string, number>
+): number => {
+  if (podCostByQuest) {
+    const podA = podCostByQuest.get(a.id) ?? 0
+    const podB = podCostByQuest.get(b.id) ?? 0
+    if (podB !== podA) return podB - podA
+  }
+  if (b.ap !== a.ap) return b.ap - a.ap
+  return compareQuestIds(a.id, b.id)
+}
+
 /**
  * Pure, deterministic greedy lap pruning after `Math.ceil` rounding.
  * Decrements one lap at a time from active quests whenever removing that lap
  * preserves `sum(drop_rate * lap) >= target - LP_EPSILON` for every constrained item.
- * Candidate decrements are ordered by highest effective AP first, breaking ties
- * deterministically by ascending quest ID. Quests whose lap count reaches 0 are dropped.
+ * When `options.prioritizePodQuests` is true, pod-consuming quests are shed before
+ * non-pod quests. Within each group, candidate decrements are ordered by highest
+ * effective AP first, breaking ties deterministically by ascending quest ID.
+ * Quests whose lap count reaches 0 are dropped.
  */
 export const pruneRedundantLaps = (
   quests: Result['quests'],
   constraints: Map<string, number>,
-  dropRatesByQuest: Map<string, DropRate[]>
+  dropRatesByQuest: Map<string, DropRate[]>,
+  options?: PruneRedundantLapsOptions
 ): Result['quests'] => {
   if (quests.length === 0) return []
 
@@ -386,8 +408,12 @@ export const pruneRedundantLaps = (
     dropRatesByQuest
   )
 
+  const podCostByQuest = options?.prioritizePodQuests
+    ? new Map(working.map((q) => [q.id, questPodCost(q, options.podFreeQuestIds)]))
+    : undefined
+
   const priorityOrder = [...working].sort((a, b) =>
-    b.ap !== a.ap ? b.ap - a.ap : compareQuestIds(a.id, b.id)
+    comparePruningPriority(a, b, podCostByQuest)
   )
 
   for (const q of priorityOrder) {
@@ -467,13 +493,34 @@ const cloneResultWithParams = (source: Result, params: Params): Result => ({
   skipped_items: source.skipped_items ? [...source.skipped_items] : undefined,
 })
 
+const haveSameSkippedItems = (a: Result, b: Result): boolean => {
+  const aSkipped = a.skipped_items ?? []
+  const bSkipped = b.skipped_items ?? []
+  if (aSkipped.length !== bSkipped.length) return false
+  if (aSkipped.length === 0) return true
+  const bSet = new Set(bSkipped)
+  return aSkipped.every((id) => bSet.has(id))
+}
+
+const isBetterForAp = (candidate: Result, current: Result): boolean =>
+  candidate.total_ap < current.total_ap ||
+  (candidate.total_ap === current.total_ap && candidate.total_lap < current.total_lap)
+
+const isBetterForLap = (candidate: Result, current: Result): boolean =>
+  candidate.total_lap < current.total_lap ||
+  (candidate.total_lap === current.total_lap && candidate.total_ap < current.total_ap)
+
 /**
  * Pure cross-mode reconciliation for `solveBoth`.
  * When both modes are feasible (non-empty quest plans), ensures:
- * - `ap` is replaced with `lap` (preserving `ap.params`) if `lap` has strictly lower `total_ap`,
- *   or equal `total_ap` with strictly lower `total_lap`.
- * - `lap` is replaced with `ap` (preserving `lap.params`) if `ap` has strictly lower `total_lap`,
- *   or equal `total_lap` with strictly lower `total_ap`.
+ * - Budget compliance takes strict precedence: when one mode is within budget
+ *   (`!pod_budget_exceeded_by_rounding`) and the sibling mode is over budget with
+ *   matching `skipped_items`, the compliant sibling replaces the over-budget mode.
+ * - When both modes share the same budget compliance status:
+ *   - `ap` is replaced with `lap` (preserving `ap.params`) if `lap` has strictly lower `total_ap`,
+ *     or equal `total_ap` with strictly lower `total_lap`.
+ *   - `lap` is replaced with `ap` (preserving `lap.params`) if `ap` has strictly lower `total_lap`,
+ *     or equal `total_lap` with strictly lower `total_ap`.
  */
 export const reconcileBothResults = (ap: Result, lap: Result): BothResult => {
   if (ap.quests.length === 0 || lap.quests.length === 0) {
@@ -483,15 +530,18 @@ export const reconcileBothResults = (ap: Result, lap: Result): BothResult => {
   const apWithinBudget = !ap.pod_budget_exceeded_by_rounding
   const lapWithinBudget = !lap.pod_budget_exceeded_by_rounding
 
-  const useLapForAp =
-    (!apWithinBudget || lapWithinBudget) &&
-    (lap.total_ap < ap.total_ap ||
-      (lap.total_ap === ap.total_ap && lap.total_lap < ap.total_lap))
+  if (apWithinBudget !== lapWithinBudget) {
+    if (!haveSameSkippedItems(ap, lap)) {
+      return { ap, lap }
+    }
+    return {
+      ap: apWithinBudget ? ap : cloneResultWithParams(lap, ap.params),
+      lap: lapWithinBudget ? lap : cloneResultWithParams(ap, lap.params),
+    }
+  }
 
-  const useApForLap =
-    (!lapWithinBudget || apWithinBudget) &&
-    (ap.total_lap < lap.total_lap ||
-      (ap.total_lap === lap.total_lap && ap.total_ap < lap.total_ap))
+  const useLapForAp = isBetterForAp(lap, ap)
+  const useApForLap = isBetterForLap(ap, lap)
 
   return {
     ap: useLapForAp ? cloneResultWithParams(lap, ap.params) : ap,
@@ -659,10 +709,14 @@ const runSingleSolve = (
     prepared.effectiveApByQuest
   )
 
+  const effectiveMaxPods = maxPodsOverride ?? prepared.maxPods
   let resultQuests = pruneRedundantLaps(
     roundedQuests,
     prepared.constraints,
-    prepared.dropRatesByQuest
+    prepared.dropRatesByQuest,
+    effectiveMaxPods !== undefined && effectiveMaxPods > 0
+      ? { prioritizePodQuests: true, podFreeQuestIds: prepared.podFreeQuestIds }
+      : undefined
   )
 
   if (
@@ -671,7 +725,6 @@ const runSingleSolve = (
     resultQuests.length === 1
   ) {
     const [[itemId, target]] = Array.from(prepared.constraints.entries())
-    const effectiveMaxPods = maxPodsOverride ?? prepared.maxPods
     const minLap = resultQuests[0].lap
     const eligible =
       effectiveMaxPods !== undefined
@@ -695,46 +748,149 @@ const runSingleSolve = (
   return buildFeasibleResult(drops, params, prepared, resultQuests)
 }
 
-const solvePrepared = (
+const MAX_POD_TIGHTENING_ATTEMPTS = 4
+
+const preservesSkippedItems = (candidate: Result, baseline: Result): boolean =>
+  (candidate.skipped_items?.length ?? 0) === (baseline.skipped_items?.length ?? 0)
+
+const isBetterObjective = (
+  candidate: Result,
+  current: Result,
+  objective: string
+): boolean =>
+  objective === 'lap'
+    ? isBetterForLap(candidate, current)
+    : isBetterForAp(candidate, current)
+
+const shouldPreferZeroPodBaseline = (
+  zeroPod: Result,
+  current: Result,
+  objective: string
+): boolean => {
+  if (zeroPod.quests.length === 0 || !preservesSkippedItems(zeroPod, current)) {
+    return false
+  }
+  if (current.pod_budget_exceeded_by_rounding) {
+    return true
+  }
+  return objective === 'lap'
+    ? zeroPod.total_lap <= current.total_lap
+    : zeroPod.total_ap <= current.total_ap
+}
+
+const computeNextTightenedCap = (
+  currentCap: number,
+  lastOvershoot: number,
+  lowInfeasible: number
+): number | null => {
+  const step = Math.max(1, lastOvershoot)
+  const target = Math.max(0, currentCap - step)
+  if (target > lowInfeasible) {
+    return target
+  }
+  const midpoint = Math.ceil((lowInfeasible + currentCap) / 2)
+  return midpoint < currentCap ? midpoint : null
+}
+
+const repairPodBudgetOvershoot = (
   drops: Drops,
   params: Params,
   prepared: PreparedSolveIndex,
-  options: PreparedSolveOptions
+  initial: Result,
+  maxPods: number,
+  getZeroPodResult: () => Result
 ): Result => {
-  const initial = runSingleSolve(drops, params, prepared)
-  const maxPods = prepared.maxPods
-  if (
-    maxPods === undefined ||
-    maxPods <= 0 ||
-    initial.quests.length === 0 ||
-    (initial.total_pods ?? 0) <= maxPods
-  ) {
-    return initial
+  let currentCap = maxPods
+  let lastOvershoot = (initial.total_pods ?? 0) - maxPods
+  let lowInfeasible = -1
+  let bestCompliant: Result | null = null
+
+  for (let attempt = 0; attempt < MAX_POD_TIGHTENING_ATTEMPTS; attempt += 1) {
+    const nextCap = computeNextTightenedCap(currentCap, lastOvershoot, lowInfeasible)
+    if (nextCap === null) break
+
+    const candidate =
+      nextCap === 0
+        ? getZeroPodResult()
+        : runSingleSolve(drops, params, prepared, nextCap)
+
+    if (candidate.quests.length === 0 || !preservesSkippedItems(candidate, initial)) {
+      lowInfeasible = nextCap
+      continue
+    }
+
+    const candidatePods = candidate.total_pods ?? 0
+    if (candidatePods <= maxPods) {
+      if (!bestCompliant || isBetterObjective(candidate, bestCompliant, params.objective)) {
+        bestCompliant = candidate
+      }
+      break
+    }
+
+    currentCap = nextCap
+    lastOvershoot = candidatePods - maxPods
   }
 
-  // Math.ceil rounding pushed ceiled pod laps above maxPods.
-  // Run at most one bounded re-solve with tightened pod budget to keep CPU bounded.
-  const overshoot = (initial.total_pods ?? 0) - maxPods
-  const tightenedMaxPods = Math.max(0, maxPods - overshoot)
-  const retry =
-    tightenedMaxPods === 0
-      ? runSingleSolve(
-          drops,
-          params,
-          prepareSolveIndex(drops, { ...params, maxPods: 0 }, options)
-        )
-      : runSingleSolve(drops, params, prepared, tightenedMaxPods)
-
-  const retryPreservesItems =
-    (retry.skipped_items?.length ?? 0) === (initial.skipped_items?.length ?? 0)
-  if (retry.quests.length > 0 && retryPreservesItems && (retry.total_pods ?? 0) <= maxPods) {
-    return retry
+  if (bestCompliant) {
+    return bestCompliant
   }
 
   return {
     ...initial,
     pod_budget_exceeded_by_rounding: true,
   }
+}
+
+const createZeroPodRunner = (
+  drops: Drops,
+  params: Params,
+  options: PreparedSolveOptions
+) => {
+  let zeroPodPrepared: PreparedSolveIndex | undefined
+  const zeroPodResults = new Map<string, Result>()
+
+  const getZeroPodResult = (objective: string, targetParams: Params): Result => {
+    const cached = zeroPodResults.get(objective)
+    if (cached) return cached
+    if (!zeroPodPrepared) {
+      zeroPodPrepared = prepareSolveIndex(drops, { ...params, maxPods: 0 }, options)
+    }
+    const result = runSingleSolve(drops, targetParams, zeroPodPrepared)
+    zeroPodResults.set(objective, result)
+    return result
+  }
+
+  return { getZeroPodResult, zeroPodResults }
+}
+
+const solvePrepared = (
+  drops: Drops,
+  params: Params,
+  prepared: PreparedSolveIndex,
+  getZeroPodResult: (objective: string, targetParams: Params) => Result
+): Result => {
+  const initial = runSingleSolve(drops, params, prepared)
+  const maxPods = prepared.maxPods
+  if (maxPods === undefined || maxPods <= 0 || initial.quests.length === 0) {
+    return initial
+  }
+
+  const getZeroPod = () => getZeroPodResult(params.objective, params)
+  const repaired =
+    (initial.total_pods ?? 0) > maxPods
+      ? repairPodBudgetOvershoot(drops, params, prepared, initial, maxPods, getZeroPod)
+      : initial
+
+  if ((repaired.total_pods ?? 0) === 0) {
+    return repaired
+  }
+
+  const zeroPod = getZeroPod()
+  if (shouldPreferZeroPodBaseline(zeroPod, repaired, params.objective)) {
+    return zeroPod
+  }
+
+  return repaired
 }
 
 export const solve = (
@@ -748,7 +904,29 @@ export const solve = (
     podFreeQuestIds: options.podFreeQuestIds,
   }
   const prepared = prepareSolveIndex(drops, params, resolved)
-  return solvePrepared(drops, params, prepared, resolved)
+  const { getZeroPodResult } = createZeroPodRunner(drops, params, resolved)
+  return solvePrepared(drops, params, prepared, getZeroPodResult)
+}
+
+const pickZeroPodCandidate = (
+  zeroCandidates: Result[],
+  current: Result,
+  objective: 'ap' | 'lap'
+): Result => {
+  let best = current
+  for (const candidate of zeroCandidates) {
+    if (candidate.quests.length === 0 || !preservesSkippedItems(candidate, current)) {
+      continue
+    }
+    const beats =
+      (best.total_pods ?? 0) > 0
+        ? shouldPreferZeroPodBaseline(candidate, best, objective)
+        : isBetterObjective(candidate, best, objective)
+    if (beats) {
+      best = cloneResultWithParams(candidate, current.params)
+    }
+  }
+  return best
 }
 
 export const solveBoth = (
@@ -762,7 +940,17 @@ export const solveBoth = (
     podFreeQuestIds: options.podFreeQuestIds,
   }
   const prepared = prepareSolveIndex(drops, params, resolved)
-  const ap = solvePrepared(drops, { ...params, objective: 'ap' }, prepared, resolved)
-  const lap = solvePrepared(drops, { ...params, objective: 'lap' }, prepared, resolved)
-  return reconcileBothResults(ap, lap)
+  const { getZeroPodResult, zeroPodResults } = createZeroPodRunner(drops, params, resolved)
+  const ap = solvePrepared(drops, { ...params, objective: 'ap' }, prepared, getZeroPodResult)
+  const lap = solvePrepared(drops, { ...params, objective: 'lap' }, prepared, getZeroPodResult)
+  const reconciled = reconcileBothResults(ap, lap)
+
+  if (prepared.maxPods === undefined || prepared.maxPods <= 0 || zeroPodResults.size === 0) {
+    return reconciled
+  }
+
+  const zeroCandidates = Array.from(zeroPodResults.values())
+  const finalAp = pickZeroPodCandidate(zeroCandidates, reconciled.ap, 'ap')
+  const finalLap = pickZeroPodCandidate(zeroCandidates, reconciled.lap, 'lap')
+  return reconcileBothResults(finalAp, finalLap)
 }
