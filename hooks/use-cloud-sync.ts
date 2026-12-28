@@ -30,6 +30,7 @@ import {
 import { normalizeCloudResponse, type CloudData } from '../lib/cloud-sync/parse'
 import { STORAGE_KEYS, CLOUD_SYNC_KEYS, isCloudSyncKey } from '../lib/constants/storage-keys'
 import { migrateFarmingPurposeStorage } from '../lib/farming-purpose'
+import { safeSetItem } from '../lib/storage/safe-storage'
 
 export type { LocalMetadata } from '../lib/cloud-sync/decision'
 export type { CloudData } from '../lib/cloud-sync/parse'
@@ -185,14 +186,14 @@ export const useCloudSync = () => {
     if (raw) {
       const meta = readLocalMetadata(raw, newDeviceId(), new Date().toISOString())
       const json = JSON.stringify(meta)
-      if (json !== raw) localStorage.setItem(LOCAL_METADATA_KEY, json)
+      if (json !== raw) safeSetItem(LOCAL_METADATA_KEY, json)
       return meta
     }
 
     // A new device starts clean at epoch. This lets a newer cloud save restore
     // safely while a later real edit still breaks updatedAt === lastSyncedAt.
     const meta = createInitialLocalMetadata(newDeviceId())
-    localStorage.setItem(LOCAL_METADATA_KEY, JSON.stringify(meta))
+    safeSetItem(LOCAL_METADATA_KEY, JSON.stringify(meta))
     return meta
   }, [])
 
@@ -219,9 +220,10 @@ export const useCloudSync = () => {
   const toggleAutoSync = () => {
     const newVal = !autoSyncEnabled
     setAutoSyncEnabled(newVal)
-    localStorage.setItem(AUTO_SYNC_KEY, String(newVal))
-    // Dispatch custom event for same-window sync
-    window.dispatchEvent(new Event('fgo-auto-sync-update'))
+    if (safeSetItem(AUTO_SYNC_KEY, String(newVal)).ok) {
+      // Dispatch custom event for same-window sync
+      window.dispatchEvent(new Event('fgo-auto-sync-update'))
+    }
   }
 
   const applyData = useCallback((data: Record<string, string>, metadata: CloudData['metadata']) => {
@@ -229,11 +231,20 @@ export const useCloudSync = () => {
     try {
       const migratedData = migrateFarmingPurposeStorage(data)
       const appliedKeys = KEYS.filter((key) => typeof migratedData[key] === 'string')
-      appliedKeys.forEach((key) => localStorage.setItem(key, migratedData[key]))
+      const writtenKeys: string[] = []
+      appliedKeys.forEach((key) => {
+        if (safeSetItem(key, migratedData[key]).ok) {
+          writtenKeys.push(key)
+        } else {
+          console.error(`Failed to persist cloud data for key "${key}"`)
+        }
+      })
 
       // Sync metadata (resolves conflict, stays clean)
       const newLocalMeta = metadataAfterApply(getLocalMetadata(), metadata)
-      localStorage.setItem(LOCAL_METADATA_KEY, JSON.stringify(newLocalMeta))
+      if (!safeSetItem(LOCAL_METADATA_KEY, JSON.stringify(newLocalMeta)).ok) {
+        console.error('Failed to persist local sync metadata after cloud apply')
+      }
 
       setHasConflict(false)
       setIsDivergent(false)
@@ -242,7 +253,7 @@ export const useCloudSync = () => {
       // state would silently write the pre-apply data back on the next edit.
       // Dispatched synchronously while isApplyingCloudData is true so the
       // modification listeners (all instances) don't mark this dirty.
-      appliedKeys.forEach((key) =>
+      writtenKeys.forEach((key) =>
         window.dispatchEvent(new CustomEvent('ls-sync', { detail: { key } }))
       )
       router.refresh()
@@ -524,7 +535,7 @@ export const useCloudSync = () => {
       if (isApplyingCloudData) return
 
       const newMeta = markDirty(getLocalMetadata(), new Date().toISOString())
-      localStorage.setItem(LOCAL_METADATA_KEY, JSON.stringify(newMeta))
+      safeSetItem(LOCAL_METADATA_KEY, JSON.stringify(newMeta))
 
       // 縮小が未解決の間は debounce を再武装しない。解決するまで同じ保存を
       // 繰り返し試みても意味がなく、ダイアログを閉じたまま編集が続くだけになる。

@@ -17,6 +17,7 @@ import { Item, Quest } from '../../interfaces/fgodrop'
 import { Localized } from '../../lib/get-local-items'
 import { hasSelectedQuests, hasSubmittableItems, submitSolve } from '../../lib/farming/submit-solve'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
+import { safeGetItem, safeRemoveItem, safeSetItem } from '../../lib/storage/safe-storage'
 import { groupBy } from '../../utils/group-by'
 import { CheckboxTree } from '../common/checkbox-tree'
 import { PageHeader } from '../common/page-header'
@@ -57,17 +58,22 @@ const inputToQuery = ({ itemCounts, checkedQuests }: InputState) => ({
 })
 
 const migrateLocalInput = () => {
-  const json = localStorage.getItem(STORAGE_KEYS.INPUT)
+  const json = safeGetItem(STORAGE_KEYS.INPUT)
   if (json == null || json == 'undefined') {
     return
   }
   const input = parseRecord(json)
   // 読めない値は移せない。消すと手で直す余地もなくなるので残して終える
   if (input === null) return
-  Object.entries(input).forEach(([key, value]) =>
-    localStorage.setItem(key, JSON.stringify(value))
-  )
-  localStorage.removeItem(STORAGE_KEYS.INPUT)
+  let allSucceeded = true
+  for (const [key, value] of Object.entries(input)) {
+    if (!safeSetItem(key, JSON.stringify(value)).ok) {
+      allSucceeded = false
+    }
+  }
+  if (allSucceeded) {
+    safeRemoveItem(STORAGE_KEYS.INPUT)
+  }
 }
 const hasItems = (arg: unknown): arg is { items: unknown } =>
   typeof arg == 'object' && arg != null && 'items' in arg

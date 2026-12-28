@@ -6,6 +6,7 @@ import type { MaterialsForServants } from '../lib/get-materials'
 import { recordOrEmpty, useLocalStorage } from './use-local-storage'
 import { loadMaterialCatalog } from './use-material-catalog'
 import { STORAGE_KEYS } from '../lib/constants/storage-keys'
+import { safeSetItem } from '../lib/storage/safe-storage'
 import { classScoreStateOrDefault } from '../lib/class-score/read-state'
 import { DEFAULT_CLASS_SCORE_STATE, type ClassScoreState } from '../lib/class-score/types'
 import {
@@ -46,7 +47,7 @@ const normalizedJson = (raw: string | null): string => {
 const writeServantResult = (value: Record<string, number>) => {
   const json = JSON.stringify(value)
   if (localStorage.getItem(STORAGE_KEYS.MATERIAL_SERVANT_RESULT) === json) return
-  localStorage.setItem(STORAGE_KEYS.MATERIAL_SERVANT_RESULT, json)
+  if (!safeSetItem(STORAGE_KEYS.MATERIAL_SERVANT_RESULT, json).ok) return
   // 同じ画面の読み手に知らせる。同期の対象外のキーなので、クラウド同期の未保存の変更にはならない。
   window.dispatchEvent(new CustomEvent('ls-sync', { detail: { key: STORAGE_KEYS.MATERIAL_SERVANT_RESULT } }))
 }
