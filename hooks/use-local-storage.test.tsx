@@ -449,3 +449,108 @@ describe('useLocalStorage の読み終えた印', () => {
     for (const [value] of renders.slice(before).filter(([, flag]) => flag)) expect(value).toBe(2)
   })
 })
+
+describe('useLocalStorage cross-tab StorageEvent and quota resilience', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  it('ignores StorageEvent for unrelated keys without calling localStorage.getItem or re-rendering', async () => {
+    localStorage.setItem('test/my-key', '{"count":3}')
+    let renderCount = 0
+    const { result } = renderHook(() => {
+      renderCount += 1
+      return useLocalStorage('test/my-key', { count: 0 })
+    })
+
+    await waitFor(() => expect(result.current[0]).toEqual({ count: 3 }))
+
+    const rendersBefore = renderCount
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem')
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'test/other-key', newValue: '"x"' }))
+    })
+
+    expect(getItemSpy).not.toHaveBeenCalled()
+    expect(renderCount).toBe(rendersBefore)
+  })
+
+  it('resets state to initialState when a matching StorageEvent arrives after removeItem', async () => {
+    localStorage.setItem('test/removable', '{"count":7}')
+    const { result } = renderHook(() =>
+      useLocalStorage('test/removable', { count: 0 }, { lazyWrite: true }),
+    )
+
+    await waitFor(() => expect(result.current[0]).toEqual({ count: 7 }))
+
+    localStorage.removeItem('test/removable')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'test/removable', newValue: null }))
+    })
+
+    await waitFor(() => expect(result.current[0]).toEqual({ count: 0 }))
+  })
+
+  it('resets state to initialState when a StorageEvent with key: null arrives after localStorage.clear()', async () => {
+    localStorage.setItem('test/clearable', '{"count":9}')
+    const { result } = renderHook(() =>
+      useLocalStorage('test/clearable', { count: 0 }, { lazyWrite: true }),
+    )
+
+    await waitFor(() => expect(result.current[0]).toEqual({ count: 9 }))
+
+    localStorage.clear()
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null }))
+    })
+
+    await waitFor(() => expect(result.current[0]).toEqual({ count: 0 }))
+  })
+
+  it('keeps repaired state in React and emits no uncaught error when repairOnGet hits QuotaExceededError', async () => {
+    localStorage.setItem('test/repair-quota', '{"6516":"bad","6517":4}')
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onSync = vi.fn()
+    window.addEventListener('ls-sync', onSync)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError')
+    })
+
+    const { result } = renderHook(() =>
+      useLocalStorage<Record<string, number>>('test/repair-quota', {}, { onGet: countsOrEmpty, repairOnGet: true }),
+    )
+
+    await waitFor(() => expect(result.current[0]).toEqual({ 6517: 4 }))
+    expect(onSync).not.toHaveBeenCalled()
+    expect(warnSpy).toHaveBeenCalled()
+
+    window.removeEventListener('ls-sync', onSync)
+  })
+
+  it('keeps React state functional and emits no uncaught error or ls-sync when persistence hits QuotaExceededError', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onSync = vi.fn()
+    window.addEventListener('ls-sync', onSync)
+
+    const { result } = renderHook(() =>
+      useLocalStorage('test/persist-quota', { count: 0 }, { lazyWrite: true }),
+    )
+    await waitFor(() => expect(result.current[2]).toBe(true))
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError')
+    })
+
+    act(() => {
+      result.current[1]({ count: 42 })
+    })
+
+    await waitFor(() => expect(result.current[0]).toEqual({ count: 42 }))
+    expect(onSync).not.toHaveBeenCalled()
+    expect(warnSpy).toHaveBeenCalled()
+
+    window.removeEventListener('ls-sync', onSync)
+  })
+})

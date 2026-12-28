@@ -180,4 +180,29 @@ describe('submitSolve', () => {
     expect(localStorage.getItem('farming/results')).toBeNull()
     expect(push).toHaveBeenCalledWith('/500')
   })
+
+  it('still navigates to resultUrl when localStorage.setItem throws QuotaExceededError', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ id: 'quota-123', isPublic: true }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError')
+    })
+    const onSync = vi.fn()
+    window.addEventListener('ls-sync', onSync)
+
+    const params = new URLSearchParams({ items: '1a:3', fields: 'id' })
+    await submitSolve(params, router, false)
+
+    expect(push).toHaveBeenCalledWith('/farming/results/quota-123')
+    expect(onSync).not.toHaveBeenCalled()
+    expect(warnSpy).toHaveBeenCalled()
+
+    window.removeEventListener('ls-sync', onSync)
+    setItemSpy.mockRestore()
+    warnSpy.mockRestore()
+  })
 })

@@ -4,6 +4,7 @@ import { useDashboardMeta } from './use-dashboard-meta'
 import { generateAutoTasks, mergeAutoTasks } from '../lib/todo/auto-generate'
 import { DEFAULT_TODO_SETTINGS } from '../lib/todo/settings'
 import { STORAGE_KEYS } from '../lib/constants/storage-keys'
+import { safeSetItem } from '../lib/storage/safe-storage'
 import type { TodoTask, TodoSettings } from '../types/todo'
 
 const TODO_STATE_KEY = STORAGE_KEYS.TODO_STATE
@@ -52,10 +53,11 @@ export const useTodoTasks = () => {
     // は再読み込みする一方、クラウド同期の変更追跡はこの書き込みを dirty 扱いしない。
     // (新規端末では初期値 [] の直後にこの書き込みが来るため、dirty にすると初回の
     // クラウド復元がコンフリクト扱いになって走らない)
-    localStorage.setItem(TODO_STATE_KEY, JSON.stringify(merged))
-    window.dispatchEvent(
-      new CustomEvent('ls-sync', { detail: { key: TODO_STATE_KEY, derived: true } })
-    )
+    if (safeSetItem(TODO_STATE_KEY, JSON.stringify(merged)).ok) {
+      window.dispatchEvent(
+        new CustomEvent('ls-sync', { detail: { key: TODO_STATE_KEY, derived: true } })
+      )
+    }
   }, [data, settings])
 
   return { todoState, setTodoState, settings, setSettings }

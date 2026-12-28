@@ -1,5 +1,6 @@
 import { questConsumesPod } from '../quest-consumes-pod'
 import { allocatePodFreeRuns, type PodFreeContext } from './pod-free'
+import { allocateTeapotRuns, maxUsefulTeapotRuns } from './teapot'
 
 export const MAX_CURRENT_BOND_LEVEL = 15
 export const MAX_TARGET_BOND_LEVEL = 16
@@ -104,7 +105,7 @@ export const estimateRuns = (
   const runsWithoutTeapot = remaining > 0 ? Math.ceil(remaining / perRun) : 0
   if (!teapotStock || teapotStock <= 0 || remaining <= 0)
     return { runs: runsWithoutTeapot, runsWithoutTeapot, teapotRuns: 0 }
-  const teapotRuns = Math.min(teapotStock, Math.ceil(remaining / (perRun * 2)))
+  const teapotRuns = Math.min(teapotStock, maxUsefulTeapotRuns(runsWithoutTeapot))
   const rest = remaining - teapotRuns * perRun * 2
   const normalRuns = rest > 0 ? Math.ceil(rest / perRun) : 0
   return { runs: teapotRuns + normalRuns, runsWithoutTeapot, teapotRuns }
@@ -123,6 +124,8 @@ export type QuestRunGroup = {
   runs: number
   ap: number
   pods: number
+  /** このクエストに割り当てたティーポット使用回数。 */
+  teapotRuns: number
   /** ストームポッド消費なし期間に無料と数えた周回数。 */
   freeRuns: number
   /** 無料と数えた周回がある期間の終わり(秒)。無ければ null。 */
@@ -130,16 +133,14 @@ export type QuestRunGroup = {
   servantCount: number
 }
 
-export type QuestRunTotal = Pick<QuestRunGroup, 'runs' | 'ap' | 'pods' | 'freeRuns' | 'freeEndsAt'>
+export type QuestRunTotal = Pick<QuestRunGroup, 'runs' | 'ap' | 'pods' | 'teapotRuns' | 'freeRuns' | 'freeEndsAt'>
 
 const NO_POD_FREE: PodFreeContext = { podFreeEndsAt: new Map(), nowSec: 0, useApples: false }
 
-/** 同じクエストの騎は同じ編成で回す前提で、周回数は所属騎の最大値にする。 */
-export const groupByQuest = (
-  estimates: readonly QuestRunInput[],
-  { podFreeEndsAt, nowSec, useApples }: PodFreeContext = NO_POD_FREE,
-): { groups: QuestRunGroup[]; total: QuestRunTotal } => {
-  const byQuest = new Map<string, QuestRunInput & { runs: number; servantCount: number }>()
+type AggregatedQuest = QuestRunInput & { runs: number; servantCount: number }
+
+const aggregateByQuest = (estimates: readonly QuestRunInput[]): AggregatedQuest[] => {
+  const byQuest = new Map<string, AggregatedQuest>()
   for (const estimate of estimates) {
     if (estimate.runs === null) continue
     const current = byQuest.get(estimate.questId)
@@ -149,7 +150,43 @@ export const groupByQuest = (
       servantCount: (current?.servantCount ?? 0) + 1,
     })
   }
-  const quests = [...byQuest.values()]
+  return [...byQuest.values()]
+}
+
+const sumQuestGroups = (groups: readonly QuestRunGroup[]): QuestRunTotal =>
+  groups.reduce<QuestRunTotal>(
+    (sum, group) => ({
+      runs: sum.runs + group.runs,
+      ap: sum.ap + group.ap,
+      pods: sum.pods + group.pods,
+      teapotRuns: sum.teapotRuns + group.teapotRuns,
+      freeRuns: sum.freeRuns + group.freeRuns,
+      freeEndsAt:
+        group.freeEndsAt === null ? sum.freeEndsAt : Math.max(sum.freeEndsAt ?? group.freeEndsAt, group.freeEndsAt),
+    }),
+    { runs: 0, ap: 0, pods: 0, teapotRuns: 0, freeRuns: 0, freeEndsAt: null },
+  )
+
+/** 同じクエストの騎は同じ編成で回す前提で、周回数は所属騎の最大値にする。 */
+export const groupByQuest = (
+  estimates: readonly QuestRunInput[],
+  { podFreeEndsAt, nowSec, useApples }: PodFreeContext = NO_POD_FREE,
+  teapotStock: number | null = null,
+): { groups: QuestRunGroup[]; total: QuestRunTotal } => {
+  const rawQuests = aggregateByQuest(estimates)
+  const teapotRunsByQuest = allocateTeapotRuns(
+    rawQuests.map(({ questId, area, effectiveAp, runs }) => ({
+      questId,
+      area,
+      effectiveAp,
+      runsWithoutTeapot: runs,
+    })),
+    teapotStock,
+  )
+  const quests = rawQuests.map(quest => {
+    const teapotRuns = teapotRunsByQuest.get(quest.questId) ?? 0
+    return { ...quest, teapotRuns, runs: quest.runs - teapotRuns }
+  })
   const freeRunsByQuest = allocatePodFreeRuns(
     quests.flatMap(({ questId, area, effectiveAp, runs }) => {
       const endsAt = podFreeEndsAt.get(questId)
@@ -159,28 +196,18 @@ export const groupByQuest = (
     }),
     useApples,
   )
-  const groups = quests.map(({ questId, area, effectiveAp, runs, servantCount }) => {
+  const groups = quests.map(({ questId, area, effectiveAp, runs, teapotRuns, servantCount }) => {
     const freeRuns = freeRunsByQuest.get(questId) ?? 0
     return {
       questId,
       runs,
       ap: runs * effectiveAp,
       pods: questConsumesPod(area) ? runs - freeRuns : 0,
+      teapotRuns,
       freeRuns,
       freeEndsAt: freeRuns > 0 ? (podFreeEndsAt.get(questId) as number) : null,
       servantCount,
     }
   })
-  const total = groups.reduce<QuestRunTotal>(
-    (sum, group) => ({
-      runs: sum.runs + group.runs,
-      ap: sum.ap + group.ap,
-      pods: sum.pods + group.pods,
-      freeRuns: sum.freeRuns + group.freeRuns,
-      freeEndsAt:
-        group.freeEndsAt === null ? sum.freeEndsAt : Math.max(sum.freeEndsAt ?? group.freeEndsAt, group.freeEndsAt),
-    }),
-    { runs: 0, ap: 0, pods: 0, freeRuns: 0, freeEndsAt: null },
-  )
-  return { groups, total }
+  return { groups, total: sumQuestGroups(groups) }
 }
