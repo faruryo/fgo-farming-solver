@@ -30,5 +30,11 @@ export default defineConfig({
       '**/.agents/**',
       '**/.agent/**',
     ],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary'],
+      include: ['app/api/**/*.ts', 'lib/**/*.ts'],
+      exclude: ['**/*.test.ts', '**/*.perf.test.ts', '**/*.d.ts'],
+    },
   },
 })
