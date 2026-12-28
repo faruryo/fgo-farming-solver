@@ -40,6 +40,100 @@ const EFFICIENCY_POOL_SIZE = 20
 // focused on what the user is actually close to finishing.
 const NEEDED_ITEMS_WINDOW = 10
 
+type DropRateEntry = { quest_id: string; item_id: string; drop_rate: number }
+type DropQuestEntry = { id: string; area: string; name: string; ap: number; aaQuestId?: number }
+type DropItemEntry = { id: string; name: string; icon?: string; atlasId?: number }
+
+const buildEfficiencyPool = (
+  dropRates: DropRateEntry[],
+  allowedQuestIds: Set<string>,
+  dropQuestById: Map<string, DropQuestEntry>,
+  neededOf: (itemId: string) => number,
+  effectiveApFor: (questId: string, originalAp: number) => number,
+): Set<string> => {
+  const questScores = new Map<string, number>()
+  for (const dr of dropRates) {
+    if (dr.drop_rate <= 0 || !allowedQuestIds.has(dr.quest_id)) continue
+    if (neededOf(dr.item_id) <= 0) continue
+    const quest = dropQuestById.get(dr.quest_id)
+    if (!quest) continue
+    const ap = effectiveApFor(quest.id, quest.ap)
+    if (ap <= 0) continue
+    questScores.set(dr.quest_id, (questScores.get(dr.quest_id) ?? 0) + dr.drop_rate / ap)
+  }
+  return new Set(
+    [...questScores.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, EFFICIENCY_POOL_SIZE)
+      .map(([id]) => id),
+  )
+}
+
+const pickBestQuestCandidate = (
+  rates: DropRateEntry[],
+  needed: number,
+  dropQuestById: Map<string, DropQuestEntry>,
+  effectiveApFor: (questId: string, originalAp: number) => number,
+) => {
+  const candidates = rates
+    .map(dr => {
+      const baseQuest = dropQuestById.get(dr.quest_id)
+      if (!baseQuest) return null
+      const quest = { ...baseQuest, ap: effectiveApFor(baseQuest.id, baseQuest.ap) }
+      return { quest, lapsNeeded: Math.ceil(needed / dr.drop_rate) }
+    })
+    .filter((x): x is { quest: DropQuestEntry; lapsNeeded: number } => x !== null)
+  return candidates.sort((a, b) => a.lapsNeeded - b.lapsNeeded)[0] ?? null
+}
+
+type FindNearGoalParams = {
+  itemId: string
+  needed: number
+  dropRates: DropRateEntry[]
+  dropItems: DropItemEntry[]
+  dropQuestById: Map<string, DropQuestEntry>
+  allowedQuestIds: Set<string>
+  efficiencyPool: Set<string> | null
+  podFreeActive: boolean
+  podFreeQuestIds: ReadonlySet<string>
+  effectiveApFor: (questId: string, originalAp: number) => number
+}
+
+const findNearGoalEntryForItem = ({
+  itemId,
+  needed,
+  dropRates,
+  dropItems,
+  dropQuestById,
+  allowedQuestIds,
+  efficiencyPool,
+  podFreeActive,
+  podFreeQuestIds,
+  effectiveApFor,
+}: FindNearGoalParams) => {
+  if (needed <= 0) return null
+  const displayItem = dropItems.find(i => i.id === itemId)
+  if (!displayItem) return null
+  const itemRates = dropRates.filter(
+    dr => dr.item_id === itemId && dr.drop_rate > 0 && allowedQuestIds.has(dr.quest_id),
+  )
+  if (podFreeActive) {
+    const bestPodFree = pickBestQuestCandidate(
+      itemRates.filter(dr => podFreeQuestIds.has(dr.quest_id)),
+      needed,
+      dropQuestById,
+      effectiveApFor,
+    )
+    if (bestPodFree) {
+      return { item: displayItem, quest: bestPodFree.quest, needed, lapsNeeded: bestPodFree.lapsNeeded }
+    }
+  }
+  const poolRates = efficiencyPool ? itemRates.filter(dr => efficiencyPool.has(dr.quest_id)) : itemRates
+  const best = pickBestQuestCandidate(poolRates, needed, dropQuestById, effectiveApFor)
+  if (!best) return null
+  return { item: displayItem, quest: best.quest, needed, lapsNeeded: best.lapsNeeded }
+}
+
 export type NearGoalSectionProps = {
   onOpenPossession?: () => void
 }
@@ -79,10 +173,6 @@ export const NearGoalSection: React.FC<NearGoalSectionProps> = ({ onOpenPossessi
     const { items: targetItems, params } = result
     if (!targetItems?.length) return []
 
-    // 目標から所持数を引いた不足度。「不足してない素材」は達成間近から外れる。
-    // 所持数は Atlas ID キー、params.items は短縮ID キー。育成必要数(material/result)を目標にし、
-    // それが無い素材だけ params.items を目標とみなして(/quests の mergeGoals と同じ扱い)、
-    // Atlas ID に揃えてから今の所持数を1回だけ引く。
     const need = buildNeedByApiItemId(
       mergeGoals(materialResult, params.items, dropItems),
       possession,
@@ -94,46 +184,22 @@ export const NearGoalSection: React.FC<NearGoalSectionProps> = ({ onOpenPossessi
     const neededOf = (itemId: string): number => {
       const solved = params.items[itemId] ?? 0
       if (solved <= 0) return 0
-      // atlasId の無い旧データは所持数を引けないので、計算時点の残数をそのまま使う。
       return hasAtlasId.has(itemId) ? (need[itemId] ?? 0) : solved
     }
 
     const allowedQuestIds = new Set<string>(params.quests ?? [])
     const originalApById = new Map(dropQuests?.map(q => [q.id, q.ap]) ?? [])
     const dropQuestById = new Map(dropQuests?.map(q => [q.id, q]) ?? [])
-
     const effectiveApFor = (questId: string, originalAp: number): number =>
       activeCampaigns.length > 0
         ? computeEffectiveAp(originalAp, questId, activeCampaigns)
         : originalAp
 
-    // 効率モード: ユーザーの残目標すべてに対し各クエストの効率スコア
-    //   score(q) = Σ drop_rate(q, i) / effectiveAp(q)   for i ∈ needed items
-    // を計算し、上位 EFFICIENCY_POOL_SIZE 件を「高効率プール」とする。
-    let efficiencyPool: Set<string> | null = null
-    if (sortMode === 'efficiency') {
-      const questScores = new Map<string, number>()
-      for (const dr of drops.drop_rates) {
-        if (dr.drop_rate <= 0) continue
-        if (!allowedQuestIds.has(dr.quest_id)) continue
-        const needed = neededOf(dr.item_id)
-        if (needed <= 0) continue
-        const quest = dropQuestById.get(dr.quest_id)
-        if (!quest) continue
-        const ap = effectiveApFor(quest.id, quest.ap)
-        if (ap <= 0) continue
-        questScores.set(dr.quest_id, (questScores.get(dr.quest_id) ?? 0) + dr.drop_rate / ap)
-      }
-      efficiencyPool = new Set(
-        [...questScores.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, EFFICIENCY_POOL_SIZE)
-          .map(([id]) => id),
-      )
-    }
+    const efficiencyPool =
+      sortMode === 'efficiency'
+        ? buildEfficiencyPool(drops.drop_rates, allowedQuestIds, dropQuestById, neededOf, effectiveApFor)
+        : null
 
-    // 効率モードでは「残量が少ない 10 個」のアイテムのみ評価する。
-    // 最短モードでは従来通り全 targetItems を評価する。
     const itemsToEvaluate =
       sortMode === 'efficiency'
         ? [...targetItems]
@@ -145,57 +211,22 @@ export const NearGoalSection: React.FC<NearGoalSectionProps> = ({ onOpenPossessi
         : targetItems
 
     const podFreeActive = sortMode === 'efficiency' && podFree.isActive
-    const podFreeQuestIds = podFree.questIds
-
     return itemsToEvaluate
-      .flatMap(ti => {
-        const needed = neededOf(ti.id)
-        if (needed <= 0) return []
-
-        const buildCandidate = (dr: { quest_id: string; drop_rate: number }) => {
-          const baseQuest = dropQuestById.get(dr.quest_id)
-          if (!baseQuest) return null
-          const effectiveAp = effectiveApFor(baseQuest.id, baseQuest.ap)
-          const quest = { ...baseQuest, ap: effectiveAp }
-          const lapsNeeded = Math.ceil(needed / dr.drop_rate)
-          return { quest, lapsNeeded }
-        }
-
-        // 効率モード + ポッド消費なし期間中: 対象 questIds 内で当該 item を drop するクエストが
-        // あれば、そのクエストで集める想定の lap を最優先で採用する (effectiveAp は無視)。
-        if (podFreeActive) {
-          const podFreeCandidates = drops.drop_rates
-            .filter(dr =>
-              dr.item_id === ti.id &&
-              dr.drop_rate > 0 &&
-              allowedQuestIds.has(dr.quest_id) &&
-              podFreeQuestIds.has(dr.quest_id),
-            )
-            .map(buildCandidate)
-            .filter((x): x is NonNullable<ReturnType<typeof buildCandidate>> => x !== null)
-
-          const bestPodFree = podFreeCandidates.sort((a, b) => a.lapsNeeded - b.lapsNeeded)[0]
-          if (bestPodFree) {
-            const displayItem = dropItems.find(i => i.id === ti.id)
-            if (!displayItem) return []
-            return [{ item: displayItem, quest: bestPodFree.quest, needed, lapsNeeded: bestPodFree.lapsNeeded }]
-          }
-        }
-
-        const candidates = drops.drop_rates
-          .filter(dr => dr.item_id === ti.id && dr.drop_rate > 0 && allowedQuestIds.has(dr.quest_id))
-          .filter(dr => (efficiencyPool ? efficiencyPool.has(dr.quest_id) : true))
-          .map(buildCandidate)
-          .filter((x): x is NonNullable<ReturnType<typeof buildCandidate>> => x !== null)
-
-        const best = candidates.sort((a, b) => a.lapsNeeded - b.lapsNeeded)[0]
-        if (!best) return []
-
-        const displayItem = dropItems.find(i => i.id === ti.id)
-        if (!displayItem) return []
-
-        return [{ item: displayItem, quest: best.quest, needed, lapsNeeded: best.lapsNeeded }]
-      })
+      .map(ti =>
+        findNearGoalEntryForItem({
+          itemId: ti.id,
+          needed: neededOf(ti.id),
+          dropRates: drops.drop_rates,
+          dropItems,
+          dropQuestById,
+          allowedQuestIds,
+          efficiencyPool,
+          podFreeActive,
+          podFreeQuestIds: podFree.questIds,
+          effectiveApFor,
+        }),
+      )
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
       .sort((a, b) => a.lapsNeeded - b.lapsNeeded)
       .slice(0, 4)
       .map(entry => ({

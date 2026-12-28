@@ -123,147 +123,199 @@ const useBoxPlan = (eventId: number, maxBoxes: number, unlimitedBoxes: boolean) 
 const fmtCount = (n: number) =>
   n >= 100_000 ? n.toLocaleString('ja-JP', { notation: 'compact', maximumFractionDigits: 1 }) : n.toLocaleString('ja-JP')
 
-export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices }) => {
+type PlannerEdit = (update: (cur: Record<string, unknown>) => Record<string, unknown>) => void
+
+const ModeSelectorCard: React.FC<{
+  hasRoster: boolean
+  inputMode: InputMode
+  setInputMode: (mode: InputMode) => void
+  purpose: ReturnType<typeof useEffectiveShortfall>['purpose']
+  materialsLoading: boolean
+  rosterError: boolean
+}> = ({ hasRoster, inputMode, setInputMode, purpose, materialsLoading, rosterError }) => {
   const { t } = useTranslation('events')
-
-  // ── Roster (read-only) ───────────────────────────────────────────────────────
-  // 育成計画（サーヴァントとクラススコア）・実所持数・周回目的から求めた実効不足。
-  const { roster: rosterNeed, purpose, effective } = useEffectiveShortfall(items)
-
-  // 育成計画を読む前（unread）は未設定と同じに扱い、ボタン・説明・入力モードの初期値を変えない。
-  const hasRoster = rosterNeed.status !== 'empty' && rosterNeed.status !== 'unread'
-  const materialsLoading = rosterNeed.status === 'loading'
-
-  // ── Saved inputs (device-local, per event) ─────────────────────────────────
-  const maxBoxes = event.lotteries.length
-  const { plan, edit } = useBoxPlan(event.id, maxBoxes, event.unlimitedBoxes)
-
-  // ── Mode ────────────────────────────────────────────────────────────────────
-  // 選んだ入力モードが保存されるまでは、育成計画の有無から描画のたびに決める（読み込み完了で roster に変わる）。
-  // 保存値が roster でも育成計画が無ければ、保存値は残したまま箱数で表示する。
-  const inputMode = effectiveMode(plan.mode, hasRoster)
-  const setInputMode = (mode: InputMode) => edit(() => ({ mode }))
-
-  // ── Inputs ──────────────────────────────────────────────────────────────────
-  const { targetBoxes, ownedCurrency, openedBoxes, manualDropPerRun, itemDemandInput, bonus } = plan
-
-  const selectableItems = useMemo(() => collectSelectableItems(event), [event])
-
-  // Parsed item demand Map (atlasId → qty), positive entries only
-  const itemDemand = useMemo<Map<number, number>>(() => {
-    const m = new Map<number, number>()
-    // 取り込み直しで箱の中身から消えた素材の保存値は、欄に出ないので需要にも数えない。
-    const selectable = new Set(selectableItems.map(i => i.id))
-    for (const [idStr, qtyStr] of Object.entries(itemDemandInput)) {
-      const qty = Number(qtyStr)
-      if (qty > 0 && selectable.has(Number(idStr))) m.set(Number(idStr), qty)
-    }
-    return m
-  }, [itemDemandInput, selectableItems])
-
-  // ── Derived: effective drop override ─────────────────────────────────────────
-  const hasAtlasDrops = event.farmingNodes.some(n => n.drops.length > 0)
-  const usingManualDrops = !hasAtlasDrops && Number(manualDropPerRun) > 0 && !!event.farmingNodes[0]
-
-  // Build event with manual drops substituted when Atlas data is absent and user typed one
-  const manualEvent = useMemo<EventPlannerEvent>(() => {
-    const manualNum = Number(manualDropPerRun)
-    if (hasAtlasDrops || !manualNum || !event.farmingNodes[0]) return event
-
-    // Inject the manual drop into the first farming node as currency drop
-    return {
-      ...event,
-      farmingNodes: event.farmingNodes.map((node, i) =>
-        i === 0
-          ? {
-              ...node,
-              drops: [{ itemId: event.currency.id, perRun: manualNum }],
-            }
-          : node
-      ),
-    }
-  }, [event, hasAtlasDrops, manualDropPerRun])
-
-  // ボーナスは箱を開ける通貨だけが対象。手入力のドロップには足さない（礼装の分も含めて入れてもらう）。
-  const bonused = useMemo(
-    () => (hasAtlasDrops ? applyDropBonus(manualEvent, new Map(bonus)) : { event: manualEvent, unapplied: [] }),
-    [hasAtlasDrops, manualEvent, bonus],
-  )
-  const effectiveEvent = bonused.event
-  const bonusApplied = hasAtlasDrops && [...bonus.values()].some(n => n > 0)
-
-  // ── Calculations ────────────────────────────────────────────────────────────
-
-  // 直接指定モード(US-2): 欲しいアイテム数 → 最小箱数を逆算。
-  const reverseResult = useMemo(() => {
-    if (inputMode !== 'items' || itemDemand.size === 0) return null
-    return reverseCalcBoxes(effectiveEvent, itemDemand, ownedCurrency, openedBoxes)
-  }, [inputMode, itemDemand, effectiveEvent, ownedCurrency, openedBoxes])
-
-  // 実効箱数: items モードでは逆算結果、それ以外はスライダー値。
-  const effectiveBoxes = inputMode === 'items' && reverseResult
-    ? reverseResult.minBoxes
-    : targetBoxes
-
-  const boxLayer = useMemo<BoxLayerResult>(() => {
-    return calcBoxLayer(effectiveEvent, effectiveBoxes, ownedCurrency, openedBoxes)
-  }, [effectiveEvent, effectiveBoxes, ownedCurrency, openedBoxes])
-
-  // 不足素材(育成ロスター)。roster モードでのみ算出。
-  const shortfallSize = useMemo(
-    () => (inputMode === 'roster' && effective ? computeShortfall(effective).size : 0),
-    [inputMode, effective],
-  )
-
-  // 育成インパクト: 箱の確定報酬で不足をどれだけ充当するか。交換所の品目は充当に使わない。
-  const rosterImpact = useMemo<RosterImpactResult | null>(() => {
-    if (inputMode !== 'roster' || shortfallSize === 0 || !effective) return null
-    return computeRosterImpact(effective, boxLayer, effectiveEvent)
-  }, [inputMode, shortfallSize, effective, boxLayer, effectiveEvent])
-
-  // 不足素材ごとの、箱で埋まるまでの箱数。素材名は箱の中身から引く。
-  const boxFill = useMemo<BoxFillResult | null>(() => {
-    if (!rosterImpact) return null
-    return computeBoxFillRows(effectiveEvent, rosterImpact.shortfall, openedBoxes, boxLayer)
-  }, [rosterImpact, effectiveEvent, openedBoxes, boxLayer])
-  const boxFillItems = useMemo(() => {
-    const map = new Map<number, { name: string; icon?: string }>()
-    for (const box of event.lotteries) {
-      const options = (box.selectItems ?? []).flatMap(s => s.options)
-      for (const c of [...box.contents, ...box.rareRewards, ...options]) if (!map.has(c.itemId)) map.set(c.itemId, { name: c.name, icon: c.icon })
-    }
-    return map
-  }, [event])
-
-  // 表の1行と交換券のまとめで同じ形のセルを使う。
-  const boxFillName = (atlasId: number) => boxFillItems.get(atlasId)?.name || `#${atlasId}`
-  const itemCell = (atlasId: number) => {
-    const icon = boxFillItems.get(atlasId)?.icon
-    return (
-      <div className="flex items-center gap-1 min-w-0">
-        {icon && (
-          <img src={icon} alt="" className="w-5 h-5 object-contain flex-shrink-0" onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
+  return (
+    <div className="rounded-lg p-4 flex flex-col gap-3" style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}>
+      <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>{t('入力モード')}</p>
+      <div className="flex gap-2 flex-wrap">
+        {hasRoster && (
+          <Button size="sm" variant={inputMode === 'roster' ? 'default' : 'outline'} className="text-xs" onClick={() => setInputMode('roster')}>
+            {t('育成ロスター')}
+          </Button>
         )}
-        <span className="truncate max-w-[6.5rem] sm:max-w-none">{boxFillName(atlasId)}</span>
+        <Button size="sm" variant={inputMode === 'boxes' ? 'default' : 'outline'} className="text-xs" onClick={() => setInputMode('boxes')}>
+          {t('箱数指定')}
+        </Button>
+        <Button size="sm" variant={inputMode === 'items' ? 'default' : 'outline'} className="text-xs" onClick={() => setInputMode('items')}>
+          {t('欲しい素材指定')}
+        </Button>
       </div>
-    )
+      {!hasRoster && <p className="text-xs" style={{ color: 'var(--text3)' }}>{t('ロスター未設定時の説明')}</p>}
+      {inputMode === 'roster' && <EventPurposeIndicator purpose={purpose} />}
+      {inputMode === 'roster' && materialsLoading && <p className="text-xs" style={{ color: 'var(--text3)' }}>{t('素材データ読み込み中')}</p>}
+      {inputMode === 'roster' && rosterError && (
+        <p className="text-xs" style={{ color: 'var(--red)' }}>
+          {t('event-roster-material-error', '育成素材データの一部を取得できませんでした。時間をおいて再読み込みしてください。')}
+        </p>
+      )}
+    </div>
+  )
+}
+
+const ItemDemandCard: React.FC<{
+  selectableItems: { id: number; name: string; icon?: string }[]
+  itemDemandInput: Record<string, string>
+  edit: PlannerEdit
+  hasReverseResult: boolean
+  boxesToOpen: number
+}> = ({ selectableItems, itemDemandInput, edit, hasReverseResult, boxesToOpen }) => {
+  const { t } = useTranslation('events')
+  return (
+    <div className="rounded-lg p-4 flex flex-col gap-3" style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}>
+      <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>{t('欲しい素材の個数')}</p>
+      <p className="text-xs" style={{ color: 'var(--text3)' }}>{t('欲しい素材説明')}</p>
+      <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
+        {selectableItems.map(({ id, name, icon }) => (
+          <div key={id} className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 min-w-0">
+              {icon && (
+                <img src={icon} alt={name} className="w-5 h-5 object-contain flex-shrink-0" onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
+              )}
+              <span className="text-xs truncate" style={{ color: 'var(--text2)' }}>{name || `#${id}`}</span>
+            </div>
+            <Input
+              type="number"
+              min={0}
+              value={itemDemandInput[String(id)] ?? ''}
+              onChange={e =>
+                edit(cur => ({
+                  itemDemandInput: { ...(isRecord(cur.itemDemandInput) ? cur.itemDemandInput : {}), [String(id)]: e.target.value },
+                }))
+              }
+              className="w-24 text-sm flex-shrink-0"
+              placeholder="0"
+            />
+          </div>
+        ))}
+      </div>
+      {hasReverseResult && (
+        <p className="text-xs" style={{ color: 'var(--text3)' }}>{t('逆算結果説明', { boxes: boxesToOpen })}</p>
+      )}
+    </div>
+  )
+}
+
+const CurrencyAndOpenedCard: React.FC<{
+  currency: EventPlannerEvent['currency']
+  ownedCurrency: number
+  openedBoxes: number
+  edit: PlannerEdit
+}> = ({ currency, ownedCurrency, openedBoxes, edit }) => {
+  const { t } = useTranslation('events')
+  return (
+    <div className="rounded-lg p-4 flex flex-col gap-3" style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}>
+      <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>{t('所持通貨')}</p>
+      <div className="flex items-center gap-2">
+        {currency.icon && (
+          <img src={currency.icon} alt={currency.name} className="w-6 h-6" onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
+        )}
+        <Input
+          type="number"
+          min={0}
+          value={ownedCurrency}
+          onChange={e => edit(() => ({ ownedCurrency: Math.max(0, Number(e.target.value)) }))}
+          className="w-28 text-sm"
+          placeholder="0"
+        />
+        <span className="text-xs" style={{ color: 'var(--text3)' }}>{currency.name}</span>
+      </div>
+      <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>{t('今開けた箱数')}</p>
+      <div className="flex items-center gap-2">
+        <Input
+          type="number"
+          min={0}
+          value={openedBoxes}
+          onChange={e => edit(() => ({ openedBoxes: Math.max(0, Math.floor(Number(e.target.value))) }))}
+          className="w-28 text-sm"
+          placeholder="0"
+        />
+        <span className="text-xs" style={{ color: 'var(--text3)' }}>{t('箱')}</span>
+      </div>
+    </div>
+  )
+}
+
+const ManualDropCard: React.FC<{
+  event: EventPlannerEvent
+  manualDropPerRun: string
+  edit: PlannerEdit
+}> = ({ event, manualDropPerRun, edit }) => {
+  const { t } = useTranslation('events')
+  return (
+    <div className="rounded-lg p-4 flex flex-col gap-3" style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}>
+      <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>{t('手入力ドロップ')}</p>
+      <p className="text-xs" style={{ color: 'var(--text3)' }}>{t('手入力ドロップ説明')}</p>
+      <div className="flex flex-col gap-1">
+        <Label className="text-xs">
+          {event.farmingNodes[0]?.name ?? t('周回ノード')} — {event.currency.name} / {t('1周')}
+        </Label>
+        <Input
+          type="number"
+          min={0}
+          step={0.1}
+          value={manualDropPerRun}
+          onChange={e => edit(() => ({ manualDropPerRun: e.target.value }))}
+          className="w-28 text-sm"
+          placeholder="54.0"
+        />
+      </div>
+    </div>
+  )
+}
+
+const BoxFillItemCell: React.FC<{ atlasId: number; boxFillItems: Map<number, { name: string; icon?: string }> }> = ({
+  atlasId,
+  boxFillItems,
+}) => {
+  const entry = boxFillItems.get(atlasId)
+  const name = entry?.name || `#${atlasId}`
+  return (
+    <div className="flex items-center gap-1 min-w-0">
+      {entry?.icon && (
+        <img src={entry.icon} alt="" className="w-5 h-5 object-contain flex-shrink-0" onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
+      )}
+      <span className="truncate max-w-[6.5rem] sm:max-w-none">{name}</span>
+    </div>
+  )
+}
+
+const BoxFillBoxesCell: React.FC<{
+  boxesToFill: number | null
+  name: string
+  targetBoxes: number
+  onSelectBoxes: (boxes: number) => void
+}> = ({ boxesToFill, name, targetBoxes, onSelectBoxes }) => {
+  const { t } = useTranslation('events')
+  if (boxesToFill === null) {
+    return <span style={{ color: 'var(--text3)' }}>{t('box-fill-unreachable', '箱だけでは埋まらない')}</span>
   }
-  const boxesCell = (boxesToFill: number | null, name: string) =>
-    boxesToFill === null ? (
-      <span style={{ color: 'var(--text3)' }}>{t('box-fill-unreachable', '箱だけでは埋まらない')}</span>
-    ) : (
-      <Button
-        size="sm"
-        variant={targetBoxes === boxesToFill ? 'default' : 'outline'}
-        className="h-7 px-2 text-xs tabular-nums"
-        aria-pressed={targetBoxes === boxesToFill}
-        aria-label={t('box-fill-select', '{{name}}の不足を埋める{{count}}箱を目標箱数にする', { name, count: boxesToFill })}
-        onClick={() => edit(() => ({ targetBoxes: boxesToFill }))}
-      >
-        {t('box-fill-boxes', '{{count}}箱', { count: boxesToFill })}
-      </Button>
-    )
-  const gainedCell = (gained: number, filled: boolean) => (
+  return (
+    <Button
+      size="sm"
+      variant={targetBoxes === boxesToFill ? 'default' : 'outline'}
+      className="h-7 px-2 text-xs tabular-nums"
+      aria-pressed={targetBoxes === boxesToFill}
+      aria-label={t('box-fill-select', '{{name}}の不足を埋める{{count}}箱を目標箱数にする', { name, count: boxesToFill })}
+      onClick={() => onSelectBoxes(boxesToFill)}
+    >
+      {t('box-fill-boxes', '{{count}}箱', { count: boxesToFill })}
+    </Button>
+  )
+}
+
+const BoxFillGainedCell: React.FC<{ gained: number; filled: boolean }> = ({ gained, filled }) => {
+  const { t } = useTranslation('events')
+  return (
     <>
       {fmtCount(gained)}
       {filled && (
@@ -273,23 +325,229 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices
       )}
     </>
   )
+}
+
+const BoxFillTicketGroupRows: React.FC<{
+  group: BoxFillResult['ticketGroups'][number]
+  ticketLabel: string
+  boxFillItems: Map<number, { name: string; icon?: string }>
+  targetBoxes: number
+  onSelectBoxes: (boxes: number) => void
+}> = ({ group, ticketLabel, boxFillItems, targetBoxes, onSelectBoxes }) => (
+  <>
+    <tr className="text-right" style={{ borderTop: '1px solid var(--border)', color: 'var(--text2)' }}>
+      <td className="text-left pr-2 py-1 font-semibold"><div className="max-w-[6.5rem] sm:max-w-none">{ticketLabel}</div></td>
+      <td className="px-1 py-1"><BoxFillBoxesCell boxesToFill={group.boxesToFill} name={ticketLabel} targetBoxes={targetBoxes} onSelectBoxes={onSelectBoxes} /></td>
+      <td className="px-1 py-1 tabular-nums">{fmtCount(group.totalDeficit)}</td>
+      <td className="px-1 py-1 tabular-nums">{group.perBox === null ? '—' : fmtCount(group.perBox)}</td>
+      <td className="pl-1 py-1 tabular-nums"><BoxFillGainedCell gained={group.gained} filled={group.filled} /></td>
+    </tr>
+    {group.items.map(item => (
+      <tr key={item.atlasId} className="text-right" style={{ color: 'var(--text2)' }}>
+        <td className="text-left pl-2 pr-1 py-1"><BoxFillItemCell atlasId={item.atlasId} boxFillItems={boxFillItems} /></td>
+        <td />
+        <td className="px-1 py-1 tabular-nums">{fmtCount(item.deficit)}</td>
+        <td colSpan={2} />
+      </tr>
+    ))}
+  </>
+)
+
+const BoxFillTableCard: React.FC<{
+  boxFill: BoxFillResult
+  boxFillItems: Map<number, { name: string; icon?: string }>
+  targetBoxes: number
+  plannedTargetBoxes: number
+  onSelectBoxes: (boxes: number) => void
+}> = ({ boxFill, boxFillItems, targetBoxes, plannedTargetBoxes, onSelectBoxes }) => {
+  const { t } = useTranslation('events')
+  const boxFillName = (atlasId: number) => boxFillItems.get(atlasId)?.name || `#${atlasId}`
+  const ticketLabel = t('box-fill-ticket-group', '交換券で選べる素材')
+
+  return (
+    <div className="rounded-lg p-4 flex flex-col gap-3" style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}>
+      <p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
+        {t('box-fill-heading', '箱で埋まる不足素材（少ない箱で埋まる順）')}
+      </p>
+      {(boxFill.rows.length > 0 || boxFill.ticketGroups.length > 0) && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-right" style={{ color: 'var(--text3)' }}>
+                <th className="text-left font-normal pr-2 py-1">{t('box-fill-col-item', '素材')}</th>
+                <th className="font-normal px-1 py-1">{t('box-fill-col-boxes', '埋まる箱数')}</th>
+                <th className="font-normal px-1 py-1">{t('box-fill-col-deficit', '不足')}</th>
+                <th className="font-normal px-1 py-1 whitespace-nowrap">{t('box-fill-col-per-box', '1箱分')}</th>
+                <th className="font-normal pl-1 py-1">
+                  {t('box-fill-col-gained', 'いまの{{count}}箱で', { count: plannedTargetBoxes })}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {boxFill.rows.map(row => (
+                <tr key={row.atlasId} className="text-right" style={{ borderTop: '1px solid var(--border)', color: 'var(--text2)' }}>
+                  <td className="text-left pr-2 py-1"><BoxFillItemCell atlasId={row.atlasId} boxFillItems={boxFillItems} /></td>
+                  <td className="px-1 py-1"><BoxFillBoxesCell boxesToFill={row.boxesToFill} name={boxFillName(row.atlasId)} targetBoxes={targetBoxes} onSelectBoxes={onSelectBoxes} /></td>
+                  <td className="px-1 py-1 tabular-nums">{fmtCount(row.deficit)}</td>
+                  <td className="px-1 py-1 tabular-nums">{row.perBox === null ? '—' : fmtCount(row.perBox)}</td>
+                  <td className="pl-1 py-1 tabular-nums"><BoxFillGainedCell gained={row.gained} filled={row.filled} /></td>
+                </tr>
+              ))}
+              {boxFill.ticketGroups.map(group => (
+                <BoxFillTicketGroupRows
+                  key={group.ticketId}
+                  group={group}
+                  ticketLabel={ticketLabel}
+                  boxFillItems={boxFillItems}
+                  targetBoxes={targetBoxes}
+                  onSelectBoxes={onSelectBoxes}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {boxFill.notInBoxCount > 0 && (
+        <p className="text-xs" style={{ color: 'var(--text3)' }}>
+          {t('box-fill-not-in-box', '箱から出ない不足: {{count}}種（フリクエで集める）', { count: boxFill.notInBoxCount })}
+        </p>
+      )}
+    </div>
+  )
+}
+
+const TargetBoxesCard: React.FC<{
+  unlimitedBoxes: boolean
+  maxBoxes: number
+  targetBoxes: number
+  onChange: (value: number) => void
+}> = ({ unlimitedBoxes, maxBoxes, targetBoxes, onChange }) => {
+  const { t } = useTranslation('events')
+  return (
+    <div className="rounded-lg p-4 flex flex-col gap-3" style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}>
+      <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>{t('目標箱数')}</p>
+      <div className="flex items-center gap-2">
+        <Input
+          type="number"
+          min={0}
+          {...(unlimitedBoxes ? {} : { max: maxBoxes })}
+          value={targetBoxes}
+          onChange={e => {
+            const raw = Number(e.target.value)
+            const value = unlimitedBoxes ? Math.max(0, Math.floor(raw)) : Math.min(maxBoxes, Math.max(0, raw))
+            onChange(value)
+          }}
+          className="w-24 text-sm"
+        />
+        <span className="text-sm" style={{ color: 'var(--text3)' }}>
+          {unlimitedBoxes ? t('箱') : `/ ${maxBoxes} ${t('箱')}`}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function resolveExtraItemDemand(
+  inputMode: InputMode,
+  rosterImpact: RosterImpactResult | null,
+  reverseResult: ReturnType<typeof reverseCalcBoxes> | null,
+): Map<number, number> {
+  if (inputMode === 'roster' && rosterImpact) return rosterImpact.solverDemand
+  if (inputMode === 'items' && reverseResult) return reverseResult.residualDemand
+  return new Map<number, number>()
+}
+
+function resolveDropSource(
+  usingManualDrops: boolean,
+  solverDropSource: EventSolverResult['dropSource'] | undefined,
+  hasAtlasDrops: boolean,
+): 'manual' | 'atlas' | 'none' {
+  if (usingManualDrops) return 'manual'
+  if (solverDropSource) return solverDropSource
+  return hasAtlasDrops ? 'atlas' : 'none'
+}
+
+export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices }) => {
+  const { t } = useTranslation('events')
+  const { roster: rosterNeed, purpose, effective } = useEffectiveShortfall(items)
+  const hasRoster = rosterNeed.status !== 'empty' && rosterNeed.status !== 'unread'
+  const materialsLoading = rosterNeed.status === 'loading'
+  const maxBoxes = event.lotteries.length
+  const { plan, edit } = useBoxPlan(event.id, maxBoxes, event.unlimitedBoxes)
+  const inputMode = effectiveMode(plan.mode, hasRoster)
+  const setInputMode = (mode: InputMode) => edit(() => ({ mode }))
+  const { targetBoxes, ownedCurrency, openedBoxes, manualDropPerRun, itemDemandInput, bonus } = plan
+
+  const selectableItems = useMemo(() => collectSelectableItems(event), [event])
+  const itemDemand = useMemo<Map<number, number>>(() => {
+    const m = new Map<number, number>()
+    const selectable = new Set(selectableItems.map(i => i.id))
+    for (const [idStr, qtyStr] of Object.entries(itemDemandInput)) {
+      const qty = Number(qtyStr)
+      if (qty > 0 && selectable.has(Number(idStr))) m.set(Number(idStr), qty)
+    }
+    return m
+  }, [itemDemandInput, selectableItems])
+
+  const hasAtlasDrops = event.farmingNodes.some(n => n.drops.length > 0)
+  const usingManualDrops = !hasAtlasDrops && Number(manualDropPerRun) > 0 && !!event.farmingNodes[0]
+
+  const manualEvent = useMemo<EventPlannerEvent>(() => {
+    const manualNum = Number(manualDropPerRun)
+    if (hasAtlasDrops || !manualNum || !event.farmingNodes[0]) return event
+    return {
+      ...event,
+      farmingNodes: event.farmingNodes.map((node, i) =>
+        i === 0 ? { ...node, drops: [{ itemId: event.currency.id, perRun: manualNum }] } : node,
+      ),
+    }
+  }, [event, hasAtlasDrops, manualDropPerRun])
+
+  const bonused = useMemo(
+    () => (hasAtlasDrops ? applyDropBonus(manualEvent, new Map(bonus)) : { event: manualEvent, unapplied: [] }),
+    [hasAtlasDrops, manualEvent, bonus],
+  )
+  const effectiveEvent = bonused.event
+  const bonusApplied = hasAtlasDrops && [...bonus.values()].some(n => n > 0)
+
+  const reverseResult = useMemo(() => {
+    if (inputMode !== 'items' || itemDemand.size === 0) return null
+    return reverseCalcBoxes(effectiveEvent, itemDemand, ownedCurrency, openedBoxes)
+  }, [inputMode, itemDemand, effectiveEvent, ownedCurrency, openedBoxes])
+
+  const effectiveBoxes = inputMode === 'items' && reverseResult ? reverseResult.minBoxes : targetBoxes
+  const boxLayer = useMemo<BoxLayerResult>(
+    () => calcBoxLayer(effectiveEvent, effectiveBoxes, ownedCurrency, openedBoxes),
+    [effectiveEvent, effectiveBoxes, ownedCurrency, openedBoxes],
+  )
+  const shortfallSize = useMemo(
+    () => (inputMode === 'roster' && effective ? computeShortfall(effective).size : 0),
+    [inputMode, effective],
+  )
+  const rosterImpact = useMemo<RosterImpactResult | null>(() => {
+    if (inputMode !== 'roster' || shortfallSize === 0 || !effective) return null
+    return computeRosterImpact(effective, boxLayer, effectiveEvent)
+  }, [inputMode, shortfallSize, effective, boxLayer, effectiveEvent])
+
+  const boxFill = useMemo<BoxFillResult | null>(
+    () => (rosterImpact ? computeBoxFillRows(effectiveEvent, rosterImpact.shortfall, openedBoxes, boxLayer) : null),
+    [rosterImpact, effectiveEvent, openedBoxes, boxLayer],
+  )
+  const boxFillItems = useMemo(() => {
+    const map = new Map<number, { name: string; icon?: string }>()
+    for (const box of event.lotteries) {
+      const options = (box.selectItems ?? []).flatMap(s => s.options)
+      for (const c of [...box.contents, ...box.rareRewards, ...options]) {
+        if (!map.has(c.itemId)) map.set(c.itemId, { name: c.name, icon: c.icon })
+      }
+    }
+    return map
+  }, [event])
 
   const solverResult = useMemo<EventSolverResult | null>(() => {
-    // 箱を開ける通貨だけを集める。交換所の対価は足さない。
     const totalCurrency = Math.max(0, boxLayer.remainingCurrency)
-
-    // roster モードの残余不足を直接ドロップ需要としてソルバーに渡す。
-    const extraItemDemand =
-      inputMode === 'roster' && rosterImpact
-        ? rosterImpact.solverDemand
-        : inputMode === 'items' && reverseResult
-        ? reverseResult.residualDemand
-        : new Map<number, number>()
-
-    if (totalCurrency === 0 && extraItemDemand.size === 0 && effectiveEvent.farmingNodes.length === 0) {
-      return null
-    }
-
+    const extraItemDemand = resolveExtraItemDemand(inputMode, rosterImpact, reverseResult)
+    if (totalCurrency === 0 && extraItemDemand.size === 0 && effectiveEvent.farmingNodes.length === 0) return null
     try {
       return runEventSolver(effectiveEvent, totalCurrency, extraItemDemand)
     } catch {
@@ -297,7 +555,6 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices
     }
   }, [effectiveEvent, boxLayer.remainingCurrency, inputMode, rosterImpact, reverseResult])
 
-  // ── AP予算（マスターレベル → 最大AP → 黄金の果実 → 聖晶石 → 課金額）───────────
   const { maxAp, goldenFruitOwned } = useApBudgetProfile()
   const totalAp = solverResult?.result.total_ap ?? 0
   const apBudget = useMemo(
@@ -305,351 +562,102 @@ export const EventPlannerClient: React.FC<Props> = ({ event, items, shopApPrices
     [totalAp, maxAp, goldenFruitOwned, boxLayer.confirmedMaterials],
   )
 
-  // 周回の効率: 周回クエストごとに、目標の最後の1箱を1周の通貨で開ける分を足した1周あたりを作る。
-  // 交換所で買える分は BoxLapEfficiency が足す（箱計画は交換所を読まない）。
   const lapBox = useMemo(
     () => lastPlannedBox(effectiveEvent, boxLayer.targetBoxes),
     [effectiveEvent, boxLayer.targetBoxes],
   )
   const lapPatterns = useMemo(() => {
-    // rosterImpact は roster モードでしか求めない。箱数指定モードには割り当てる不足が無い。
     const demand = rosterImpact?.shortfall ?? (inputMode === 'items' ? itemDemand : new Map<number, number>())
     const supplied = allocateSelectItems(effectiveEvent, demand, lapBox?.layer.confirmedMaterials ?? new Map())
     return lapPatternsByQuest(effectiveEvent, supplied, lapBox?.layer.totalCurrencyNeeded ?? 0)
   }, [effectiveEvent, inputMode, rosterImpact, itemDemand, lapBox])
 
+  const dropSource = resolveDropSource(usingManualDrops, solverResult?.dropSource, hasAtlasDrops)
+
   return (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Input panel */}
-            <div className="lg:col-span-1 flex flex-col gap-4">
-              {/* Mode selector */}
-              <div
-                className="rounded-lg p-4 flex flex-col gap-3"
-                style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}
-              >
-                <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
-                  {t('入力モード')}
-                </p>
-                <div className="flex gap-2 flex-wrap">
-                  {hasRoster && (
-                    <Button
-                      size="sm"
-                      variant={inputMode === 'roster' ? 'default' : 'outline'}
-                      className="text-xs"
-                      onClick={() => setInputMode('roster')}
-                    >
-                      {t('育成ロスター')}
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant={inputMode === 'boxes' ? 'default' : 'outline'}
-                    className="text-xs"
-                    onClick={() => setInputMode('boxes')}
-                  >
-                    {t('箱数指定')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={inputMode === 'items' ? 'default' : 'outline'}
-                    className="text-xs"
-                    onClick={() => setInputMode('items')}
-                  >
-                    {t('欲しい素材指定')}
-                  </Button>
-                </div>
-                {!hasRoster && (
-                  <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                    {t('ロスター未設定時の説明')}
-                  </p>
-                )}
-                {inputMode === 'roster' && <EventPurposeIndicator purpose={purpose} />}
-                {inputMode === 'roster' && materialsLoading && (
-                  <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                    {t('素材データ読み込み中')}
-                  </p>
-                )}
-                {inputMode === 'roster' && rosterNeed.status === 'error' && (
-                  <p className="text-xs" style={{ color: 'var(--red)' }}>
-                    {t('event-roster-material-error', '育成素材データの一部を取得できませんでした。時間をおいて再読み込みしてください。')}
-                  </p>
-                )}
-              </div>
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="lg:col-span-1 flex flex-col gap-4">
+        <ModeSelectorCard
+          hasRoster={hasRoster}
+          inputMode={inputMode}
+          setInputMode={setInputMode}
+          purpose={purpose}
+          materialsLoading={materialsLoading}
+          rosterError={rosterNeed.status === 'error'}
+        />
 
-              {/* Target boxes (boxes/roster modes — items mode derives the box count) */}
-              {inputMode !== 'items' && (
-                <div
-                  className="rounded-lg p-4 flex flex-col gap-3"
-                  style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}
-                >
-                  <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
-                    {t('目標箱数')}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      min={0}
-                      {...(event.unlimitedBoxes ? {} : { max: maxBoxes })}
-                      value={targetBoxes}
-                      onChange={e => {
-                        const value = event.unlimitedBoxes
-                          ? Math.max(0, Math.floor(Number(e.target.value)))
-                          : Math.min(maxBoxes, Math.max(0, Number(e.target.value)))
-                        edit(() => ({ targetBoxes: value }))
-                      }}
-                      className="w-24 text-sm"
-                    />
-                    <span className="text-sm" style={{ color: 'var(--text3)' }}>
-                      {event.unlimitedBoxes ? t('箱') : `/ ${maxBoxes} ${t('箱')}`}
-                    </span>
-                  </div>
-                </div>
-              )}
+        {inputMode !== 'items' && (
+          <TargetBoxesCard
+            unlimitedBoxes={Boolean(event.unlimitedBoxes)}
+            maxBoxes={maxBoxes}
+            targetBoxes={targetBoxes}
+            onChange={(value) => edit(() => ({ targetBoxes: value }))}
+          />
+        )}
 
-              {/* Direct item demand (items mode — US-2) */}
-              {inputMode === 'items' && (
-                <div
-                  className="rounded-lg p-4 flex flex-col gap-3"
-                  style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}
-                >
-                  <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
-                    {t('欲しい素材の個数')}
-                  </p>
-                  <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                    {t('欲しい素材説明')}
-                  </p>
-                  <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
-                    {selectableItems.map(({ id, name, icon }) => (
-                      <div key={id} className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1 min-w-0">
-                          {icon && (
-                            <img src={icon} alt={name} className="w-5 h-5 object-contain flex-shrink-0" onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
-                          )}
-                          <span className="text-xs truncate" style={{ color: 'var(--text2)' }}>
-                            {name || `#${id}`}
-                          </span>
-                        </div>
-                        <Input
-                          type="number"
-                          min={0}
-                          value={itemDemandInput[String(id)] ?? ''}
-                          onChange={e =>
-                            edit(cur => ({
-                              itemDemandInput: { ...(isRecord(cur.itemDemandInput) ? cur.itemDemandInput : {}), [String(id)]: e.target.value },
-                            }))
-                          }
-                          className="w-24 text-sm flex-shrink-0"
-                          placeholder="0"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  {reverseResult && (
-                    <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                      {t('逆算結果説明', { boxes: boxLayer.boxesToOpen })}
-                    </p>
-                  )}
-                </div>
-              )}
+        {inputMode === 'items' && (
+          <ItemDemandCard
+            selectableItems={selectableItems}
+            itemDemandInput={itemDemandInput}
+            edit={edit}
+            hasReverseResult={Boolean(reverseResult)}
+            boxesToOpen={boxLayer.boxesToOpen}
+          />
+        )}
 
-              {/* Owned currency */}
-              <div
-                className="rounded-lg p-4 flex flex-col gap-3"
-                style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}
-              >
-                <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
-                  {t('所持通貨')}
-                </p>
-                <div className="flex items-center gap-2">
-                  {event.currency.icon && (
-                    <img
-                      src={event.currency.icon}
-                      alt={event.currency.name}
-                      className="w-6 h-6"
-                      onError={e => { (e.target as HTMLImageElement).style.display = 'none' }}
-                    />
-                  )}
-                  <Input
-                    type="number"
-                    min={0}
-                    value={ownedCurrency}
-                    onChange={e => edit(() => ({ ownedCurrency: Math.max(0, Number(e.target.value)) }))}
-                    className="w-28 text-sm"
-                    placeholder="0"
-                  />
-                  <span className="text-xs" style={{ color: 'var(--text3)' }}>
-                    {event.currency.name}
-                  </span>
-                </div>
-                <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
-                  {t('今開けた箱数')}
-                </p>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min={0}
-                    value={openedBoxes}
-                    onChange={e => edit(() => ({ openedBoxes: Math.max(0, Math.floor(Number(e.target.value))) }))}
-                    className="w-28 text-sm"
-                    placeholder="0"
-                  />
-                  <span className="text-xs" style={{ color: 'var(--text3)' }}>
-                    {t('箱')}
-                  </span>
-                </div>
-              </div>
+        <CurrencyAndOpenedCard
+          currency={event.currency}
+          ownedCurrency={ownedCurrency}
+          openedBoxes={openedBoxes}
+          edit={edit}
+        />
 
-              {/* ドロップ増加礼装のボーナス（ドロップの統計があるときだけ） */}
-              {hasAtlasDrops && (
-                <DropBonusInputs
-                  targets={[{ itemId: event.currency.id, label: event.currency.name, icon: event.currency.icon }]}
-                  bonus={bonus}
-                  unappliedLabels={bonused.unapplied.length > 0 ? [event.currency.name] : []}
-                  description={t(
-                    'event-planner-bonus-description',
-                    '編成した礼装の 1ドロップにつき +N を入れると、周回数と AP がボーナス込みになります',
-                  )}
-                  onChange={(itemId, value) =>
-                    edit(cur => ({ bonus: { ...(isRecord(cur.bonus) ? cur.bonus : {}), [itemId]: value } }))
-                  }
-                />
-              )}
+        {hasAtlasDrops && (
+          <DropBonusInputs
+            targets={[{ itemId: event.currency.id, label: event.currency.name, icon: event.currency.icon }]}
+            bonus={bonus}
+            unappliedLabels={bonused.unapplied.length > 0 ? [event.currency.name] : []}
+            description={t('event-planner-bonus-description', '編成した礼装の 1ドロップにつき +N を入れると、周回数と AP がボーナス込みになります')}
+            onChange={(itemId, value) =>
+              edit(cur => ({ bonus: { ...(isRecord(cur.bonus) ? cur.bonus : {}), [itemId]: value } }))
+            }
+          />
+        )}
 
-              {/* Master profile: AP予算（マスターレベル + 所持黄金の果実） */}
-              <ApBudgetInputs />
+        <ApBudgetInputs />
+        {!hasAtlasDrops && <ManualDropCard event={event} manualDropPerRun={manualDropPerRun} edit={edit} />}
+      </div>
 
-              {/* Manual drop fallback (US-5) */}
-              {!hasAtlasDrops && (
-                <div
-                  className="rounded-lg p-4 flex flex-col gap-3"
-                  style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}
-                >
-                  <p className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>
-                    {t('手入力ドロップ')}
-                  </p>
-                  <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                    {t('手入力ドロップ説明')}
-                  </p>
-                  <div className="flex flex-col gap-1">
-                    <Label className="text-xs">
-                      {event.farmingNodes[0]?.name ?? t('周回ノード')} — {event.currency.name} / {t('1周')}
-                    </Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      step={0.1}
-                      value={manualDropPerRun}
-                      onChange={e => edit(() => ({ manualDropPerRun: e.target.value }))}
-                      className="w-28 text-sm"
-                      placeholder="54.0"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+      <div className="lg:col-span-2 flex flex-col gap-4">
+        {inputMode === 'roster' && boxFill && (
+          <BoxFillTableCard
+            boxFill={boxFill}
+            boxFillItems={boxFillItems}
+            targetBoxes={targetBoxes}
+            plannedTargetBoxes={boxLayer.targetBoxes}
+            onSelectBoxes={(boxes) => edit(() => ({ targetBoxes: boxes }))}
+          />
+        )}
 
-            {/* Result panel */}
-            <div className="lg:col-span-2 flex flex-col gap-4">
-
-              {/* 箱で埋まる不足素材 (mode=roster only) */}
-              {inputMode === 'roster' && boxFill && (
-                <div
-                  className="rounded-lg p-4 flex flex-col gap-3"
-                  style={{ background: 'var(--panel2)', border: '1px solid var(--border)' }}
-                >
-                  <p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
-                    {t('box-fill-heading', '箱で埋まる不足素材（少ない箱で埋まる順）')}
-                  </p>
-                  {(boxFill.rows.length > 0 || boxFill.ticketGroups.length > 0) && (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs">
-                        <thead>
-                          <tr className="text-right" style={{ color: 'var(--text3)' }}>
-                            <th className="text-left font-normal pr-2 py-1">{t('box-fill-col-item', '素材')}</th>
-                            <th className="font-normal px-1 py-1">{t('box-fill-col-boxes', '埋まる箱数')}</th>
-                            <th className="font-normal px-1 py-1">{t('box-fill-col-deficit', '不足')}</th>
-                            <th className="font-normal px-1 py-1 whitespace-nowrap">{t('box-fill-col-per-box', '1箱分')}</th>
-                            <th className="font-normal pl-1 py-1">
-                              {t('box-fill-col-gained', 'いまの{{count}}箱で', { count: boxLayer.targetBoxes })}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {boxFill.rows.map(row => {
-                            const name = boxFillName(row.atlasId)
-                            return (
-                              <tr key={row.atlasId} className="text-right" style={{ borderTop: '1px solid var(--border)', color: 'var(--text2)' }}>
-                                <td className="text-left pr-2 py-1">{itemCell(row.atlasId)}</td>
-                                <td className="px-1 py-1">{boxesCell(row.boxesToFill, name)}</td>
-                                <td className="px-1 py-1 tabular-nums">{fmtCount(row.deficit)}</td>
-                                <td className="px-1 py-1 tabular-nums">{row.perBox === null ? '—' : fmtCount(row.perBox)}</td>
-                                <td className="pl-1 py-1 tabular-nums">{gainedCell(row.gained, row.filled)}</td>
-                              </tr>
-                            )
-                          })}
-                          {boxFill.ticketGroups.map(group => {
-                            const label = t('box-fill-ticket-group', '交換券で選べる素材')
-                            return (
-                              <React.Fragment key={group.ticketId}>
-                                <tr className="text-right" style={{ borderTop: '1px solid var(--border)', color: 'var(--text2)' }}>
-                                  <td className="text-left pr-2 py-1 font-semibold">
-                                    <div className="max-w-[6.5rem] sm:max-w-none">{label}</div>
-                                  </td>
-                                  <td className="px-1 py-1">{boxesCell(group.boxesToFill, label)}</td>
-                                  <td className="px-1 py-1 tabular-nums">{fmtCount(group.totalDeficit)}</td>
-                                  <td className="px-1 py-1 tabular-nums">{group.perBox === null ? '—' : fmtCount(group.perBox)}</td>
-                                  <td className="pl-1 py-1 tabular-nums">{gainedCell(group.gained, group.filled)}</td>
-                                </tr>
-                                {group.items.map(item => (
-                                  <tr key={item.atlasId} className="text-right" style={{ color: 'var(--text2)' }}>
-                                    <td className="text-left pl-2 pr-1 py-1">{itemCell(item.atlasId)}</td>
-                                    <td />
-                                    <td className="px-1 py-1 tabular-nums">{fmtCount(item.deficit)}</td>
-                                    <td colSpan={2} />
-                                  </tr>
-                                ))}
-                              </React.Fragment>
-                            )
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                  {boxFill.notInBoxCount > 0 && (
-                    <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                      {t('box-fill-not-in-box', '箱から出ない不足: {{count}}種（フリクエで集める）', { count: boxFill.notInBoxCount })}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Main result card */}
-              <EventPlanResultCard
-                event={effectiveEvent}
-                boxLayer={boxLayer}
-                solverResult={solverResult}
-                apBudget={apBudget}
-                dropSource={
-                  usingManualDrops
-                    ? 'manual'
-                    : solverResult?.dropSource ?? (hasAtlasDrops ? 'atlas' : 'none')
-                }
-              />
-              <BoxLapEfficiency
-                patterns={lapPatterns}
-                boxBasis={lapBox}
-                event={effectiveEvent}
-                shopApPrices={shopApPrices}
-              />
-              {bonusApplied && (
-                <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                  {t(
-                    'event-planner-bonus-applied',
-                    '入れたドロップ増加礼装のボーナス（1ドロップにつき +N）を足して計算しています。',
-                  )}
-                </p>
-              )}
-            </div>
-          </div>
+        <EventPlanResultCard
+          event={effectiveEvent}
+          boxLayer={boxLayer}
+          solverResult={solverResult}
+          apBudget={apBudget}
+          dropSource={dropSource}
+        />
+        <BoxLapEfficiency
+          patterns={lapPatterns}
+          boxBasis={lapBox}
+          event={effectiveEvent}
+          shopApPrices={shopApPrices}
+        />
+        {bonusApplied && (
+          <p className="text-xs" style={{ color: 'var(--text3)' }}>
+            {t('event-planner-bonus-applied', '入れたドロップ増加礼装のボーナス（1ドロップにつき +N）を足して計算しています。')}
+          </p>
+        )}
+      </div>
+    </div>
   )
 }

@@ -1,0 +1,474 @@
+'use client'
+
+import Image from 'next/image'
+import type { RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
+import { CLASS_LIST, type ClassId } from '../../../constants/classes'
+import type { ChaldeaState, ServantState } from '../../../hooks/create-chaldea-state'
+import type { ActiveEventBonuses, EventBonusGroup } from '../../../lib/event-bonus'
+import { getClassIconUrl } from '../../../lib/get-class-icon-url'
+import type { MaterialCatalogServant } from '../../../lib/material-catalog'
+import type { ServantFilter, ServantSortMode } from '../../../lib/material-view'
+import { Switch } from '@/components/ui/switch'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+
+export function isServantDone(
+  st: ServantState | undefined,
+  gtAsc: number,
+  gtSkill: number,
+  gtAppend: number,
+): boolean {
+  if (!st || st.disabled) return false
+  if ((st.targets.ascension.ranges[0]?.start ?? 0) < gtAsc) return false
+  if (!st.targets.skill.ranges.every((r) => r.start >= gtSkill)) return false
+  for (let i = 0; i < 5; i++) {
+    if ((st.targets.appendSkill.ranges.at(i)?.start ?? 0) < gtAppend) return false
+  }
+  return true
+}
+
+export function applyGlobalTargetToState(
+  prev: ChaldeaState,
+  field: 'asc' | 'skill' | 'append',
+  value: number,
+): ChaldeaState {
+  const updateServant = (s: ServantState): ServantState => ({
+    ...s,
+    targets: {
+      ascension: {
+        ...s.targets.ascension,
+        ranges: s.targets.ascension.ranges.map((r) => ({ ...r, end: field === 'asc' ? value : r.end })),
+      },
+      skill: {
+        ...s.targets.skill,
+        ranges: s.targets.skill.ranges.map((r) => ({ ...r, end: field === 'skill' ? value : r.end })),
+      },
+      appendSkill: {
+        ...s.targets.appendSkill,
+        ranges: Array.from({ length: 5 }, (_, i) => ({
+          start: s.targets.appendSkill.ranges.at(i)?.start ?? 0,
+          end: field === 'append' ? value : (s.targets.appendSkill.ranges.at(i)?.end ?? 10),
+        })),
+      },
+    },
+  })
+  return Object.fromEntries(Object.entries(prev).map(([id, s]) => [id, updateServant(s)]))
+}
+
+export type FilterServantParams = {
+  selClass: ClassId
+  selRarities: number[]
+  activeEventBonusFilter: string
+  eventBonusIds: Set<number> | undefined
+  servantFilter: ServantFilter
+  chaldeaState: ChaldeaState
+  gtAsc: number
+  gtSkill: number
+  gtAppend: number
+}
+
+function matchesClass(className: string, selClass: ClassId): boolean {
+  if (selClass === 'all') return true
+  // beastEresh starts with 'beast'; unBeastOlgaMarie contains 'Beast'
+  const normalized = className.toLowerCase().includes('beast') ? 'beast' : className
+  return selClass === normalized
+}
+
+export function matchesServantFilter(
+  s: MaterialCatalogServant,
+  params: FilterServantParams,
+): boolean {
+  if (!matchesClass(s.className, params.selClass)) return false
+  if (params.selRarities.length > 0 && !params.selRarities.includes(Number(s.rarity))) return false
+  if (params.activeEventBonusFilter && !params.eventBonusIds?.has(s.id)) return false
+
+  const st = Reflect.get(params.chaldeaState, String(s.id)) as ServantState | undefined
+  const unowned = st?.disabled ?? true
+  if (params.servantFilter === 'hide-unowned') return !unowned
+  if (params.servantFilter === 'only-unowned') return unowned
+  if (params.servantFilter === 'hide-done') {
+    return !isServantDone(st, params.gtAsc, params.gtSkill, params.gtAppend)
+  }
+  if (params.servantFilter === 'only-done') {
+    return isServantDone(st, params.gtAsc, params.gtSkill, params.gtAppend)
+  }
+  return true
+}
+
+export function sortServants(
+  filtered: MaterialCatalogServant[],
+  sortMode: ServantSortMode,
+): MaterialCatalogServant[] {
+  if (sortMode === 'new') {
+    return [...filtered].sort((a, b) => b.collectionNo - a.collectionNo)
+  }
+  if (sortMode === 'rarity-desc') {
+    return [...filtered].sort((a, b) =>
+      b.rarity !== a.rarity ? b.rarity - a.rarity : a.collectionNo - b.collectionNo,
+    )
+  }
+  if (sortMode === 'rarity-asc') {
+    return [...filtered].sort((a, b) =>
+      a.rarity !== b.rarity ? a.rarity - b.rarity : a.collectionNo - b.collectionNo,
+    )
+  }
+  return filtered
+}
+
+export const MaterialStatsAside = ({
+  ownedCount,
+  doneCount,
+  totalCount,
+}: {
+  ownedCount: number
+  doneCount: number
+  totalCount: number
+}) => (
+  <div className="c-stats">
+    <div className="c-stat">
+      <div className="c-stat-num">{ownedCount}</div>
+      <div className="c-stat-label">所持</div>
+    </div>
+    <div className="c-stat">
+      <div className="c-stat-num green">{doneCount}</div>
+      <div className="c-stat-label">育成完了</div>
+    </div>
+    <div className="c-stat">
+      <div className="c-stat-num">{totalCount}</div>
+      <div className="c-stat-label">総数</div>
+    </div>
+  </div>
+)
+
+type GlobalTargetPanelProps = {
+  showGlobal: boolean
+  onToggleShow: () => void
+  gtAsc: number
+  gtSkill: number
+  gtAppend: number
+  applyGlobal: (field: 'asc' | 'skill' | 'append', value: number) => void
+  trackingMode: boolean
+  setTrackingMode: (v: boolean) => void
+  setTrackingDismissed: (v: boolean) => void
+}
+
+const TrackingModeRow = ({
+  trackingMode,
+  setTrackingMode,
+  setTrackingDismissed,
+}: Pick<GlobalTargetPanelProps, 'trackingMode' | 'setTrackingMode' | 'setTrackingDismissed'>) => {
+  const { t } = useTranslation('material')
+  return (
+    <>
+      <span className="c-global-label">育成記録モード</span>
+      <div className="c-global-row" style={{ alignItems: 'center', gap: 10 }}>
+        <Switch
+          checked={trackingMode}
+          onCheckedChange={(v) => {
+            setTrackingMode(v)
+            if (v) setTrackingDismissed(true)
+          }}
+          aria-label="育成記録モード"
+        />
+        <span className="c-global-note">
+          {trackingMode ? 'ON: 現在値変更で所持数を増減します' : 'OFF: 現在値変更は所持数に影響しません'}
+        </span>
+        <Tooltip>
+          <TooltipTrigger
+            render={<button type="button" aria-label="ヘルプ" />}
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: '50%',
+              border: '1px solid var(--border, #555)',
+              background: 'transparent',
+              color: 'inherit',
+              cursor: 'help',
+              fontSize: 11,
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </TooltipTrigger>
+          <TooltipContent>
+            <div style={{ maxWidth: 240, fontSize: 11, lineHeight: 1.5 }}>
+              {t('tracking-mode-tooltip', 'ON 時、現在値を変更すると所持数を自動で増減します。')}
+            </div>
+          </TooltipContent>
+        </Tooltip>
+      </div>
+    </>
+  )
+}
+
+export const GlobalTargetPanel = (props: GlobalTargetPanelProps) => {
+  const { showGlobal, onToggleShow, gtAsc, gtSkill, gtAppend, applyGlobal, trackingMode } = props
+  return (
+    <div className="c-global-panel">
+      <div className="c-global-header" onClick={onToggleShow}>
+        <span className="c-global-header-title">COMMON TARGET — 共通目標設定</span>
+        <div className="c-global-header-line" />
+        {trackingMode && (
+          <span
+            style={{ color: 'var(--red)', fontSize: 11, fontWeight: 700, letterSpacing: '0.05em', marginRight: 8 }}
+            title="育成記録モード ON"
+          >
+            ● REC
+          </span>
+        )}
+        <span className="c-global-note">再臨 {gtAsc} ／ スキル {gtSkill} ／ アペンド {gtAppend}</span>
+        <span className={`c-global-chevron${showGlobal ? ' open' : ''}`}>▼</span>
+      </div>
+      {showGlobal && (
+        <div className="c-global-body">
+          <span className="c-global-label">霊基再臨 目標</span>
+          <div className="c-global-row">
+            <select className="c-global-dd" value={gtAsc} onChange={(e) => applyGlobal('asc', Number(e.target.value))}>
+              {[0, 1, 2, 3, 4].map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <span className="c-global-note">段階</span>
+          </div>
+          <span className="c-global-label">スキル 目標</span>
+          <div className="c-global-row">
+            <select className="c-global-dd" value={gtSkill} onChange={(e) => applyGlobal('skill', Number(e.target.value))}>
+              {Array.from({ length: 10 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+            </select>
+            <span className="c-global-note">全スキル共通</span>
+          </div>
+          <span className="c-global-label">アペンド 目標</span>
+          <div className="c-global-row">
+            <select className="c-global-dd" value={gtAppend} onChange={(e) => applyGlobal('append', Number(e.target.value))}>
+              {Array.from({ length: 11 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+            </select>
+            <span className="c-global-note">全アペンド共通</span>
+          </div>
+          <TrackingModeRow
+            trackingMode={trackingMode}
+            setTrackingMode={props.setTrackingMode}
+            setTrackingDismissed={props.setTrackingDismissed}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+export const TrackingSuggestionBanner = ({
+  onEnable,
+  onDismiss,
+}: {
+  onEnable: () => void
+  onDismiss: () => void
+}) => (
+  <div
+    style={{
+      border: '1px solid var(--border, #444)',
+      borderRadius: 8,
+      padding: '10px 12px',
+      margin: '8px 0',
+      background: 'var(--card, #1a1a1a)',
+      display: 'flex',
+      alignItems: 'center',
+      gap: 12,
+      flexWrap: 'wrap',
+    }}
+  >
+    <div style={{ flex: 1, fontSize: 13 }}>
+      セットアップが進んでいるようです。今後の現在値変更で所持数を自動で増減する「育成記録モード」をオンにしますか？
+    </div>
+    <button
+      type="button"
+      onClick={onEnable}
+      style={{
+        padding: '6px 12px',
+        borderRadius: 6,
+        border: '1px solid var(--border, #555)',
+        background: 'var(--primary, #4a6fa5)',
+        color: 'var(--primary-foreground, #fff)',
+        cursor: 'pointer',
+        fontSize: 12,
+        fontWeight: 600,
+      }}
+    >
+      ON にする
+    </button>
+    <button
+      type="button"
+      onClick={onDismiss}
+      style={{
+        padding: '6px 12px',
+        borderRadius: 6,
+        border: '1px solid var(--border, #555)',
+        background: 'transparent',
+        color: 'inherit',
+        cursor: 'pointer',
+        fontSize: 12,
+      }}
+    >
+      今はやめておく
+    </button>
+  </div>
+)
+
+const EventBonusFilterSelect = ({
+  activeEvents,
+  activeEventBonusFilter,
+  eventBonusIdsByValue,
+  onChange,
+}: {
+  activeEvents: ActiveEventBonuses[]
+  activeEventBonusFilter: string
+  eventBonusIdsByValue: Map<string, Set<number>>
+  onChange: (value: string) => void
+}) => {
+  const { t } = useTranslation('material')
+  const eventBonusLabel = (g: Pick<EventBonusGroup, 'damage' | 'bond'>) =>
+    [
+      g.damage ? t('event-bonus-damage', '特攻{{value}}%', { value: g.damage }) : null,
+      g.bond ? t('event-bonus-bond', '絆+{{value}}%', { value: g.bond }) : null,
+    ].filter(Boolean).join(t('event-bonus-separator', '・'))
+  const eventLabel = (e: ActiveEventBonuses) => {
+    const name = e.eventName?.split('\n')[0]
+    if (!name) return t('event-bonus-event-id', 'イベント {{id}}', { id: e.eventId })
+    return name.length > 24 ? t('event-bonus-event-name-truncated', '{{name}}…', { name: name.slice(0, 24) }) : name
+  }
+  const eventBonusOptions = (e: ActiveEventBonuses) =>
+    e.groups.map((g) => (
+      <option key={g.key} value={g.key}>
+        {t('event-bonus-option', '{{label}}（{{count}}）', { label: eventBonusLabel(g), count: g.servantIds.size })}
+      </option>
+    ))
+
+  return (
+    <select
+      className={`c-filter-select${activeEventBonusFilter ? ' active' : ''}`}
+      aria-label={t('event-bonus-filter', 'イベント対象')}
+      value={activeEventBonusFilter}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <option value="">{t('event-bonus-filter', 'イベント対象')}</option>
+      <option value="all">
+        {t('event-bonus-all', 'ボーナス対象すべて（{{count}}）', { count: eventBonusIdsByValue.get('all')?.size ?? 0 })}
+      </option>
+      {activeEvents.length === 1
+        ? eventBonusOptions(activeEvents[0])
+        : activeEvents.map((e) => (
+          <optgroup key={e.eventId} label={eventLabel(e)}>
+            <option value={`event:${e.eventId}`}>
+              {t('event-bonus-event-all', 'このイベントの対象すべて（{{count}}）', { count: e.servantIds.size })}
+            </option>
+            {eventBonusOptions(e)}
+          </optgroup>
+        ))}
+    </select>
+  )
+}
+
+export type MaterialFilterBarProps = {
+  selClass: ClassId
+  setSelClass: (c: ClassId) => void
+  selRarities: number[]
+  toggleRarity: (r: number) => void
+  activeEvents: ActiveEventBonuses[]
+  activeEventBonusFilter: string
+  eventBonusIdsByValue: Map<string, Set<number>>
+  setEventBonusFilter: (v: string) => void
+  sortMode: ServantSortMode
+  setSortMode: (m: ServantSortMode) => void
+  servantFilter: ServantFilter
+  setServantFilter: (f: ServantFilter) => void
+  servantFilterRef: RefObject<HTMLSelectElement | null>
+  hasActiveFilter: boolean
+  clearButton: React.ReactNode
+}
+
+const ClassFilterTabs = ({
+  selClass,
+  setSelClass,
+}: {
+  selClass: ClassId
+  setSelClass: (c: ClassId) => void
+}) => (
+  <div className="c-filter-group" style={{ flexWrap: 'wrap', gap: 8 }}>
+    {CLASS_LIST.map((cls) => {
+      const iconUrl = cls.id !== 'all' ? getClassIconUrl(cls.id, 5) : ''
+      const isActive = selClass === cls.id
+      return (
+        <button
+          key={cls.id}
+          className={`c-class-tab${isActive ? ' active' : ''}`}
+          style={isActive ? { borderColor: cls.color } : {}}
+          onClick={() => setSelClass(cls.id)}
+          title={cls.label}
+        >
+          {iconUrl ? (
+            <Image
+              src={iconUrl}
+              alt={cls.label}
+              width={24}
+              height={24}
+              style={{ objectFit: 'contain', opacity: isActive ? 1 : 0.55 }}
+            />
+          ) : (
+            <span className="c-tab-abbr" style={isActive ? { color: cls.color } : {}}>{cls.abbr}</span>
+          )}
+          <span className="c-tab-label">{cls.label}</span>
+        </button>
+      )
+    })}
+  </div>
+)
+
+export const MaterialFilterBar = ({ servantFilterRef, ...props }: MaterialFilterBarProps) => (
+  <div className="c-filter-bar">
+    <ClassFilterTabs selClass={props.selClass} setSelClass={props.setSelClass} />
+
+    <div className="c-filter-sep" />
+
+    <div className="c-filter-group">
+      {[5, 4, 3, 2, 1].map((r) => (
+        <button
+          key={r}
+          className={`c-rarity-btn${props.selRarities.includes(r) ? ' active' : ''}`}
+          onClick={() => props.toggleRarity(r)}
+        >
+          {'★'.repeat(r)}
+        </button>
+      ))}
+    </div>
+
+    <div className="c-filter-right">
+      {props.activeEvents.length > 0 && (
+        <EventBonusFilterSelect
+          activeEvents={props.activeEvents}
+          activeEventBonusFilter={props.activeEventBonusFilter}
+          eventBonusIdsByValue={props.eventBonusIdsByValue}
+          onChange={props.setEventBonusFilter}
+        />
+      )}
+      <select
+        className={`c-filter-select${props.sortMode !== 'collectionNo' ? ' active' : ''}`}
+        value={props.sortMode}
+        onChange={(e) => props.setSortMode(e.target.value as ServantSortMode)}
+      >
+        <option value="collectionNo">図鑑No.順</option>
+        <option value="new">新しい順</option>
+        <option value="rarity-desc">レアリティ↓</option>
+        <option value="rarity-asc">レアリティ↑</option>
+      </select>
+      <select
+        ref={servantFilterRef}
+        className={`c-filter-select${props.servantFilter !== 'all' ? ' active' : ''}`}
+        value={props.servantFilter}
+        onChange={(e) => props.setServantFilter(e.target.value as ServantFilter)}
+      >
+        <option value="all">全表示</option>
+        <option value="hide-unowned">未所持を隠す</option>
+        <option value="only-unowned">未所持のみ</option>
+        <option value="hide-done">育成完了を隠す</option>
+        <option value="only-done">育成完了のみ</option>
+      </select>
+      {props.hasActiveFilter && props.clearButton}
+    </div>
+  </div>
+)

@@ -12,16 +12,6 @@
       "count": 1
     },
     {
-      "file": "app/api/progress/route.ts",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "app/api/progress/route.ts",
-      "rule": "typescript(no-explicit-any)",
-      "count": 1
-    },
-    {
       "file": "app/api/solve/route.ts",
       "rule": "eslint(max-lines-per-function)",
       "count": 1
@@ -93,11 +83,6 @@
     },
     {
       "file": "app/quests/[id]/page.tsx",
-      "rule": "typescript(no-unnecessary-type-assertion)",
-      "count": 1
-    },
-    {
-      "file": "app/quests/[id]/page.tsx",
       "rule": "typescript(no-unsafe-call)",
       "count": 2
     },
@@ -113,28 +98,8 @@
     },
     {
       "file": "components/cloud/index.tsx",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/cloud/index.tsx",
       "rule": "eslint(max-lines-per-function)",
       "count": 1
-    },
-    {
-      "file": "components/cloud/index.tsx",
-      "rule": "sonarjs(cognitive-complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/cloud/index.tsx",
-      "rule": "sonarjs(no-nested-conditional)",
-      "count": 6
-    },
-    {
-      "file": "components/cloud/index.tsx",
-      "rule": "typescript(no-non-null-assertion)",
-      "count": 2
     },
     {
       "file": "components/cloud/parts/local-section.tsx",
@@ -182,26 +147,6 @@
       "count": 4
     },
     {
-      "file": "components/common/cloud-indicator.tsx",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/common/cloud-indicator.tsx",
-      "rule": "eslint(max-lines-per-function)",
-      "count": 1
-    },
-    {
-      "file": "components/common/cloud-indicator.tsx",
-      "rule": "sonarjs(cognitive-complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/common/cloud-indicator.tsx",
-      "rule": "sonarjs(no-nested-conditional)",
-      "count": 3
-    },
-    {
       "file": "components/common/doc.tsx",
       "rule": "sonarjs(no-nested-conditional)",
       "count": 1
@@ -230,6 +175,11 @@
       "file": "components/common/possession-import/PossessionImportDialog.tsx",
       "rule": "eslint(max-lines-per-function)",
       "count": 2
+    },
+    {
+      "file": "components/common/possession-import/PossessionImportDialog.tsx",
+      "rule": "eslint(max-lines)",
+      "count": 1
     },
     {
       "file": "components/common/possession-import/PossessionImportDialog.tsx",
@@ -293,11 +243,6 @@
     },
     {
       "file": "components/dashboard/NearGoalSection.tsx",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/dashboard/NearGoalSection.tsx",
       "rule": "eslint(max-lines-per-function)",
       "count": 2
     },
@@ -307,34 +252,14 @@
       "count": 2
     },
     {
-      "file": "components/dashboard/NearGoalSection.tsx",
-      "rule": "sonarjs(cognitive-complexity)",
-      "count": 1
-    },
-    {
       "file": "components/dashboard/ProgressSection.tsx",
       "rule": "eslint(max-lines-per-function)",
       "count": 1
     },
     {
       "file": "components/dashboard/RecommendedQuest.tsx",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/dashboard/RecommendedQuest.tsx",
       "rule": "eslint(max-lines-per-function)",
       "count": 1
-    },
-    {
-      "file": "components/dashboard/RecommendedQuest.tsx",
-      "rule": "sonarjs(cognitive-complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/dashboard/RecommendedQuest.tsx",
-      "rule": "sonarjs(no-nested-conditional)",
-      "count": 4
     },
     {
       "file": "components/dashboard/RecommendedQuest.tsx",
@@ -358,22 +283,12 @@
     },
     {
       "file": "components/events/EventPlannerClient.tsx",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/events/EventPlannerClient.tsx",
       "rule": "eslint(max-lines-per-function)",
       "count": 1
     },
     {
       "file": "components/events/EventPlannerClient.tsx",
-      "rule": "sonarjs(no-nested-conditional)",
-      "count": 2
-    },
-    {
-      "file": "components/events/EventPlanResultCard.tsx",
-      "rule": "eslint(complexity)",
+      "rule": "eslint(max-lines)",
       "count": 1
     },
     {
@@ -389,6 +304,11 @@
     {
       "file": "components/events/EventShopList.test.tsx",
       "rule": "sonarjs(assertions-in-tests)",
+      "count": 1
+    },
+    {
+      "file": "components/events/ShopScreenshotImport.tsx",
+      "rule": "eslint(max-lines)",
       "count": 1
     },
     {
@@ -477,16 +397,6 @@
       "count": 1
     },
     {
-      "file": "components/farming/progress-report-content.tsx",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/farming/progress-report-content.tsx",
-      "rule": "eslint(max-lines-per-function)",
-      "count": 1
-    },
-    {
       "file": "components/farming/ProgressReportPanel.tsx",
       "rule": "react(set-state-in-effect)",
       "count": 1
@@ -509,6 +419,11 @@
     {
       "file": "components/farming/result.tsx",
       "rule": "eslint(max-lines-per-function)",
+      "count": 1
+    },
+    {
+      "file": "components/farming/result.tsx",
+      "rule": "eslint(max-lines)",
       "count": 1
     },
     {
@@ -548,33 +463,13 @@
     },
     {
       "file": "components/material/index.tsx",
-      "rule": "eslint(complexity)",
-      "count": 2
-    },
-    {
-      "file": "components/material/index.tsx",
       "rule": "eslint(max-lines-per-function)",
       "count": 1
     },
     {
       "file": "components/material/index.tsx",
       "rule": "react(set-state-in-effect)",
-      "count": 3
-    },
-    {
-      "file": "components/material/index.tsx",
-      "rule": "security(detect-object-injection)",
-      "count": 5
-    },
-    {
-      "file": "components/material/index.tsx",
-      "rule": "sonarjs(cognitive-complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/material/index.tsx",
-      "rule": "sonarjs(no-nested-functions)",
-      "count": 3
+      "count": 2
     },
     {
       "file": "components/material/material-page-select.tsx",
@@ -594,32 +489,12 @@
     {
       "file": "components/material/material-selection-advisor.tsx",
       "rule": "eslint(max-lines-per-function)",
-      "count": 2
+      "count": 1
     },
     {
       "file": "components/material/material-selection-advisor.tsx",
       "rule": "react(set-state-in-effect)",
       "count": 1
-    },
-    {
-      "file": "components/material/material-selection-advisor.tsx",
-      "rule": "security(detect-object-injection)",
-      "count": 4
-    },
-    {
-      "file": "components/material/material-selection-advisor.tsx",
-      "rule": "sonarjs(cognitive-complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/material/material-selection-advisor.tsx",
-      "rule": "sonarjs(no-nested-conditional)",
-      "count": 5
-    },
-    {
-      "file": "components/material/material-selection-advisor.tsx",
-      "rule": "sonarjs(no-nested-template-literals)",
-      "count": 2
     },
     {
       "file": "components/material/material.tsx",
@@ -653,13 +528,13 @@
     },
     {
       "file": "components/material/result.tsx",
-      "rule": "eslint(complexity)",
-      "count": 1
+      "rule": "eslint(max-lines-per-function)",
+      "count": 2
     },
     {
       "file": "components/material/result.tsx",
-      "rule": "eslint(max-lines-per-function)",
-      "count": 2
+      "rule": "eslint(max-lines)",
+      "count": 1
     },
     {
       "file": "components/material/result.tsx",
@@ -668,17 +543,12 @@
     },
     {
       "file": "components/material/result.tsx",
-      "rule": "sonarjs(cognitive-complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/material/result.tsx",
       "rule": "sonarjs(no-nested-conditional)",
-      "count": 4
+      "count": 3
     },
     {
-      "file": "components/material/servant-card.tsx",
-      "rule": "eslint(complexity)",
+      "file": "components/material/selection-advisor/candidate-picker.tsx",
+      "rule": "eslint(max-lines-per-function)",
       "count": 1
     },
     {
@@ -689,22 +559,12 @@
     {
       "file": "components/material/servant-card.tsx",
       "rule": "security(detect-object-injection)",
-      "count": 7
-    },
-    {
-      "file": "components/material/servant-card.tsx",
-      "rule": "sonarjs(cognitive-complexity)",
-      "count": 1
-    },
-    {
-      "file": "components/material/servant-card.tsx",
-      "rule": "sonarjs(no-nested-conditional)",
-      "count": 2
+      "count": 5
     },
     {
       "file": "components/material/servant-card.tsx",
       "rule": "sonarjs(no-nested-template-literals)",
-      "count": 3
+      "count": 1
     },
     {
       "file": "components/material/servant-level-select.tsx",
@@ -924,7 +784,7 @@
     {
       "file": "hooks/use-progress-report.ts",
       "rule": "react-hooks(exhaustive-deps)",
-      "count": 7
+      "count": 6
     },
     {
       "file": "hooks/use-progress-report.ts",
@@ -1098,17 +958,7 @@
     },
     {
       "file": "lib/event-plan.ts",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "lib/event-plan.ts",
-      "rule": "eslint(max-depth)",
-      "count": 3
-    },
-    {
-      "file": "lib/event-plan.ts",
-      "rule": "eslint(max-lines-per-function)",
+      "rule": "eslint(max-lines)",
       "count": 1
     },
     {
@@ -1119,11 +969,6 @@
     {
       "file": "lib/event-plan.ts",
       "rule": "sonarjs(cognitive-complexity)",
-      "count": 2
-    },
-    {
-      "file": "lib/event-plan.ts",
-      "rule": "sonarjs(no-nested-conditional)",
       "count": 1
     },
     {
@@ -1172,11 +1017,6 @@
       "count": 1
     },
     {
-      "file": "lib/get-nice-servants.ts",
-      "rule": "typescript(no-unnecessary-type-assertion)",
-      "count": 1
-    },
-    {
       "file": "lib/get-result.test.ts",
       "rule": "typescript(no-non-null-assertion)",
       "count": 1
@@ -1208,23 +1048,13 @@
     },
     {
       "file": "lib/master-data/stable-ids.ts",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "lib/master-data/stable-ids.ts",
-      "rule": "eslint(max-lines-per-function)",
-      "count": 1
-    },
-    {
-      "file": "lib/master-data/stable-ids.ts",
       "rule": "security(detect-object-injection)",
       "count": 4
     },
     {
       "file": "lib/master-data/stable-ids.ts",
       "rule": "sonarjs(cognitive-complexity)",
-      "count": 2
+      "count": 1
     },
     {
       "file": "lib/master-data/update.test.ts",
@@ -1250,16 +1080,6 @@
       "file": "lib/master-data/update.test.ts",
       "rule": "typescript(no-unsafe-assignment)",
       "count": 8
-    },
-    {
-      "file": "lib/master-data/update.ts",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "lib/master-data/update.ts",
-      "rule": "eslint(max-lines-per-function)",
-      "count": 1
     },
     {
       "file": "lib/master-data/update.ts",
@@ -1302,6 +1122,11 @@
       "count": 1
     },
     {
+      "file": "lib/material-catalog.ts",
+      "rule": "eslint(max-lines)",
+      "count": 1
+    },
+    {
       "file": "lib/material-selection-advisor.test.ts",
       "rule": "typescript(no-non-null-assertion)",
       "count": 6
@@ -1314,12 +1139,7 @@
     {
       "file": "lib/material-selection-advisor.ts",
       "rule": "security(detect-object-injection)",
-      "count": 3
-    },
-    {
-      "file": "lib/material-selection-advisor.ts",
-      "rule": "sonarjs(cognitive-complexity)",
-      "count": 1
+      "count": 2
     },
     {
       "file": "lib/possession-import/analyze-screenshot.ts",
@@ -1513,11 +1333,6 @@
     },
     {
       "file": "lib/quest-efficiency.ts",
-      "rule": "eslint(complexity)",
-      "count": 1
-    },
-    {
-      "file": "lib/quest-efficiency.ts",
       "rule": "eslint(max-lines-per-function)",
       "count": 1
     },
@@ -1525,11 +1340,6 @@
       "file": "lib/quest-efficiency.ts",
       "rule": "security(detect-object-injection)",
       "count": 8
-    },
-    {
-      "file": "lib/quest-efficiency.ts",
-      "rule": "sonarjs(cognitive-complexity)",
-      "count": 1
     },
     {
       "file": "lib/quest-efficiency.ts",
@@ -1583,12 +1393,7 @@
     },
     {
       "file": "lib/solver.ts",
-      "rule": "eslint(max-lines-per-function)",
-      "count": 1
-    },
-    {
-      "file": "lib/solver.ts",
-      "rule": "security(detect-object-injection)",
+      "rule": "eslint(max-lines)",
       "count": 1
     },
     {

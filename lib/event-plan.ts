@@ -132,16 +132,11 @@ export const calcBoxLayer = (
  * @param currencyDemand 必要イベント通貨数（周回で集める量）
  * @param extraItemDemand atlasId → 追加で直接欲しい素材数（任意）
  */
-export const buildEventDrops = (
+const collectEventItemIds = (
   event: EventPlannerEvent,
-  currencyDemand: number,
-  extraItemDemand: Map<number, number> = new Map(),
-): { drops: Drops; params: Params } => {
-  const currencyAtlasId = event.currency.id
-  const currencyIdStr = String(currencyAtlasId)
-
-  // ── items ──────────────────────────────────────────────────────────────────
-  // イベント通貨 + ドロップに登場する全素材 ID を収集
+  currencyIdStr: string,
+  extraItemDemand: Map<number, number>,
+): Set<string> => {
   const itemIdSet = new Set<string>([currencyIdStr])
   for (const node of event.farmingNodes) {
     for (const drop of node.drops) {
@@ -151,19 +146,23 @@ export const buildEventDrops = (
   for (const id of extraItemDemand.keys()) {
     itemIdSet.add(String(id))
   }
+  return itemIdSet
+}
 
+const buildEventItemNameMap = (
+  event: EventPlannerEvent,
+  currencyAtlasId: number,
+): Map<number, string> => {
   // atlasId → アイテム名のマップをイベントデータ（取込時に Atlas nice_item で解決済み）
   // から構築する。これがないとソルバー結果（周回ドロップ見込み等）で生 ID 表示になる。
-  const itemNameMap = new Map<number, string>()
-  itemNameMap.set(currencyAtlasId, event.currency.name)
+  const itemNameMap = new Map<number, string>([[currencyAtlasId, event.currency.name]])
   for (const node of event.farmingNodes) {
     for (const drop of node.drops) {
       if (drop.name) itemNameMap.set(drop.itemId, drop.name)
     }
   }
   for (const item of event.shop) {
-    if (item.kind === 'svt') continue
-    if (item.name) itemNameMap.set(item.itemId, item.name)
+    if (item.kind !== 'svt' && item.name) itemNameMap.set(item.itemId, item.name)
   }
   for (const box of event.lotteries) {
     for (const c of box.contents) {
@@ -173,6 +172,59 @@ export const buildEventDrops = (
       if (r.name) itemNameMap.set(r.itemId, r.name)
     }
   }
+  return itemNameMap
+}
+
+const buildEventDropRates = (
+  farmingNodes: EventPlannerEvent['farmingNodes'],
+): Drops['drop_rates'] => {
+  const drop_rates: Drops['drop_rates'] = []
+  for (const node of farmingNodes) {
+    if (node.drops.length === 0) continue
+    const questIdStr = String(node.questId)
+    const rateByItem = new Map<string, number>()
+    for (const drop of node.drops) {
+      if (drop.perRun > 0) {
+        const itemIdStr = String(drop.itemId)
+        rateByItem.set(itemIdStr, (rateByItem.get(itemIdStr) ?? 0) + drop.perRun)
+      }
+    }
+    for (const [item_id, drop_rate] of rateByItem) {
+      drop_rates.push({ quest_id: questIdStr, item_id, drop_rate })
+    }
+  }
+  return drop_rates
+}
+
+const buildItemsDemand = (
+  currencyIdStr: string,
+  currencyDemand: number,
+  extraItemDemand: Map<number, number>,
+): Record<string, number> => {
+  const itemsDemand: Record<string, number> = {}
+  if (currencyDemand > 0) {
+    itemsDemand[currencyIdStr] = currencyDemand
+  }
+  for (const [atlasId, qty] of extraItemDemand) {
+    if (qty > 0) {
+      const id = String(atlasId)
+      itemsDemand[id] = (itemsDemand[id] ?? 0) + qty
+    }
+  }
+  return itemsDemand
+}
+
+export const buildEventDrops = (
+  event: EventPlannerEvent,
+  currencyDemand: number,
+  extraItemDemand: Map<number, number> = new Map(),
+): { drops: Drops; params: Params } => {
+  const currencyAtlasId = event.currency.id
+  const currencyIdStr = String(currencyAtlasId)
+
+  // イベント通貨 + ドロップに登場する全素材 ID を収集
+  const itemIdSet = collectEventItemIds(event, currencyIdStr, extraItemDemand)
+  const itemNameMap = buildEventItemNameMap(event, currencyAtlasId)
 
   const items: Drops['items'] = Array.from(itemIdSet).map((id) => {
     const name = itemNameMap.get(Number(id)) ?? `item_${id}`
@@ -186,7 +238,6 @@ export const buildEventDrops = (
     }
   })
 
-  // ── quests ─────────────────────────────────────────────────────────────────
   const quests: Drops['quests'] = event.farmingNodes
     .filter((node) => node.drops.length > 0)
     .map((node) => ({
@@ -198,42 +249,11 @@ export const buildEventDrops = (
       aaQuestId: node.questId,
     }))
 
-  // ── drop_rates ─────────────────────────────────────────────────────────────
-  const drop_rates: Drops['drop_rates'] = []
-  for (const node of event.farmingNodes) {
-    if (node.drops.length === 0) continue
-    const questIdStr = String(node.questId)
-    const rateByItem = new Map<string, number>()
-    for (const drop of node.drops) {
-      if (drop.perRun > 0) {
-        const itemIdStr = String(drop.itemId)
-        rateByItem.set(itemIdStr, (rateByItem.get(itemIdStr) ?? 0) + drop.perRun)
-      }
-    }
-    for (const [item_id, drop_rate] of rateByItem) {
-      drop_rates.push({
-        quest_id: questIdStr,
-        item_id,
-        drop_rate,
-      })
-    }
-  }
-
+  const drop_rates = buildEventDropRates(event.farmingNodes)
   const drops: Drops = { items, quests, drop_rates, campaigns: [] }
-
-  // ── params ─────────────────────────────────────────────────────────────────
-  const itemsDemand: Record<string, number> = {}
-  if (currencyDemand > 0) {
-    itemsDemand[currencyIdStr] = currencyDemand
-  }
-  for (const [atlasId, qty] of extraItemDemand) {
-    const id = String(atlasId)
-    if (qty > 0) itemsDemand[id] = (itemsDemand[id] ?? 0) + qty
-  }
-
   const params: Params = {
     objective: 'ap',
-    items: itemsDemand,
+    items: buildItemsDemand(currencyIdStr, currencyDemand, extraItemDemand),
     quests: quests.map((q) => q.id),
   }
 
