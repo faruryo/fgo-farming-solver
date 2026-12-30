@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { getDrops } from '../../../lib/get-drops'
-import { solveBoth } from '../../../lib/solver'
+import { MAX_ITEM_COUNT, solveBoth } from '../../../lib/solver'
 import { parseMaxPodsParam } from '../../../lib/farming/storm-pod'
 import { Params } from '../../../interfaces/api'
 import { auth } from '../../../lib/auth'
@@ -31,14 +31,42 @@ const buildQuestSelection = (
   })
 }
 
-/** `items=` クエリ文字列をパースして { [id]: count } マップを返す。 */
-const parseItemCounts = (raw: string): Record<string, number> =>
-  Object.fromEntries(
-    raw.split(',').filter(Boolean).map((pair) => {
-      const [id, count] = pair.split(':')
-      return [id, parseInt(count, 10) || 0]
-    })
-  )
+export type ParseItemCountsResult =
+  | { ok: true; itemCounts: Record<string, number> }
+  | { ok: false; error: string }
+
+const parseItemCountPair = (
+  pair: string
+): { ok: true; entry: [string, number] } | { ok: false; error: string } => {
+  const colonIdx = pair.indexOf(':')
+  if (colonIdx === -1) {
+    return { ok: false, error: 'Invalid items parameter format' }
+  }
+  const id = pair.slice(0, colonIdx)
+  const countStr = pair.slice(colonIdx + 1).trim()
+  if (!id || countStr === '') {
+    return { ok: false, error: 'Invalid items parameter format' }
+  }
+  const count = Number(countStr)
+  if (!Number.isFinite(count) || !Number.isInteger(count) || count < 0 || count > MAX_ITEM_COUNT) {
+    return {
+      ok: false,
+      error: `Item count must be an integer between 0 and ${MAX_ITEM_COUNT}`,
+    }
+  }
+  return { ok: true, entry: [id, count] }
+}
+
+/** `items=` クエリ文字列を検証・パースして { [id]: count } マップを返す。 */
+export const parseItemCounts = (raw: string): ParseItemCountsResult => {
+  const entries: [string, number][] = []
+  for (const pair of raw.split(',').filter(Boolean)) {
+    const parsed = parseItemCountPair(pair)
+    if (!parsed.ok) return parsed
+    entries.push(parsed.entry)
+  }
+  return { ok: true, itemCounts: Object.fromEntries(entries) }
+}
 
 export type VisibilityResult =
   | { ok: true; isPublic: number }
@@ -69,7 +97,11 @@ export async function GET(req: NextRequest) {
   const stockIncluded = searchParams.get('stockIncluded') === 'true'
   const maxPods = parseMaxPodsParam(searchParams.get('maxPods'))
 
-  const itemCounts = parseItemCounts(itemsRaw)
+  const parsedItems = parseItemCounts(itemsRaw)
+  if (!parsedItems.ok) {
+    return Response.json({ error: parsedItems.error }, { status: 400 })
+  }
+  const itemCounts = parsedItems.itemCounts
 
   const allowedQuests = questsRaw.split(',').filter(Boolean)
 
