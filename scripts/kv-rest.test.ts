@@ -56,6 +56,14 @@ describe('kv-rest', () => {
     expect(await kvGetIn(PREVIEW_NS, 'servants_list')).toBeNull()
   })
 
+  it('URL-encodes keys containing colons and special characters', async () => {
+    vi.stubEnv('DRY_RUN', '')
+    const { kvGetIn } = await import('./kv-rest')
+    const key = 'cloud:user/1?foo=bar#baz'
+    expect(await kvGetIn(PREVIEW_NS, key)).toBe('value')
+    expect(fetchMock.mock.calls[0][0]).toBe(url(PREVIEW_NS, encodeURIComponent(key)))
+  })
+
   it('does not call fetch with DRY_RUN=1', async () => {
     vi.stubEnv('DRY_RUN', '1')
     const { kvGetIn, kvPutIn } = await import('./kv-rest')

@@ -79,4 +79,24 @@ describe('notification_log dedup insert (local D1 integration)', () => {
     expect(tryClaimNotification(subscriptionId, `key-a-${randomUUID()}`)).toBe(true)
     expect(tryClaimNotification(subscriptionId, `key-b-${randomUUID()}`)).toBe(true)
   }, D1_TIMEOUT_MS)
+
+  it('claims multiple pairs in one multi-row INSERT ... ON CONFLICT DO NOTHING RETURNING and returns only newly inserted rows', () => {
+    const subA = `test-sub-a-${randomUUID()}`
+    const subB = `test-sub-b-${randomUUID()}`
+    const key1 = `key-1-${randomUUID()}`
+    const key2 = `key-2-${randomUUID()}`
+    insertedSubscriptionIds.push(subA, subB)
+
+    // Pre-claim (subA, key1) so the multi-row batch exercises mixed conflict + new rows.
+    expect(tryClaimNotification(subA, key1)).toBe(true)
+
+    const [stmt] = d1ExecuteLocal<{ subscription_id: string; notification_key: string }>(
+      `INSERT INTO notification_log (subscription_id, notification_key) VALUES (${sqlStr(subA)}, ${sqlStr(key1)}), (${sqlStr(subA)}, ${sqlStr(key2)}), (${sqlStr(subB)}, ${sqlStr(key1)}) ON CONFLICT(subscription_id, notification_key) DO NOTHING RETURNING subscription_id, notification_key`,
+    )
+
+    expect(stmt.results).toEqual([
+      { subscription_id: subA, notification_key: key2 },
+      { subscription_id: subB, notification_key: key1 },
+    ])
+  }, D1_TIMEOUT_MS)
 })

@@ -3,7 +3,7 @@ name: Send TODO deadline notifications
 # デイリー/ウィークリー/イベント交換/カスタム TODO の期限間近リマインダを
 # Web Push で配信する毎時バッチ。Workers 無料プランの CPU 制限を回避するため、
 # 通知配信専用の Worker エンドポイントは設けず、本ワークフロー(GH Actions
-# ランナー、CPU 無制限)が wrangler CLI で D1/KV を直接読み書きし、VAPID
+# ランナー、CPU 無制限)が Cloudflare D1/KV REST API で直接読み書きし、VAPID
 # 暗号化・送信までを完結させる
 # (refresh-event-data.yml / update-master-data.yml と同じ「重い処理は CI 側」方針。
 # 詳細は openspec/changes/todo-management/design.md Decisions #3)。
@@ -17,6 +17,10 @@ on:
     - cron: '0 * * * *'
   workflow_dispatch:
 
+concurrency:
+  group: send-todo-notifications
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -24,6 +28,7 @@ jobs:
   send:
     name: Send push notifications
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 

@@ -15,7 +15,7 @@ const DRY_RUN = process.env.DRY_RUN === '1'
 const kvUrl = (namespaceId: string, key: string) => {
   const account = process.env.CLOUDFLARE_ACCOUNT_ID
   if (!account) throw new Error('CLOUDFLARE_ACCOUNT_ID is not set')
-  return `https://api.cloudflare.com/client/v4/accounts/${account}/storage/kv/namespaces/${namespaceId}/values/${key}`
+  return `https://api.cloudflare.com/client/v4/accounts/${account}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(key)}`
 }
 
 const authHeaders = () => {
