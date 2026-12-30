@@ -4,7 +4,7 @@
  *
  * 背景: Cloudflare Workers 無料プランは CPU 10ms 超の invocation を確率的に kill
  * するため、通知配信専用の Worker エンドポイントは設けない。本スクリプトが
- * wrangler CLI で D1/KV を直接読み書きし、VAPID 暗号化・送信も CPU 無制限の
+ * Cloudflare D1 / KV REST API で直接読み書きし、VAPID 暗号化・送信も CPU 無制限の
  * ランナー側で完結させる（refresh-event-data.ts / run-updater.ts と同じ方針。
  * 詳細は openspec/changes/todo-management/design.md Decisions #3）。
  *
@@ -17,12 +17,12 @@
  *     判定する（pushEnabled は端末ローカル専用キーに分離済みで KV からは参照しない。
  *     openspec/changes/push-settings-isolation）。
  *
- * 重複防止（アトミック）:
- *   - 送信前に `INSERT INTO notification_log ... ON CONFLICT DO NOTHING RETURNING`
- *     を実行し、RETURNING で実際に行が返った（＝新規挿入できた）ときだけ送信する。
- *   - `wrangler d1 execute --json` の meta に `changes` フィールドが乗らないこと
- *     をローカル D1 (miniflare, wrangler 4.87.0) で確認済みのため、`meta.changes`
- *     ではなく RETURNING の有無で判定する（本ファイル冒頭コメント末尾に検証結果）。
+ * 重複防止（アトミック・バッチ）:
+ *   - 送信前に複数行のパラメータバインド付き
+ *     `INSERT INTO notification_log (subscription_id, notification_key) VALUES (?, ?), ...
+ *      ON CONFLICT(subscription_id, notification_key) DO NOTHING
+ *      RETURNING subscription_id, notification_key`
+ *     をバッチ実行し、RETURNING で返った（＝新規挿入できた）ペアだけ送信する。
  *
  * KV `dashboard_meta`（DashboardMeta、`.events[]` を含む）について:
  *   - `lib/get-dashboard-meta.ts` と `scripts/run-updater.ts` の双方が同一キー
@@ -30,27 +30,7 @@
  *     （update-master-data.yml が 30分毎に更新）。Atlas API を本スクリプトから
  *     直接叩く必要はなく、この既存キーをそのまま読めば `DashboardEvent[]` が
  *     手に入る。
- *
- * 検証手順（このファイルを書いた時点でのローカル確認結果）:
- *   `wrangler d1 execute <db> --local --command "INSERT ... ON CONFLICT DO
- *   NOTHING" --json` は常に `{"results":[],"success":true,"meta":{"duration":N}}`
- *   を返し、真の INSERT でも `meta.changes` は存在しなかった。一方
- *   `... RETURNING subscription_id` を付けると、新規挿入時のみ
- *   `results:[{"subscription_id":"..."}]`、重複時は `results:[]` となることを
- *   確認した。SQLite の RETURNING は ON CONFLICT DO NOTHING で衝突した行には
- *   何も返さないため、この差分は競合検出に使える。
- *   また `wrangler kv key get` は存在しないキーに対して例外を投げず、終了コード0
- *   のまま stdout に固定文字列 "Value not found" を出すことも確認した
- *   （wrangler-dist/cli.js 内に同文字列がハードコードされている）。JSON.parse の
- *   失敗経由で偶然「データ無し」に倒れることを期待せず、kvGetRemote 内で明示的に
- *   判定する。
- *
- * 安全対策:
- *   本スクリプトは --remote で本番 D1/KV を直接操作する。ローカル検証は
- *   task 6.3 が担当し、--local D1 と wrangler kv / web-push のモックで行う
- *   （このファイル自体は --remote 前提で実装し、モック差し替えは行わない）。
  */
-import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 import { sendNotification, setVapidDetails, WebPushError } from 'web-push'
@@ -61,15 +41,20 @@ import { buildEventShopTaskId } from '../lib/todo/period'
 import { isValidPushEndpoint } from '../lib/todo/push-endpoint'
 import type { DashboardEvent, DashboardMeta } from '../lib/master-data/types'
 import type { PushSubscriptionRow, TodoSettings, TodoTask } from '../types/todo'
+import { d1Query } from './d1-rest'
+import type { D1Param, D1StatementResult } from './d1-rest'
+import { kvGetIn, MASTER_DATA_NAMESPACE_ID } from './kv-rest'
 
 // ── 設定 ─────────────────────────────────────────────────────────────
 
-const DB_NAME = 'fgo-farming-solver-db'
 const CLOUD_SAVE_NAMESPACE_ID = 'c621d47e509445a3a7f713702b3cb07e'
-const MASTER_DATA_NAMESPACE_ID = '306bbe537e9d4907809f82468df500e4'
 const DASHBOARD_META_KEY = 'dashboard_meta'
 const VAPID_SUBJECT = 'https://fgo-farming-solver.faru.jp'
 export const SEND_NOTIFICATION_TIMEOUT_MS = 10_000
+export const KV_FETCH_CONCURRENCY = 8
+export const PUSH_SEND_CONCURRENCY = 10
+export const D1_CLAIM_BATCH_SIZE = 40
+export const D1_DELETE_BATCH_SIZE = 80
 
 const THRESHOLD_MS: Record<TodoTask['category'], number> = {
   // デイリーは就寝前かつ実締切前(21:59 JST〜)に受け取れるよう2時間前
@@ -90,38 +75,28 @@ const VALID_TASK_CATEGORIES = new Set<string>(['daily', 'weekly', 'event', 'cust
 
 export const MAX_CUSTOM_CANDIDATES_PER_USER = 50
 
-// ── wrangler CLI ラッパー ────────────────────────────────────────────
-// execFileSync(argv 配列)で呼ぶことでシェルを介さず、SQL 文字列に含まれ得る
-// メタ文字（';' など）がシェル側で誤解釈されるのを防ぐ。
+// ── Cloudflare D1 / KV REST ヘルパーと並行制御 ───────────────────────
 
-interface D1StatementResult<T> {
-  results: T[]
-  success: boolean
-  meta: Record<string, unknown>
+export type D1QueryFn = <T = Record<string, unknown>>(
+  sql: string,
+  params?: readonly D1Param[],
+) => Promise<D1StatementResult<T>[]>
+
+export type KvGetFn = (namespaceId: string, key: string) => Promise<string | null>
+
+export interface NotificationClaimPair {
+  subscriptionId: string
+  notificationKey: string
 }
-
-const runWrangler = (args: string[]): string =>
-  execFileSync('pnpm', ['exec', 'wrangler', ...args], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-
-const d1Execute = <T = Record<string, unknown>>(sql: string): D1StatementResult<T>[] => {
-  const out = runWrangler(['d1', 'execute', DB_NAME, '--remote', '--command', sql, '--json'])
-  return JSON.parse(out) as D1StatementResult<T>[]
-}
-
-// wrangler は存在しないキーに対して例外を投げず、終了コード0のまま stdout に
-// この固定文字列を出す（wrangler-dist/cli.js で確認済み）。JSON.parse の失敗
-// 経由で偶然拾うのではなく、ここで明示的にキー不在として扱う。
-const KV_NOT_FOUND_MESSAGE = 'Value not found'
 
 /** キー不在・一時的なエラーはいずれも null（「データ無し」として扱う）。 */
-const kvGetRemote = (namespaceId: string, key: string): string | null => {
+const kvGetSafe = async (
+  namespaceId: string,
+  key: string,
+  reader: KvGetFn = kvGetIn,
+): Promise<string | null> => {
   try {
-    const raw = runWrangler(['kv', 'key', 'get', key, '--namespace-id', namespaceId, '--remote'])
-    if (raw === KV_NOT_FOUND_MESSAGE) return null
-    return raw
+    return await reader(namespaceId, key)
   } catch (e) {
     console.warn(`kv key get ${key} failed (treating as missing):`, e)
     return null
@@ -130,44 +105,112 @@ const kvGetRemote = (namespaceId: string, key: string): string | null => {
 
 /**
  * SQL リテラルへのシングルクォートエスケープ（'' への二重化）。
- * notification_key（カスタムタスクは todoState 由来の UUID 文字列）はユーザーが
- * 制御する Cloud Save から来るため、そのまま SQL 文へ埋め込むとインジェクションの
- * 経路になり得る。防御的に必ずこの関数を通す。
+ * 本番クエリは D1 REST API のパラメータバインド（?）へ移行済みだが、
+ * 既存の単体テストおよびローカル SQL ユーティリティ互換のため維持する。
  */
 export const sqlStr = (value: string): string => `'${String(value).replace(/'/g, "''")}'`
 
-// ── D1: push_subscriptions ───────────────────────────────────────────
+const chunkArray = <T>(items: readonly T[], size: number): T[][] => {
+  const chunkSize = Math.max(1, size)
+  const chunks: T[][] = []
+  for (let i = 0; i < items.length; i += chunkSize) {
+    chunks.push(items.slice(i, i + chunkSize))
+  }
+  return chunks
+}
 
-const fetchSubscriptions = (): PushSubscriptionRow[] => {
-  const [stmt] = d1Execute<PushSubscriptionRow>(
+/** 上限付き並行度で非同期ワーカーを実行し、元の順序で結果を返す。 */
+export const mapWithConcurrency = async <T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> => {
+  if (items.length === 0) return []
+  const concurrency = Math.max(1, Math.min(limit, items.length))
+  const results = new Map<number, R>()
+  let nextIndex = 0
+
+  const runWorker = async (): Promise<void> => {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex
+      nextIndex += 1
+      const item = items.at(currentIndex)
+      if (item === undefined) break
+      results.set(currentIndex, await worker(item, currentIndex))
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => runWorker()))
+  return items.map((_, index) => results.get(index) as R)
+}
+
+// ── D1: push_subscriptions / notification_log ────────────────────────
+
+const fetchSubscriptions = async (queryFn: D1QueryFn = d1Query): Promise<PushSubscriptionRow[]> => {
+  const [stmt] = await queryFn<PushSubscriptionRow>(
     'SELECT id, user_id, endpoint, p256dh, auth, created_at FROM push_subscriptions'
   )
-  return stmt.results
+  return stmt?.results ?? []
 }
 
 /**
- * notification_log への競合検知アトミック insert。
- * RETURNING で行が返った（results.length > 0）ときだけ、この実行が新規挿入に
- * 「勝った」と判定できる（同一 notification_key への二重送信防止）。
+ * notification_log へのバッチ競合検知アトミック insert。
+ * D1 のバインドパラメータ上限（100）内に収まるよう batchSize（既定 40 ペア = 80 パラメータ）
+ * 単位でチャンク実行し、RETURNING で返った新規挿入ペアのみを返す。
  */
-const tryClaimNotification = (subscriptionId: string, notificationKey: string): boolean => {
-  const [stmt] = d1Execute<{ subscription_id: string }>(
-    `INSERT INTO notification_log (subscription_id, notification_key) VALUES (${sqlStr(subscriptionId)}, ${sqlStr(notificationKey)}) ON CONFLICT(subscription_id, notification_key) DO NOTHING RETURNING subscription_id`
-  )
-  return stmt.results.length > 0
+export const tryClaimNotifications = async (
+  pairs: readonly NotificationClaimPair[],
+  queryFn: D1QueryFn = d1Query,
+  batchSize: number = D1_CLAIM_BATCH_SIZE,
+): Promise<Map<string, Set<string>>> => {
+  const claimed = new Map<string, Set<string>>()
+  if (pairs.length === 0) return claimed
+
+  for (const chunk of chunkArray(pairs, batchSize)) {
+    const placeholders = chunk.map(() => '(?, ?)').join(', ')
+    const params = chunk.flatMap((pair) => [pair.subscriptionId, pair.notificationKey])
+    const [stmt] = await queryFn<{ subscription_id: string; notification_key: string }>(
+      `INSERT INTO notification_log (subscription_id, notification_key) VALUES ${placeholders} ON CONFLICT(subscription_id, notification_key) DO NOTHING RETURNING subscription_id, notification_key`,
+      params,
+    )
+    for (const row of stmt?.results ?? []) {
+      let keys = claimed.get(row.subscription_id)
+      if (!keys) {
+        keys = new Set<string>()
+        claimed.set(row.subscription_id, keys)
+      }
+      keys.add(row.notification_key)
+    }
+  }
+
+  return claimed
 }
 
-/** 410/404 で失効した購読を削除する。FK 制約が無いため notification_log も明示削除する（design.md Decisions #1/#3）。 */
-const deleteExpiredSubscription = (subscriptionId: string): void => {
-  d1Execute(
-    `DELETE FROM push_subscriptions WHERE id = ${sqlStr(subscriptionId)}; DELETE FROM notification_log WHERE subscription_id = ${sqlStr(subscriptionId)}`
-  )
+/**
+ * 410/404 で失効した購読をバッチ削除する。
+ * FK 制約が無いため push_subscriptions と notification_log の両方を明示削除する（design.md Decisions #1/#3）。
+ */
+export const deleteExpiredSubscriptions = async (
+  subscriptionIds: readonly string[],
+  queryFn: D1QueryFn = d1Query,
+  batchSize: number = D1_DELETE_BATCH_SIZE,
+): Promise<number> => {
+  const uniqueIds = [...new Set(subscriptionIds)]
+  if (uniqueIds.length === 0) return 0
+
+  for (const chunk of chunkArray(uniqueIds, batchSize)) {
+    const placeholders = chunk.map(() => '?').join(', ')
+    await queryFn(`DELETE FROM push_subscriptions WHERE id IN (${placeholders})`, chunk)
+    await queryFn(`DELETE FROM notification_log WHERE subscription_id IN (${placeholders})`, chunk)
+  }
+
+  return uniqueIds.length
 }
 
 // ── KV: dashboard_meta / cloud:<userId> ──────────────────────────────
 
-const fetchEvents = (): DashboardEvent[] => {
-  const raw = kvGetRemote(MASTER_DATA_NAMESPACE_ID, DASHBOARD_META_KEY)
+const fetchEvents = async (kvGet: KvGetFn = kvGetIn): Promise<DashboardEvent[]> => {
+  const raw = await kvGetSafe(MASTER_DATA_NAMESPACE_ID, DASHBOARD_META_KEY, kvGet)
   if (raw === null) return []
   try {
     const meta = JSON.parse(raw) as DashboardMeta
@@ -261,9 +304,28 @@ export const parseUserTodoData = (raw: string | null, userId: string): UserTodoD
   }
 }
 
-const fetchUserTodoData = (userId: string): UserTodoData => {
-  const raw = kvGetRemote(CLOUD_SAVE_NAMESPACE_ID, `cloud:${userId}`)
+const fetchUserTodoData = async (
+  userId: string,
+  kvGet: KvGetFn = kvGetIn,
+): Promise<UserTodoData> => {
+  const raw = await kvGetSafe(CLOUD_SAVE_NAMESPACE_ID, `cloud:${userId}`, kvGet)
   return parseUserTodoData(raw, userId)
+}
+
+/**
+ * 複数購読に跨る user_id を重複排除し、cloud:<userId> を上限付き並行度で1回ずつ取得する。
+ */
+export const fetchUserTodoDataMap = async (
+  userIds: readonly string[],
+  kvGet: KvGetFn = kvGetIn,
+  concurrency: number = KV_FETCH_CONCURRENCY,
+): Promise<Map<string, UserTodoData>> => {
+  const uniqueUserIds = [...new Set(userIds)]
+  const entries = await mapWithConcurrency(uniqueUserIds, concurrency, async (userId) => {
+    const data = await fetchUserTodoData(userId, kvGet)
+    return [userId, data] as const
+  })
+  return new Map(entries)
 }
 
 // ── 通知対象判定 ──────────────────────────────────────────────────────
@@ -378,41 +440,39 @@ export const sendValidatedNotification = async (
 
 // ── メイン ────────────────────────────────────────────────────────────
 
-interface SubscriptionProcessCounts {
+export interface SubscriptionProcessCounts {
   sentCount: number
   expiredCleanedCount: number
   failedCount: number
 }
 
-const processSubscription = async (
-  sub: PushSubscriptionRow,
-  params: { nowMs: number; events: DashboardEvent[] }
-): Promise<SubscriptionProcessCounts> => {
-  if (!isValidPushEndpoint(sub.endpoint)) {
-    console.warn(`Skip invalid push endpoint for sub=${sub.id}`)
-    return { sentCount: 0, expiredCleanedCount: 0, failedCount: 0 }
-  }
+interface SubscriptionDispatchResult {
+  sentCount: number
+  expired: boolean
+  failedCount: number
+}
 
+const dispatchSubscriptionCandidates = async (
+  sub: PushSubscriptionRow,
+  candidates: readonly NotificationCandidate[],
+  claimedKeys: Set<string> | undefined,
+  sender: SendNotificationFn,
+): Promise<SubscriptionDispatchResult> => {
   let sentCount = 0
-  let expiredCleanedCount = 0
   let failedCount = 0
 
-  const { settings, tasks } = fetchUserTodoData(sub.user_id)
-
-  // D1 に購読レコードが存在すること自体が配信条件（pushEnabled は端末ローカル専用
-  // キーに分離済みのため KV からは参照しない。openspec/changes/push-settings-isolation）。
-  const candidates = buildCandidates({ nowMs: params.nowMs, settings, tasks, events: params.events })
   for (const candidate of candidates) {
-    const won = tryClaimNotification(sub.id, candidate.notificationKey)
-    if (!won) {
+    if (!claimedKeys?.has(candidate.notificationKey)) {
       console.log(`Skip (already sent) key=${candidate.notificationKey} sub=${sub.id}`)
       continue
     }
+    claimedKeys.delete(candidate.notificationKey)
 
     try {
       const sent = await sendValidatedNotification(
         sub,
-        JSON.stringify({ title: candidate.title, body: '', url: '/' })
+        JSON.stringify({ title: candidate.title, body: '', url: '/' }),
+        sender,
       )
       if (!sent) {
         console.warn(`Skip invalid push endpoint for sub=${sub.id}`)
@@ -423,28 +483,27 @@ const processSubscription = async (
     } catch (e) {
       const statusCode = e instanceof WebPushError ? e.statusCode : undefined
       if (statusCode === 404 || statusCode === 410) {
-        console.log(`Subscription ${sub.id} expired (status ${statusCode}); deleting subscription + log rows`)
-        deleteExpiredSubscription(sub.id)
-        expiredCleanedCount++
-        break // この購読は死んでいるので残りの candidate も送らない
+        console.log(`Subscription ${sub.id} expired (status ${statusCode}); scheduling subscription + log cleanup`)
+        return { sentCount, expired: true, failedCount }
       }
       failedCount++
       console.error(`Failed to send key=${candidate.notificationKey} sub=${sub.id}:`, e)
     }
   }
 
-  return { sentCount, expiredCleanedCount, failedCount }
+  return { sentCount, expired: false, failedCount }
 }
 
 export const processSubscriptions = async (
   subscriptions: PushSubscriptionRow[],
-  processOne: (sub: PushSubscriptionRow) => Promise<SubscriptionProcessCounts>
+  processOne: (sub: PushSubscriptionRow) => Promise<SubscriptionProcessCounts>,
+  concurrency: number = PUSH_SEND_CONCURRENCY,
 ): Promise<SubscriptionProcessCounts> => {
   let sentCount = 0
   let expiredCleanedCount = 0
   let failedCount = 0
 
-  for (const sub of subscriptions) {
+  await mapWithConcurrency(subscriptions, concurrency, async (sub) => {
     try {
       const result = await processOne(sub)
       sentCount += result.sentCount
@@ -454,9 +513,121 @@ export const processSubscriptions = async (
       failedCount++
       console.error(`Failed to process subscription sub=${sub.id}:`, e)
     }
-  }
+  })
 
   return { sentCount, expiredCleanedCount, failedCount }
+}
+
+export interface NotificationDispatcherDeps {
+  d1Query?: D1QueryFn
+  kvGet?: KvGetFn
+  sendNotification?: SendNotificationFn
+  nowMs?: number
+  kvConcurrency?: number
+  pushConcurrency?: number
+  claimBatchSize?: number
+  deleteBatchSize?: number
+}
+
+export interface DispatchSummary extends SubscriptionProcessCounts {
+  subscriptionCount: number
+  skippedInvalidCount: number
+}
+
+const partitionValidSubscriptions = (
+  subscriptions: readonly PushSubscriptionRow[],
+): { validSubscriptions: PushSubscriptionRow[]; skippedInvalidCount: number } => {
+  const validSubscriptions: PushSubscriptionRow[] = []
+  let skippedInvalidCount = 0
+  for (const sub of subscriptions) {
+    if (!isValidPushEndpoint(sub.endpoint)) {
+      console.warn(`Skip invalid push endpoint for sub=${sub.id}`)
+      skippedInvalidCount++
+      continue
+    }
+    validSubscriptions.push(sub)
+  }
+  return { validSubscriptions, skippedInvalidCount }
+}
+
+const buildClaimPlan = (
+  validSubscriptions: readonly PushSubscriptionRow[],
+  userTodoDataMap: ReadonlyMap<string, UserTodoData>,
+  nowMs: number,
+  events: DashboardEvent[],
+): {
+  candidatesByUser: Map<string, NotificationCandidate[]>
+  claimPairs: NotificationClaimPair[]
+} => {
+  const candidatesByUser = new Map<string, NotificationCandidate[]>()
+  for (const [userId, data] of userTodoDataMap) {
+    candidatesByUser.set(
+      userId,
+      buildCandidates({ nowMs, settings: data.settings, tasks: data.tasks, events }),
+    )
+  }
+
+  const claimPairs: NotificationClaimPair[] = []
+  for (const sub of validSubscriptions) {
+    const candidates = candidatesByUser.get(sub.user_id) ?? []
+    for (const candidate of candidates) {
+      claimPairs.push({ subscriptionId: sub.id, notificationKey: candidate.notificationKey })
+    }
+  }
+
+  return { candidatesByUser, claimPairs }
+}
+
+export const runNotificationDispatch = async (
+  deps: NotificationDispatcherDeps = {},
+): Promise<DispatchSummary> => {
+  const queryFn = deps.d1Query ?? d1Query
+  const kvGet = deps.kvGet ?? kvGetIn
+  const sender = deps.sendNotification ?? sendNotification
+  const nowMs = deps.nowMs ?? Date.now()
+  const kvConcurrency = deps.kvConcurrency ?? KV_FETCH_CONCURRENCY
+  const pushConcurrency = deps.pushConcurrency ?? PUSH_SEND_CONCURRENCY
+  const claimBatchSize = deps.claimBatchSize ?? D1_CLAIM_BATCH_SIZE
+  const deleteBatchSize = deps.deleteBatchSize ?? D1_DELETE_BATCH_SIZE
+
+  const subscriptions = await fetchSubscriptions(queryFn)
+  console.log(`Fetched ${subscriptions.length} push subscription(s)`)
+  if (subscriptions.length === 0) {
+    console.log('No subscriptions; nothing to do.')
+    return { subscriptionCount: 0, sentCount: 0, expiredCleanedCount: 0, skippedInvalidCount: 0, failedCount: 0 }
+  }
+
+  // event_data のイベント一覧はユーザー間で共有なので1回だけ取得する。
+  const events = await fetchEvents(kvGet)
+  console.log(`Fetched ${events.length} dashboard event(s) for event-shop deadline checks`)
+
+  const { validSubscriptions, skippedInvalidCount } = partitionValidSubscriptions(subscriptions)
+  if (validSubscriptions.length === 0) {
+    return { subscriptionCount: subscriptions.length, sentCount: 0, expiredCleanedCount: 0, skippedInvalidCount, failedCount: 0 }
+  }
+
+  const userTodoDataMap = await fetchUserTodoDataMap(
+    validSubscriptions.map((sub) => sub.user_id),
+    kvGet,
+    kvConcurrency,
+  )
+  const { candidatesByUser, claimPairs } = buildClaimPlan(validSubscriptions, userTodoDataMap, nowMs, events)
+  const claimedBySub = await tryClaimNotifications(claimPairs, queryFn, claimBatchSize)
+  const expiredSubscriptionIds: string[] = []
+
+  const { sentCount, failedCount } = await processSubscriptions(
+    validSubscriptions,
+    async (sub) => {
+      const candidates = candidatesByUser.get(sub.user_id) ?? []
+      const result = await dispatchSubscriptionCandidates(sub, candidates, claimedBySub.get(sub.id), sender)
+      if (result.expired) expiredSubscriptionIds.push(sub.id)
+      return { sentCount: result.sentCount, expiredCleanedCount: 0, failedCount: result.failedCount }
+    },
+    pushConcurrency,
+  )
+
+  const expiredCleanedCount = await deleteExpiredSubscriptions(expiredSubscriptionIds, queryFn, deleteBatchSize)
+  return { subscriptionCount: subscriptions.length, sentCount, expiredCleanedCount, skippedInvalidCount, failedCount }
 }
 
 async function main() {
@@ -470,30 +641,11 @@ async function main() {
   }
   setVapidDetails(VAPID_SUBJECT, vapidPublicKey, vapidPrivateKey)
 
-  const subscriptions = fetchSubscriptions()
-  console.log(`Fetched ${subscriptions.length} push subscription(s)`)
-  if (subscriptions.length === 0) {
-    console.log('No subscriptions; nothing to do.')
-    return
-  }
-
-  // event_data のイベント一覧はユーザー間で共有なので1回だけ取得する。
-  const events = fetchEvents()
-  console.log(`Fetched ${events.length} dashboard event(s) for event-shop deadline checks`)
-
-  let skippedInvalidCount = 0
-  const { sentCount, expiredCleanedCount, failedCount } = await processSubscriptions(subscriptions, (sub) => {
-    if (!isValidPushEndpoint(sub.endpoint)) {
-      console.warn(`Skip invalid push endpoint for sub=${sub.id}`)
-      skippedInvalidCount++
-      return Promise.resolve({ sentCount: 0, expiredCleanedCount: 0, failedCount: 0 })
-    }
-    return processSubscription(sub, { nowMs, events })
-  })
+  const summary = await runNotificationDispatch({ nowMs })
 
   console.log(
-    `[send-todo-notifications] done. subscriptions=${subscriptions.length} sent=${sentCount} ` +
-      `expiredCleaned=${expiredCleanedCount} skippedInvalid=${skippedInvalidCount} failed=${failedCount}`
+    `[send-todo-notifications] done. subscriptions=${summary.subscriptionCount} sent=${summary.sentCount} ` +
+      `expiredCleaned=${summary.expiredCleanedCount} skippedInvalid=${summary.skippedInvalidCount} failed=${summary.failedCount}`
   )
 }
 
