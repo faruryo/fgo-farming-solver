@@ -40,7 +40,7 @@ describe('buildContentSecurityPolicy', () => {
     expect(scriptSrc).toContain("'unsafe-inline'")
     expect(scriptSrc).toContain("'wasm-unsafe-eval'")
     expect(scriptSrc).toContain('https://static.cloudflareinsights.com')
-    expect(scriptSrc).toContain('https://cdn.jsdelivr.net')
+    expect(scriptSrc).not.toContain('https://cdn.jsdelivr.net')
     expect(scriptSrc).not.toContain("'unsafe-eval'")
 
     const imgSrc = directives.get('img-src') ?? []
@@ -63,11 +63,11 @@ describe('buildContentSecurityPolicy', () => {
         'https://api.atlasacademy.io',
         'https://static.cloudflareinsights.com',
         'https://cloudflareinsights.com',
-        'https://cdn.jsdelivr.net',
-        'https://media.githubusercontent.com',
-        'https://raw.githubusercontent.com',
       ]),
     )
+    expect(connectSrc).not.toContain('https://cdn.jsdelivr.net')
+    expect(connectSrc).not.toContain('https://media.githubusercontent.com')
+    expect(connectSrc).not.toContain('https://raw.githubusercontent.com')
 
     expect(directives.get('worker-src')).toEqual(["'self'", 'blob:'])
   })

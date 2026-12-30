@@ -5,6 +5,14 @@
  */
 import { OcrBox, OcrLine } from './types'
 
+export const OCR_WASM_PATHS = '/ocr/ort/'
+
+export const OCR_MODEL_PATHS = {
+  detection: '/ocr/models/PP-OCRv6_small_det.ort',
+  recognition: '/ocr/models/PP-OCRv6_small_rec.ort',
+  charactersDictionary: '/ocr/models/ppocrv6_dict.txt',
+} as const
+
 let servicePromise: Promise<import('ppu-paddle-ocr/web').PaddleOcrService> | null = null
 
 const getService = async () => {
@@ -16,12 +24,17 @@ const getService = async () => {
       ])
       // crossOriginIsolated でなくても numThreads=1 にフォールバックして動作継続する
       // （design.md Decision 5）。COEPは導入しない前提のため明示的に指定はしない。
-      // 実行プロバイダはライブラリ既定（WebGPUが使えればWebGPU、なければWASM）に委ねる。
-      void ort
-      const service = new PaddleOcrService()
+      // ppu-paddle-ocr/web/platform.web.js の jsDelivr 既定値を上書きし、自前ホストの WASM を使う。
+      ort.env.wasm.wasmPaths = OCR_WASM_PATHS
+      const service = new PaddleOcrService({
+        model: { ...OCR_MODEL_PATHS },
+      })
       await service.initialize()
       return service
-    })()
+    })().catch((error: unknown) => {
+      servicePromise = null
+      throw error
+    })
   }
   return servicePromise
 }

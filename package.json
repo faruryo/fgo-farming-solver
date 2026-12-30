@@ -6,8 +6,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build && pnpm exec opennextjs-cloudflare build --skipBuild && node scripts/remove-fetch-cache.mjs",
+    "sync:ocr-assets": "node scripts/sync-ocr-assets.mjs",
+    "dev": "node scripts/sync-ocr-assets.mjs && next dev",
+    "build": "node scripts/sync-ocr-assets.mjs && next build && pnpm exec opennextjs-cloudflare build --skipBuild && node scripts/remove-fetch-cache.mjs",
     "smoke:worker": "node scripts/smoke-worker.mjs",
     "deploy": "pnpm run build && pnpm exec wrangler deploy",
     "start": "next start",
