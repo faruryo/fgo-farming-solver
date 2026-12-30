@@ -45,7 +45,7 @@ jobs:
         run: pnpm exec wrangler d1 migrations apply fgo-farming-solver-db --local
 
       - name: Test
-        run: pnpm test --run
+        run: pnpm run test:coverage
 
       # Wall-clock benchmarks, run on their own so the parallel suite above
       # does not contend for CPU and inflate the measurements.
