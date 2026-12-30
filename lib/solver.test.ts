@@ -14,6 +14,7 @@ import {
   selectBestSingleItemApQuest,
   reconcileBothResults,
   LP_EPSILON,
+  MAX_ITEM_COUNT,
 } from './solver'
 import { Drops } from './get-drops'
 import { Params, Result } from '../interfaces/api'
@@ -1661,5 +1662,132 @@ describe('tie-breaking, greedy lap pruning, and cross-mode reconciliation', () =
       expect(res.total_pods).toBeLessThanOrEqual(2)
       expect(res.pod_budget_exceeded_by_rounding).toBeUndefined()
     })
+  })
+})
+
+describe('item count bounds and analytic lap pruning', () => {
+  it('partitionRequestedItems clamps counts above MAX_ITEM_COUNT and ignores non-finite/non-positive values', () => {
+    const quests = [{ id: 'q1', section: 'Free', area: 'A', name: 'Q1', ap: 20 }]
+    const dropRatesByQuest = new Map([
+      ['q1', [{ quest_id: 'q1', item_id: 'i1', drop_rate: 0.5 }]],
+    ])
+    const { constraints, skippedItems } = partitionRequestedItems(
+      {
+        i1: 1e17,
+        i_missing: 5_000_000,
+        i_inf: Number.POSITIVE_INFINITY,
+        i_nan: Number.NaN,
+        i_neg: -10,
+        i_zero: 0,
+      },
+      quests,
+      dropRatesByQuest
+    )
+    expect(constraints.get('i1')).toBe(MAX_ITEM_COUNT)
+    expect(constraints.size).toBe(1)
+    expect(skippedItems).toEqual(['i_missing'])
+  })
+
+  it('pruneRedundantLaps terminates immediately on 1e17, Number.MAX_SAFE_INTEGER, and multi-million laps while preserving constraints', () => {
+    const dropRatesByQuest = new Map([
+      [
+        'q_big',
+        [
+          { quest_id: 'q_big', item_id: 'i1', drop_rate: 0.5 },
+          { quest_id: 'q_big', item_id: 'i_zero', drop_rate: 0 },
+          { quest_id: 'q_big', item_id: 'i_neg', drop_rate: -0.2 },
+        ],
+      ],
+      ['q_aux', [{ quest_id: 'q_aux', item_id: 'i1', drop_rate: 0.5 }]],
+    ])
+
+    // Unsafe integer (1e17): guarded and returns immediately without hanging
+    const unsafeQuests: Result['quests'] = [
+      { id: 'q_big', section: 'S', area: 'A', name: 'Big', ap: 40, lap: 1e17 },
+    ]
+    const prunedUnsafeAp = pruneRedundantLaps(
+      unsafeQuests,
+      new Map([['i1', 100]]),
+      dropRatesByQuest,
+      'ap'
+    )
+    const prunedUnsafeLap = pruneRedundantLaps(
+      unsafeQuests,
+      new Map([['i1', 100]]),
+      dropRatesByQuest,
+      'lap'
+    )
+    expect(prunedUnsafeAp).toHaveLength(1)
+    expect(prunedUnsafeLap).toHaveLength(1)
+
+    // Number.MAX_SAFE_INTEGER: analytically pruned in O(1) to exact target (200 laps * 0.5 = 100)
+    const maxSafeQuests: Result['quests'] = [
+      {
+        id: 'q_big',
+        section: 'S',
+        area: 'A',
+        name: 'Big',
+        ap: 40,
+        lap: Number.MAX_SAFE_INTEGER,
+      },
+    ]
+    for (const objective of ['ap', 'lap'] as const) {
+      const pruned = pruneRedundantLaps(
+        maxSafeQuests,
+        new Map([['i1', 100]]),
+        dropRatesByQuest,
+        objective
+      )
+      expect(pruned.map((q) => [q.id, q.lap])).toEqual([['q_big', 200]])
+    }
+
+    // Multi-million laps across two quests: prunes high-AP quest first in ap mode and preserves constraint
+    const multiMillionQuests: Result['quests'] = [
+      { id: 'q_big', section: 'S', area: 'A', name: 'Big', ap: 40, lap: 5_000_000 },
+      { id: 'q_aux', section: 'S', area: 'A', name: 'Aux', ap: 20, lap: 5_000_000 },
+    ]
+    const prunedMultiAp = pruneRedundantLaps(
+      multiMillionQuests,
+      new Map([['i1', 1_000_000]]),
+      dropRatesByQuest,
+      'ap'
+    )
+    expect(prunedMultiAp.map((q) => [q.id, q.lap])).toEqual([['q_aux', 2_000_000]])
+
+    const prunedMultiLap = pruneRedundantLaps(
+      multiMillionQuests,
+      new Map([['i1', 1_000_000]]),
+      dropRatesByQuest,
+      'lap'
+    )
+    const lapTotalItems = prunedMultiLap.reduce((acc, q) => acc + q.lap * 0.5, 0)
+    expect(lapTotalItems).toBeGreaterThanOrEqual(1_000_000 - LP_EPSILON)
+    expect(prunedMultiLap.reduce((acc, q) => acc + q.lap, 0)).toBe(2_000_000)
+  })
+
+  it.each([
+    ['1e17', 1e17],
+    ['Number.MAX_SAFE_INTEGER', Number.MAX_SAFE_INTEGER],
+    ['multi-million (5_000_000)', 5_000_000],
+  ])('solveBoth terminates promptly and satisfies clamped constraints for %s', (_label, count) => {
+    const drops: Drops = {
+      items: [{ id: '00', name: 'Item 00', category: 'bronze' }],
+      quests: [{ id: '021', section: 'Free', area: 'Fuyuki', name: 'Q021', ap: 15 }],
+      drop_rates: [{ quest_id: '021', item_id: '00', drop_rate: 0.4 }],
+      campaigns: [],
+    } as unknown as Drops
+
+    const res = solveBoth(drops, {
+      objective: 'both',
+      items: { '00': count },
+      quests: ['021'],
+    })
+
+    const expectedLaps = Math.ceil((MAX_ITEM_COUNT - LP_EPSILON) / 0.4)
+    expect(res.ap.quests).toHaveLength(1)
+    expect(res.ap.total_lap).toBe(expectedLaps)
+    expect(res.lap.total_lap).toBe(expectedLaps)
+    expect(res.ap.items[0]?.count).toBeGreaterThanOrEqual(MAX_ITEM_COUNT)
+    expect(res.lap.items[0]?.count).toBeGreaterThanOrEqual(MAX_ITEM_COUNT)
   })
 })

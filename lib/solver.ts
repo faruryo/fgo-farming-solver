@@ -141,10 +141,15 @@ const computeEffectiveApMap = (
   return effectiveApByQuest
 }
 
+/** Upper bound on a single requested item count to keep LP solutions and lap counts within safe integers. */
+export const MAX_ITEM_COUNT = 1_000_000
+
 /**
  * Collect items that have a positive drop rate (drop_rate > 0) in at least one
  * of `availableQuests`, and partition positive requested items into LP
  * `constraints` vs `skippedItems`.
+ * Non-finite or non-positive counts are ignored, and counts above `MAX_ITEM_COUNT`
+ * are clamped to `MAX_ITEM_COUNT`.
  */
 export const partitionRequestedItems = (
   targetItems: Record<string, number>,
@@ -163,13 +168,13 @@ export const partitionRequestedItems = (
   }
   const constraints = new Map<string, number>()
   const skippedItems: string[] = []
-  for (const [itemId, count] of Object.entries(targetItems)) {
-    if (count > 0) {
-      if (droppableItems.has(itemId)) {
-        constraints.set(itemId, count)
-      } else {
-        skippedItems.push(itemId)
-      }
+  for (const [itemId, rawCount] of Object.entries(targetItems)) {
+    if (!Number.isFinite(rawCount) || rawCount <= 0) continue
+    const count = Math.min(rawCount, MAX_ITEM_COUNT)
+    if (droppableItems.has(itemId)) {
+      constraints.set(itemId, count)
+    } else {
+      skippedItems.push(itemId)
     }
   }
   return { constraints, skippedItems }
@@ -324,21 +329,30 @@ const compareQuestIds = (a: string, b: string): number => {
   return 0
 }
 
-const canDecrementQuestLap = (
+const canDecrementQuestLaps = (
+  lapsToRemove: number,
   relevantDrops: DropRate[],
   constraints: Map<string, number>,
   totals: Map<string, number>
 ): boolean => {
+  if (!Number.isSafeInteger(lapsToRemove) || lapsToRemove <= 0) return false
   for (const dr of relevantDrops) {
+    if (!Number.isFinite(dr.drop_rate) || dr.drop_rate <= 0) continue
     const target = constraints.get(dr.item_id)
     if (target === undefined) continue
-    const remaining = (totals.get(dr.item_id) ?? 0) - dr.drop_rate
-    if (remaining < target - LP_EPSILON) {
+    const remaining = (totals.get(dr.item_id) ?? 0) - dr.drop_rate * lapsToRemove
+    if (!Number.isFinite(remaining) || remaining < target - LP_EPSILON) {
       return false
     }
   }
   return true
 }
+
+const canDecrementQuestLap = (
+  relevantDrops: DropRate[],
+  constraints: Map<string, number>,
+  totals: Map<string, number>
+): boolean => canDecrementQuestLaps(1, relevantDrops, constraints, totals)
 
 const buildPruningState = (
   working: Result['quests'],
@@ -349,12 +363,12 @@ const buildPruningState = (
   const totals = new Map<string, number>()
 
   for (const q of working) {
-    if (q.lap <= 0) continue
+    if (!Number.isFinite(q.lap) || q.lap <= 0) continue
     const questDrops = dropRatesByQuest.get(q.id)
     if (!questDrops) continue
     const relevant: DropRate[] = []
     for (const dr of questDrops) {
-      if (dr.drop_rate > 0 && constraints.has(dr.item_id)) {
+      if (Number.isFinite(dr.drop_rate) && dr.drop_rate > 0 && constraints.has(dr.item_id)) {
         relevant.push(dr)
         totals.set(dr.item_id, (totals.get(dr.item_id) ?? 0) + dr.drop_rate * q.lap)
       }
@@ -384,23 +398,45 @@ const comparePruningPriority = (
   return compareQuestIds(a.id, b.id)
 }
 
+const computeItemRemovableLaps = (
+  dr: DropRate,
+  target: number,
+  totals: Map<string, number>
+): number => {
+  if (!Number.isFinite(target)) return 0
+  const total = totals.get(dr.item_id) ?? 0
+  if (!Number.isFinite(total)) return 0
+  const slack = total - (target - LP_EPSILON)
+  if (slack < 0) return 0
+  const maxForItem = Math.floor(slack / dr.drop_rate)
+  return Number.isSafeInteger(maxForItem) && maxForItem > 0 ? maxForItem : 0
+}
+
 const computeRemovableLaps = (
   lap: number,
   relevantDrops: DropRate[],
   constraints: Map<string, number>,
   totals: Map<string, number>
 ): number => {
+  if (!Number.isSafeInteger(lap) || lap <= 0) return 0
   let removable = lap
   for (const dr of relevantDrops) {
+    if (!Number.isFinite(dr.drop_rate) || dr.drop_rate <= 0) continue
     const target = constraints.get(dr.item_id)
     if (target === undefined) continue
-    const slack = (totals.get(dr.item_id) ?? 0) - target + LP_EPSILON
-    if (slack < dr.drop_rate) return 0
-    const maxForItem = Math.floor(slack / dr.drop_rate)
+    const maxForItem = computeItemRemovableLaps(dr, target, totals)
     if (maxForItem < removable) removable = maxForItem
-    if (removable <= 0) return 0
+    if (removable <= 0) break
   }
-  return removable
+  if (removable > 0 && !canDecrementQuestLaps(removable, relevantDrops, constraints, totals)) {
+    removable -= 1
+  } else if (
+    removable < lap &&
+    canDecrementQuestLaps(removable + 1, relevantDrops, constraints, totals)
+  ) {
+    removable += 1
+  }
+  return removable > 0 ? removable : 0
 }
 
 const isBetterLapPruneCandidate = (
@@ -427,11 +463,11 @@ const pickNextLapPruneCandidate = (
   constraints: Map<string, number>,
   totals: Map<string, number>,
   podCostByQuest?: Map<string, number>
-): Result['quests'][number] | null => {
+): { quest: Result['quests'][number]; removable: number } | null => {
   let best: Result['quests'][number] | null = null
   let bestRemovable = 0
   for (const q of working) {
-    if (q.lap <= 0) continue
+    if (!Number.isSafeInteger(q.lap) || q.lap <= 0) continue
     const relevant = constrainedDropsByQuest.get(q.id) ?? []
     const removable = computeRemovableLaps(q.lap, relevant, constraints, totals)
     if (removable <= 0) continue
@@ -440,21 +476,22 @@ const pickNextLapPruneCandidate = (
       bestRemovable = removable
     }
   }
-  return best
+  return best ? { quest: best, removable: bestRemovable } : null
 }
 
 const decrementQuestTotals = (
   relevant: DropRate[],
-  totals: Map<string, number>
+  totals: Map<string, number>,
+  lapsToRemove: number = 1
 ): void => {
   for (const dr of relevant) {
-    totals.set(dr.item_id, (totals.get(dr.item_id) ?? 0) - dr.drop_rate)
+    totals.set(dr.item_id, (totals.get(dr.item_id) ?? 0) - dr.drop_rate * lapsToRemove)
   }
 }
 
 /**
  * Pure, deterministic greedy lap pruning after `Math.ceil` rounding.
- * Decrements one lap at a time from active quests whenever removing that lap
+ * Analytically computes removable laps per quest whenever removing those laps
  * preserves `sum(drop_rate * lap) >= target - LP_EPSILON` for every constrained item.
  * When `options.prioritizePodQuests` is true, pod-consuming quests are shed before
  * non-pod quests. Within each group:
@@ -485,6 +522,8 @@ export const pruneRedundantLaps = (
     : undefined
 
   if (objective === 'lap') {
+    const maxIterations = working.length * 2
+    let iterations = 0
     let next = pickNextLapPruneCandidate(
       working,
       constrainedDropsByQuest,
@@ -492,9 +531,10 @@ export const pruneRedundantLaps = (
       totals,
       podCostByQuest
     )
-    while (next !== null) {
-      next.lap -= 1
-      decrementQuestTotals(constrainedDropsByQuest.get(next.id) ?? [], totals)
+    while (next !== null && iterations < maxIterations) {
+      next.quest.lap -= next.removable
+      decrementQuestTotals(constrainedDropsByQuest.get(next.quest.id) ?? [], totals, next.removable)
+      iterations += 1
       next = pickNextLapPruneCandidate(
         working,
         constrainedDropsByQuest,
@@ -511,10 +551,16 @@ export const pruneRedundantLaps = (
   )
 
   for (const q of priorityOrder) {
+    if (!Number.isSafeInteger(q.lap) || q.lap <= 0) continue
     const relevant = constrainedDropsByQuest.get(q.id) ?? []
-    while (q.lap > 0 && canDecrementQuestLap(relevant, constraints, totals)) {
+    const maxDecrement = computeRemovableLaps(q.lap, relevant, constraints, totals)
+    if (maxDecrement > 0) {
+      q.lap -= maxDecrement
+      decrementQuestTotals(relevant, totals, maxDecrement)
+    }
+    if (q.lap > 0 && canDecrementQuestLap(relevant, constraints, totals)) {
       q.lap -= 1
-      decrementQuestTotals(relevant, totals)
+      decrementQuestTotals(relevant, totals, 1)
     }
   }
 
@@ -788,11 +834,12 @@ const applyLapDelta = (
 const pickNextLapPruneQuestId = (
   plan: PlanState,
   ctx: RefinementContext
-): string | null => {
+): { questId: string; removable: number } | null => {
   let bestId: string | null = null
   let bestRemovable = 0
   let bestAp = -1
   for (const [questId, lap] of plan.laps) {
+    if (!Number.isSafeInteger(lap) || lap <= 0) continue
     const drops = ctx.constrainedDropsByQuest.get(questId) ?? []
     const removable = computeRemovableLaps(lap, drops, ctx.constraints, plan.totals)
     if (removable <= 0) continue
@@ -808,15 +855,18 @@ const pickNextLapPruneQuestId = (
       bestAp = ap
     }
   }
-  return bestId
+  return bestId !== null ? { questId: bestId, removable: bestRemovable } : null
 }
 
 const prunePlanState = (plan: PlanState, ctx: RefinementContext): void => {
   if (ctx.objective === 'lap') {
-    let nextId = pickNextLapPruneQuestId(plan, ctx)
-    while (nextId !== null) {
-      applyLapDelta(plan, nextId, -1, ctx)
-      nextId = pickNextLapPruneQuestId(plan, ctx)
+    const maxIterations = plan.laps.size * 2
+    let iterations = 0
+    let next = pickNextLapPruneQuestId(plan, ctx)
+    while (next !== null && iterations < maxIterations) {
+      applyLapDelta(plan, next.questId, -next.removable, ctx)
+      iterations += 1
+      next = pickNextLapPruneQuestId(plan, ctx)
     }
     return
   }
@@ -826,8 +876,14 @@ const prunePlanState = (plan: PlanState, ctx: RefinementContext): void => {
     return apDiff !== 0 ? apDiff : compareQuestIds(a, b)
   })
   for (const questId of orderedIds) {
+    const lap = plan.laps.get(questId) ?? 0
+    if (!Number.isSafeInteger(lap) || lap <= 0) continue
     const drops = ctx.constrainedDropsByQuest.get(questId) ?? []
-    while (
+    const maxDecrement = computeRemovableLaps(lap, drops, ctx.constraints, plan.totals)
+    if (maxDecrement > 0) {
+      applyLapDelta(plan, questId, -maxDecrement, ctx)
+    }
+    if (
       (plan.laps.get(questId) ?? 0) > 0 &&
       canDecrementQuestLap(drops, ctx.constraints, plan.totals)
     ) {
@@ -1368,10 +1424,8 @@ const buildFeasibleResult = (
   resultQuests: Result['quests']
 ): Result => {
   const actualCounts = accumulateActualCounts(resultQuests, prepared.dropRatesByQuest)
-  const targetItemsMap = new Map(Object.entries(params.items))
-  const skippedSet = new Set(prepared.skippedItems)
   const resultItems = drops.items
-    .filter((item) => (targetItemsMap.get(item.id) ?? 0) > 0 && !skippedSet.has(item.id))
+    .filter((item) => prepared.constraints.has(item.id))
     .map((item) => ({
       id: item.id,
       category: item.category,

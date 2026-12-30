@@ -17,7 +17,8 @@ vi.mock('../../../lib/get-drops', () => ({
   getDrops: vi.fn(),
 }))
 
-import { GET, resolveSolveVisibility } from './route'
+import { GET, parseItemCounts, resolveSolveVisibility } from './route'
+import { MAX_ITEM_COUNT } from '../../../lib/solver'
 import { auth } from '../../../lib/auth'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
 import { getDrops } from '../../../lib/get-drops'
@@ -148,5 +149,51 @@ describe('GET /api/solve', () => {
     expect(resInvalid.status).toBe(200)
     const savedInvalid = savedResultData()
     expect(savedInvalid.ap.params.maxPods).toBeUndefined()
+  })
+
+  it.each([
+    ['1e17 integer string', 'items=00:100000000000000000&quests=021'],
+    ['scientific notation 1e17', 'items=00:1e17&quests=021'],
+    ['above MAX_ITEM_COUNT', `items=00:${MAX_ITEM_COUNT + 1}&quests=021`],
+    ['negative count', 'items=00:-5&quests=021'],
+    ['non-integer float', 'items=00:1.5&quests=021'],
+    ['non-numeric count', 'items=00:abc&quests=021'],
+    ['Infinity', 'items=00:Infinity&quests=021'],
+    ['missing colon', 'items=00&quests=021'],
+  ])('returns HTTP 400 without invoking solver when items has %s', async (_label, query) => {
+    const res = await callGet(query)
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { error?: string }
+    expect(typeof body.error).toBe('string')
+    expect(getDrops).not.toHaveBeenCalled()
+    expect(prepare).not.toHaveBeenCalled()
+  })
+})
+
+describe('parseItemCounts', () => {
+  it('parses valid empty, zero, and bounded counts', () => {
+    expect(parseItemCounts('')).toEqual({ ok: true, itemCounts: {} })
+    expect(parseItemCounts('00:0,01:10')).toEqual({ ok: true, itemCounts: { '00': 0, '01': 10 } })
+    expect(parseItemCounts(`00:${MAX_ITEM_COUNT}`)).toEqual({
+      ok: true,
+      itemCounts: { '00': MAX_ITEM_COUNT },
+    })
+  })
+
+  it('rejects out-of-range, negative, non-finite, non-integer, and malformed entries', () => {
+    for (const raw of [
+      '00:100000000000000000',
+      '00:1e17',
+      `00:${MAX_ITEM_COUNT + 1}`,
+      '00:-1',
+      '00:1.25',
+      '00:NaN',
+      '00:Infinity',
+      '00:',
+      ':10',
+      '00',
+    ]) {
+      expect(parseItemCounts(raw).ok).toBe(false)
+    }
   })
 })
