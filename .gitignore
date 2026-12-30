@@ -51,6 +51,9 @@ build.log
 .wrangler
 .open-next
 
+# Generated self-hosted OCR WASM runtime and PP-OCRv6 models (synced at dev/build time)
+/public/ocr/
+
 # AI Agent folders
 # .claude/ は OpenSpec の skill だけ追跡する(新しい作業ツリーで Claude Code から
 # openspec-* skill が見えなくなるため)。更新は `openspec update` で行う。

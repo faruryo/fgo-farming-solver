@@ -641,10 +641,12 @@
     },
     {
       "files": [
-        // Post-build script recursively walks .open-next/{assets,cache} and its
-        // test builds fixture trees inside mkdtemp directories.
+        // Build/post-build scripts manage static assets in .open-next/{assets,cache}
+        // and public/ocr/, and their tests build fixture trees inside mkdtemp directories.
         "scripts/remove-fetch-cache.mjs",
-        "scripts/remove-fetch-cache.test.ts"
+        "scripts/remove-fetch-cache.test.ts",
+        "scripts/sync-ocr-assets.mjs",
+        "scripts/sync-ocr-assets.test.ts"
       ],
       "rules": {
         "security/detect-non-literal-fs-filename": "off"
