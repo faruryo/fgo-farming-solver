@@ -97,20 +97,7 @@ export const registryFromPrevious = (
 
 const isDailyPrefix = (prefix: string): boolean => prefix[0] === '0'
 
-/**
- * クエスト短縮IDを割り当てる。registry は in-place で追記される（append-only）。
- * @param quests 変換途中のクエスト（id は `エリア_クエスト名` 形式の long ID）
- * @returns long ID -> 短縮ID のマッピング
- */
-export const assignQuestIds = (
-  quests: RegistryQuest[],
-  registry: IdRegistry,
-  /** 新規割当エントリに記録する日付（ISO 8601）。テストから注入可能。 */
-  addedAtDate: string = new Date().toISOString().slice(0, 10)
-): Map<string, string> => {
-  // レジストリから使用済みプレフィックス / aa 逆引き / プレフィックス毎の最大 index を構築。
-  // プレフィックスは areas だけでなく墓標クエストの id からも回収し、
-  // エリア改名で areas から外れたプレフィックスが新エリアに再利用されるのを防ぐ。
+const indexRegistryQuests = (registry: IdRegistry) => {
   const usedPrefixes = new Set<string>(Object.values(registry.areas))
   const byAa = new Map<number, { key: string; entry: QuestIdEntry }>()
   const maxIndex = new Map<string, number>()
@@ -123,37 +110,39 @@ export const assignQuestIds = (
     }
     if (entry.aa != null && !byAa.has(entry.aa)) byAa.set(entry.aa, { key, entry })
   }
+  return { usedPrefixes, byAa, maxIndex }
+}
 
-  // エリアプレフィックス解決。Daily（sorted）→ Free（sorted）の順に処理することで、
-  // 空レジストリ時は現行の位置ベース採番と完全一致する。
-  const nextUnusedPrefix = (daily: boolean): string => {
-    if (daily) {
-      // Daily: '00'..'0z'
-      for (let c = 0; c < 36; c++) {
-        const p = '0' + c.toString(36)
+const findNextUnusedPrefix = (daily: boolean, usedPrefixes: Set<string>): string => {
+  if (daily) {
+    for (let c = 0; c < 36; c++) {
+      const p = '0' + c.toString(36)
+      if (!usedPrefixes.has(p)) return p
+    }
+  } else {
+    for (let a = 1; a < 36; a++) {
+      for (let b = 0; b < 36; b++) {
+        const p = a.toString(36) + b.toString(36)
         if (!usedPrefixes.has(p)) return p
       }
-    } else {
-      // Free: '10'..'zz'（'0' 始まりは Daily 専用なのでスキップ）
-      for (let a = 1; a < 36; a++) {
-        for (let b = 0; b < 36; b++) {
-          const p = a.toString(36) + b.toString(36)
-          if (!usedPrefixes.has(p)) return p
-        }
-      }
     }
-    throw new Error('No unused area prefix available')
   }
+  throw new Error('No unused area prefix available')
+}
 
+const resolveAreaPrefixes = (
+  quests: RegistryQuest[],
+  registry: IdRegistry,
+  usedPrefixes: Set<string>
+): Map<string, string> => {
   const areaPrefix = new Map<string, string>()
   const resolveArea = (area: string, daily: boolean) => {
     const known = registry.areas[area]
-    // セクション不整合プレフィックス（Daily ⇔ '0' 始まり）は再利用しない
     if (known && isDailyPrefix(known) === daily) {
       areaPrefix.set(area, known)
       return
     }
-    const p = nextUnusedPrefix(daily)
+    const p = findNextUnusedPrefix(daily, usedPrefixes)
     usedPrefixes.add(p)
     areaPrefix.set(area, p)
     registry.areas[area] = p
@@ -162,12 +151,35 @@ export const assignQuestIds = (
   const freeAreas = [...new Set(quests.filter(q => q.section !== 'Daily').map(q => q.area))].sort()
   dailyAreas.forEach(a => resolveArea(a, true))
   freeAreas.forEach(a => resolveArea(a, false))
+  return areaPrefix
+}
 
-  // 今世代に存在するキーの集合。aa フォールバックは「旧名のクエストが消えている」
-  // 真のリネーム時のみ発動させる。スプレッドシート→Atlas の名前マッチは曖昧で、
-  // 異なるクエストに同一 aaQuestId が振られることがあり（実例: アヴァロンの
-  // ノリッジ/キャメロット）、無条件の aa 一致は現存クエストのIDを新規クエストが
-  // 奪って重複IDを生む。
+const lookupExistingEntry = (
+  q: RegistryQuest,
+  key: string,
+  registry: IdRegistry,
+  byAa: Map<number, { key: string; entry: QuestIdEntry }>,
+  currentKeys: Set<string>
+): QuestIdEntry | undefined => {
+  const direct = registry.quests[key]
+  if (direct || q.aaQuestId == null) return direct
+  const aaHit = byAa.get(q.aaQuestId)
+  return aaHit && !currentKeys.has(aaHit.key) ? aaHit.entry : undefined
+}
+
+/**
+ * クエスト短縮IDを割り当てる。registry は in-place で追記される（append-only）。
+ * @param quests 変換途中のクエスト（id は `エリア_クエスト名` 形式の long ID）
+ * @returns long ID -> 短縮ID のマッピング
+ */
+export const assignQuestIds = (
+  quests: RegistryQuest[],
+  registry: IdRegistry,
+  /** 新規割当エントリに記録する日付（ISO 8601）。テストから注入可能。 */
+  addedAtDate: string = new Date().toISOString().slice(0, 10)
+): Map<string, string> => {
+  const { usedPrefixes, byAa, maxIndex } = indexRegistryQuests(registry)
+  const areaPrefix = resolveAreaPrefixes(quests, registry, usedPrefixes)
   const currentKeys = new Set(quests.map(q => questKey(q.area, q.name)))
 
   const mapping = new Map<string, string>()
@@ -175,30 +187,17 @@ export const assignQuestIds = (
   for (const q of quests) {
     const prefix = areaPrefix.get(q.area) as string
     const key = questKey(q.area, q.name)
-    // 第一キー: エリア名+クエスト名。フォールバック: aaQuestId（リネーム耐性）
-    let entry: QuestIdEntry | undefined = registry.quests[key]
-    if (!entry && q.aaQuestId != null) {
-      const aaHit = byAa.get(q.aaQuestId)
-      // 旧キーが今世代にも現存するなら、それはリネームではなく aa の衝突 → 新規採番
-      if (aaHit && !currentKeys.has(aaHit.key)) entry = aaHit.entry
-    }
+    const entry = lookupExistingEntry(q, key, registry, byAa, currentKeys)
 
     let shortId: string
     if (entry && entry.id.slice(0, 2) === prefix && !assignedIds.has(entry.id)) {
-      // エリア移動/改名クエストが旧プレフィックスを持ち込んでツリーが分裂するのを防ぐため、
-      // 現エリアプレフィックスで始まる場合のみ再利用する。今世代内で割当済みのIDも
-      // 再利用しない（重複IDの最終ガード）。
       shortId = entry.id
     } else {
-      // 新規採番は最小空きではなく max+1（墓標のIDを再利用しない）
       const idx = (maxIndex.get(prefix) ?? -1) + 1
       maxIndex.set(prefix, idx)
       shortId = prefix + idx.toString(36)
     }
 
-    // レジストリへ追記。aa 一致で新キーになった場合、旧キーは無害な墓標として残る。
-    // addedAt: レジストリ未知のクエスト（真の新規）のみ現在日付を記録。既存エントリが
-    // ある場合（再利用・リネーム・エリア移動での再採番）は既存値をそのまま引き継ぐ。
     const newEntry: QuestIdEntry =
       q.aaQuestId != null ? { id: shortId, aa: q.aaQuestId } : { id: shortId }
     const addedAt = entry ? entry.addedAt : addedAtDate

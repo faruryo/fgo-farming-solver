@@ -70,96 +70,53 @@ export interface FetchAndTransformDataOptions {
   previous?: PreviousMasterData
 }
 
-export async function fetchAndTransformData(
-  opts: FetchAndTransformDataOptions = {}
-): Promise<MasterData> {
-  console.log('Fetching item metadata from Atlas Academy...')
-  const itemsResponse = await fetch(`${origin}/export/${region}/nice_item.json`)
-  const aaItems: AAItem[] = await itemsResponse.json()
-  console.log(`Fetched ${aaItems.length} items from Atlas Academy.`)
+const parseReward = (s: string | undefined): number | undefined => {
+  const n = parseInt((s ?? '').replace(/,/g, ''), 10)
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
 
-  const aaQuests = await loadNiceWarQuests({ niceWarCache: opts.niceWarCache })
+const warNameMatchesArea = (w: string | undefined, area: string): boolean =>
+  (w !== undefined &&
+    (w.includes(area) ||
+      area.includes(w) ||
+      (area === '冠位研鑽戦' && w.includes('冠位戴冠戦')))) ||
+  (area.includes('修練場') && w === '曜日クエスト')
 
-  // Use the same type filter and sort order as getLocalItems() so that toApiItemId()
-  // produces identical IDs on both the KV-write side and the page-display side.
-  const FARMING_ITEM_TYPES = new Set(['qp', 'skillLvUp', 'tdLvUp'])
-  const aaItemsForId = aaItems
-    .filter(i => FARMING_ITEM_TYPES.has(i.type))
-    .sort((a, b) => a.priority - b.priority)
-
-  // 短縮IDの世代間安定化: 前回公開ペイロードの id_registry（無ければ公開済み quests/items
-  // から合成）を引き継ぎ、同一対象に同一IDを割り当て続ける。前回データが無い場合は
-  // 空レジストリ = 現行の位置ベース採番と完全一致。
-  const registry = registryFromPrevious(opts.previous)
-
-  // 2. Fetch Drop Data from Spreadsheet
-  console.log('Fetching drop data from spreadsheet...')
-  const sheetResponse = await fetch(SHEET_URL)
-  const csv = await sheetResponse.text()
-  const rows = parseCSV(csv)
-  console.log(`Fetched and parsed spreadsheet data: ${rows.length} rows.`)
-
-  // 4. Transform
+function buildItemsAndMap(
+  itemNamesInHeader: string[],
+  aaItems: AAItem[],
+  aaItemsForId: AAItem[],
+  registry: ReturnType<typeof registryFromPrevious>
+): { items: Item[]; itemMap: Map<string, string> } {
   const items: Item[] = []
-  const quests: Quest[] = []
-  const all_drop_rates: DropRate[] = []
-
-  // Item names are in row index 2, starting from column index 4
-  const itemNamesInHeader = rows[2].slice(4)
-
-  // 報酬列(基本絆P / EXP / QP)は row index 1 のラベルで位置特定する。
-  const rewardHeader = rows[1] ?? []
-  const rewardCol = (label: string) => rewardHeader.findIndex(c => (c ?? '').trim() === label)
-  const bondCol = rewardCol('基本絆P')
-  const expCol = rewardCol('EXP')
-  const qpCol = rewardCol('QP')
-  const parseReward = (s: string | undefined): number | undefined => {
-    const n = parseInt((s ?? '').replace(/,/g, ''), 10)
-    return Number.isFinite(n) && n > 0 ? n : undefined
-  }
-
-  // Create item mapping
   const itemMap = new Map<string, string>()
   const aaItemById = new Map(aaItems.map(i => [i.id, i]))
   for (const { shortName, atlasId } of matchSheetItemColumns(itemNamesInHeader, aaItems)) {
     const aaItem = atlasId === null ? undefined : aaItemById.get(atlasId)
-    if (aaItem) {
-      // atlasId がレジストリ登録済みなら再利用、新規は getLocalItems() と同じ
-      // filtered+sorted リストでの位置ベース候補（衝突時は intercept 空間内 max+1）。
-      const id = assignItemId(aaItem as AtlasItem, aaItemsForId as AtlasItem[], registry)
-      if (!id) continue
-      if (!items.find(i => i.id === id)) {
-        const cat = getCategory(aaItem.priority, aaItem.background)
-        items.push({
-          id,
-          category: cat.category,
-          largeCategory: cat.largeCategory,
-          shortName: shortName,
-          name: aaItem.name,
-          icon: aaItem.icon,
-          // 育成計算機(material/result・所持数)と同じ Atlas ID 空間で連動させる。
-          atlasId: aaItem.id,
-        })
-      }
-      itemMap.set(shortName, id)
+    if (!aaItem) continue
+    const id = assignItemId(aaItem as AtlasItem, aaItemsForId as AtlasItem[], registry)
+    if (!id) continue
+    if (!items.some(i => i.id === id)) {
+      const cat = getCategory(aaItem.priority, aaItem.background)
+      items.push({
+        id,
+        category: cat.category,
+        largeCategory: cat.largeCategory,
+        shortName,
+        name: aaItem.name,
+        icon: aaItem.icon,
+        atlasId: aaItem.id,
+      })
     }
+    itemMap.set(shortName, id)
   }
+  return { items, itemMap }
+}
 
-  // クエストマッチングの高速化: 旧実装はスプレッドシート行ごとに aaQuests 全件
-  // (15,000+)を warLongName 条件込みで線形 find しており、これが cron の CPU 主因
-  // だった(440行 × 15,675件 ≈ 690万回の文字列比較)。war 条件は warLongName のみに
-  // 依存するため、エリアごとに「条件を満たす war の quest 群(元の配列順を保存)」を
-  // 一度だけ作り、行ループでは名前条件だけを候補内で find する。
-  // filter は順序を保存するので、旧 find(name条件 && war条件) と完全に同じ要素を返す。
-  const warNameMatchesArea = (w: string | undefined, area: string): boolean =>
-    (w !== undefined &&
-      (w.includes(area) ||
-        area.includes(w) ||
-        (area === '冠位研鑽戦' && w.includes('冠位戴冠戦')))) ||
-    (area.includes('修練場') && w === '曜日クエスト')
+function createAreaCandidateFinder(aaQuests: NiceWarQuest[]): (area: string) => NiceWarQuest[] {
   const distinctWarNames = [...new Set(aaQuests.map(q => q.warLongName))]
   const areaCandidatesCache = new Map<string, NiceWarQuest[]>()
-  const candidatesForArea = (area: string): NiceWarQuest[] => {
+  return (area: string): NiceWarQuest[] => {
     let list = areaCandidatesCache.get(area)
     if (!list) {
       const wars = new Set(distinctWarNames.filter(w => warNameMatchesArea(w, area)))
@@ -168,36 +125,65 @@ export async function fetchAndTransformData(
     }
     return list
   }
+}
 
-  // Parse quests and drop rates
+function resolveQuestSearchName(area: string, questName: string): string {
+  if (
+    area.includes('修練場') &&
+    questName.length === 3 &&
+    (questName.endsWith('極級') || questName.endsWith('超級') || questName.endsWith('上級'))
+  ) {
+    return `${questName[0]}の修練場 ${questName.slice(1)}`
+  }
+  return questName
+}
+
+function appendRowDropRates(
+  row: string[],
+  questId: string,
+  itemNamesInHeader: string[],
+  itemMap: Map<string, string>,
+  allDropRates: DropRate[]
+): void {
+  for (let j = 4; j < row.length; j++) {
+    const rateStr = row[j]
+    if (!rateStr) continue
+    const rate = parseFloat(rateStr.replace(/,/g, ''))
+    const itemId = !isNaN(rate) && rate > 0 ? itemMap.get(itemNamesInHeader[j - 4]) : undefined
+    if (itemId) {
+      allDropRates.push({ quest_id: questId, item_id: itemId, drop_rate: rate / 100 })
+    }
+  }
+}
+
+function parseSheetQuestsAndDrops(
+  rows: string[][],
+  itemNamesInHeader: string[],
+  itemMap: Map<string, string>,
+  candidatesForArea: (area: string) => NiceWarQuest[]
+): { quests: Quest[]; allDropRates: DropRate[] } {
+  const rewardHeader = rows[1] ?? []
+  const rewardCol = (label: string) => rewardHeader.findIndex(c => (c ?? '').trim() === label)
+  const bondCol = rewardCol('基本絆P')
+  const expCol = rewardCol('EXP')
+  const qpCol = rewardCol('QP')
+
+  const quests: Quest[] = []
+  const allDropRates: DropRate[] = []
   for (let i = 3; i < rows.length; i++) {
     const row = rows[i]
     if (row.length < 4) continue
-
     const area = row[0]
     const questName = row[1]
     const ap = parseInt(row[2])
     if (!questName || isNaN(ap) || ap < 5) continue
 
     const questId = `${area}_${questName}`.replace(/\s/g, '_')
-    if (!quests.find(q => q.id === questId)) {
-      // Normalize spreadsheet quest name for better matching
-      let searchName = questName
-      if (area.includes('修練場')) {
-        if (questName.length === 3 && (questName.endsWith('極級') || questName.endsWith('超級') || questName.endsWith('上級'))) {
-           searchName = `${questName[0]}の修練場 ${questName.slice(1)}`
-        }
-      }
-
-      // Match with AA quest
-      // Spreadsheet area と Atlas warLongName が表記揺れする場合のエイリアスマップ:
-      //   - 冠位研鑽戦 (spreadsheet) ↔ 冠位戴冠戦 (Atlas, 例: "冠位戴冠戦\nアサシン")
-      //   - 修練場 (spreadsheet) ↔ 曜日クエスト (Atlas)
-      // (war 条件は candidatesForArea で事前フィルタ済み)
+    if (!quests.some(q => q.id === questId)) {
+      const searchName = resolveQuestSearchName(area, questName)
       const aaQuestInWar = candidatesForArea(area).find(
         q => q.name === searchName || q.name.includes(searchName) || q.spotName === searchName
       )
-
       quests.push({
         area,
         ap,
@@ -210,32 +196,16 @@ export async function fetchAndTransformData(
         exp: expCol >= 0 ? parseReward(row[expCol]) : undefined,
       } as any)
     }
-
-    // Drop rates
-    for (let j = 4; j < row.length; j++) {
-      const rateStr = row[j]
-      if (!rateStr) continue
-      const rate = parseFloat(rateStr.replace(/,/g, ''))
-      if (!isNaN(rate) && rate > 0) {
-        const shortName = itemNamesInHeader[j - 4]
-        const itemId = itemMap.get(shortName)
-        if (itemId) {
-          all_drop_rates.push({
-            quest_id: questId,
-            item_id: itemId,
-            drop_rate: rate / 100,
-          })
-        }
-      }
-    }
+    appendRowDropRates(row, questId, itemNamesInHeader, itemMap, allDropRates)
   }
+  return { quests, allDropRates }
+}
 
-  console.log(`Matched ${items.length} items and ${quests.length} raw quests.`)
-
-  // 5. Assign short quest IDs: "{sectionChar}{areaChar}{questIndexChar}" in base-36
-  //    Prefix "0X" = Daily (修練場), "1X"/"2X"/... = Free
-  //    This keeps IDs compact for URL params and matches the frontend's prefix-based quest grouping.
-  //    レジストリ一致分は前回IDを再利用し、新規のみ採番する（世代間安定化）。
+function projectQuestShortIds(
+  quests: Quest[],
+  allDropRates: DropRate[],
+  registry: ReturnType<typeof registryFromPrevious>
+): void {
   const prevQuestIds = new Set(Object.values(registry.quests).map(e => e.id))
   const longToShortQuestId = assignQuestIds(quests, registry)
   let reusedQuestIds = 0
@@ -245,58 +215,84 @@ export async function fetchAndTransformData(
   console.log(
     `Quest IDs: reused ${reusedQuestIds}, new ${longToShortQuestId.size - reusedQuestIds} (registry ${Object.keys(registry.quests).length} quests, ${Object.keys(registry.items).length} items)`
   )
-  quests.forEach(q => { q.id = longToShortQuestId.get(q.id) ?? q.id })
-  all_drop_rates.forEach(dr => { dr.quest_id = longToShortQuestId.get(dr.quest_id) ?? dr.quest_id })
-
-  // NEW バッジ用: レジストリの addedAt（新規ID割当日）を公開 Quest へ射影する。
-  // 合成レジストリ由来の既存クエストには addedAt が無く、その場合は未設定のまま。
-  // ⚠️ rarity fingerprint(computeRaritySourceFingerprint)は quests の id/ap しか
-  // 見ないため、addedAt の有無/変化で再計算は走らない。指紋入力に含めないこと。
-  quests.forEach(q => {
+  for (const q of quests) {
+    q.id = longToShortQuestId.get(q.id) ?? q.id
     const addedAt = registry.quests[questKey(q.area, q.name)]?.addedAt
     if (addedAt != null) q.addedAt = addedAt
-  })
+  }
+  for (const dr of allDropRates) {
+    dr.quest_id = longToShortQuestId.get(dr.quest_id) ?? dr.quest_id
+  }
+}
 
-  // 6. Filter Candidates
-  const { quests: finalQuests, drop_rates: filtered_drop_rates } = filterCandidateQuests(
-    quests,
-    all_drop_rates
-  )
-
-  console.log(`Filtering complete: ${finalQuests.length} quests and ${filtered_drop_rates.length} drop rate records selected.`)
-
-  // 7. Extract AP campaigns from active events and project to short quest IDs.
-  // Build the aaQuestId → short quest ID map from the final (filtered) quest set
-  // so we only carry campaign data relevant to quests the solver can see.
+async function loadApCampaigns(
+  finalQuests: Quest[],
+  aaQuests: NiceWarQuest[],
+  eventsOverride?: AtlasEvent[]
+): Promise<Campaign[]> {
   const aaQuestIdToShortId = new Map<number, string>()
   for (const q of finalQuests) {
-    if (typeof q.aaQuestId === 'number') {
-      aaQuestIdToShortId.set(q.aaQuestId, q.id)
-    }
+    if (typeof q.aaQuestId === 'number') aaQuestIdToShortId.set(q.aaQuestId, q.id)
   }
-
-  // afterClear === 'close' marks first-clear-only quests (main story, friendship,
-  // certain event one-shots). Their campaign AP discounts are first-clear bonuses
-  // that disappear after one run, so they have no farming value and must be
-  // excluded from the campaign quest set.
   const aaQuestIdToAfterClear = new Map<number, string>()
   for (const q of aaQuests) {
     if (typeof q.id === 'number' && typeof q.afterClear === 'string') {
       aaQuestIdToAfterClear.set(q.id, q.afterClear)
     }
   }
-
-  let campaigns: Campaign[] = []
   try {
     console.log('Fetching event data for AP campaigns from Atlas Academy...')
-    const allEvents = opts.events ?? (await fetchActiveEvents())
-    campaigns = extractApCampaigns(allEvents, aaQuestIdToShortId, aaQuestIdToAfterClear)
+    const allEvents = eventsOverride ?? (await fetchActiveEvents())
+    const campaigns = extractApCampaigns(allEvents, aaQuestIdToShortId, aaQuestIdToAfterClear)
     console.log(`Extracted ${campaigns.length} questAp campaigns covering ${aaQuestIdToShortId.size} mappable quests.`)
+    return campaigns
   } catch (e) {
     console.warn('Failed to fetch/parse active events for campaigns:', e)
+    return []
   }
+}
 
-  // クエストごとの waveCount(=ターン数)を付与(周回効率の分母に使う)。
+export async function fetchAndTransformData(
+  opts: FetchAndTransformDataOptions = {}
+): Promise<MasterData> {
+  console.log('Fetching item metadata from Atlas Academy...')
+  const itemsResponse = await fetch(`${origin}/export/${region}/nice_item.json`)
+  const aaItems: AAItem[] = await itemsResponse.json()
+  console.log(`Fetched ${aaItems.length} items from Atlas Academy.`)
+
+  const aaQuests = await loadNiceWarQuests({ niceWarCache: opts.niceWarCache })
+  const FARMING_ITEM_TYPES = new Set(['qp', 'skillLvUp', 'tdLvUp'])
+  const aaItemsForId = aaItems
+    .filter(i => FARMING_ITEM_TYPES.has(i.type))
+    .sort((a, b) => a.priority - b.priority)
+  const registry = registryFromPrevious(opts.previous)
+
+  console.log('Fetching drop data from spreadsheet...')
+  const sheetResponse = await fetch(SHEET_URL)
+  const rows = parseCSV(await sheetResponse.text())
+  console.log(`Fetched and parsed spreadsheet data: ${rows.length} rows.`)
+
+  const itemNamesInHeader = rows[2].slice(4)
+  const { items, itemMap } = buildItemsAndMap(itemNamesInHeader, aaItems, aaItemsForId, registry)
+  const candidatesForArea = createAreaCandidateFinder(aaQuests)
+  const { quests, allDropRates } = parseSheetQuestsAndDrops(
+    rows,
+    itemNamesInHeader,
+    itemMap,
+    candidatesForArea
+  )
+  console.log(`Matched ${items.length} items and ${quests.length} raw quests.`)
+
+  projectQuestShortIds(quests, allDropRates, registry)
+
+  const { quests: finalQuests, drop_rates: filteredDropRates } = filterCandidateQuests(
+    quests,
+    allDropRates
+  )
+  console.log(`Filtering complete: ${finalQuests.length} quests and ${filteredDropRates.length} drop rate records selected.`)
+
+  const campaigns = await loadApCampaigns(finalQuests, aaQuests, opts.events)
+
   try {
     const { pod, fetched, cached, deferred } = await populateWaveCounts(finalQuests, {
       seed: opts.waveCountSeed,
@@ -310,9 +306,9 @@ export async function fetchAndTransformData(
   }
 
   const result: MasterData = {
-    items: items,
+    items,
     quests: finalQuests,
-    drop_rates: filtered_drop_rates,
+    drop_rates: filteredDropRates,
     campaigns,
     id_registry: registry,
   }

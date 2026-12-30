@@ -17,56 +17,63 @@ type ProgressRequestBody = {
   }
 }
 
-export async function POST(req: NextRequest) {
-  const session = await auth()
+async function tryDevMockResponse(): Promise<Response | null> {
+  if (process.env.NODE_ENV !== 'development') return null
+  // Dynamic import keeps dev-mock.ts out of the production bundle entirely.
+  const { getDevMockResponse } = await import('./dev-mock')
+  const mock = await getDevMockResponse()
+  return mock ? Response.json(mock) : null
+}
 
-  if (!session?.user?.id) {
-    // In development, serve rotating mock scenarios so the modal works without login.
-    // Dynamic import keeps dev-mock.ts out of the production bundle entirely.
-    if (process.env.NODE_ENV === 'development') {
-      const { getDevMockResponse } = await import('./dev-mock')
-      const mock = await getDevMockResponse()
-      if (mock) return Response.json(mock)
-    }
-    return Response.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-  let env: CloudflareEnv | undefined = undefined
+async function resolveD1Database(): Promise<CloudflareEnv['DB'] | undefined> {
+  let env: CloudflareEnv | undefined
   try {
     const context = (await getCloudflareContext({ async: true })) as unknown as {
       env: CloudflareEnv
     }
-    env = context?.env || (context as any)
+    env = context?.env || (context as unknown as CloudflareEnv)
   } catch (err) {
     console.warn('[api/progress] Failed to get Cloudflare context locally:', err)
   }
+  return env?.DB || (process.env as unknown as CloudflareEnv).DB
+}
 
-  const db = env?.DB || (process.env as unknown as CloudflareEnv).DB
+async function parseProgressBody(req: NextRequest): Promise<ProgressRequestBody> {
+  try {
+    return (await req.json()) as ProgressRequestBody
+  } catch {
+    return {}
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const session = await auth()
+
+  if (!session?.user?.id) {
+    const mockRes = await tryDevMockResponse()
+    if (mockRes) return mockRes
+    return Response.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const db = await resolveD1Database()
   if (!db) {
-    if (process.env.NODE_ENV === 'development') {
-      const { getDevMockResponse } = await import('./dev-mock')
-      const mock = await getDevMockResponse()
-      if (mock) return Response.json(mock)
-    }
+    const mockRes = await tryDevMockResponse()
+    if (mockRes) return mockRes
     return Response.json({ error: 'D1 unavailable' }, { status: 503 })
   }
 
-  let body: ProgressRequestBody = {}
-  try {
-    body = (await req.json()) as ProgressRequestBody
-  } catch {
-    // empty body is fine
-  }
-
+  const body = await parseProgressBody(req)
   const servants = await getServantsList().catch(() => [])
+  const current = body.current
 
   const response = await buildProgressResponse({
     db,
     userId: session.user.id,
     current: {
-      chaldea: body.current?.chaldea ?? null,
-      itemCounts: body.current?.itemCounts ?? null,
-      checkedQuests: body.current?.checkedQuests ?? null,
-      totalAp: body.current?.totalAp ?? null,
+      chaldea: current?.chaldea ?? null,
+      itemCounts: current?.itemCounts ?? null,
+      checkedQuests: current?.checkedQuests ?? null,
+      totalAp: current?.totalAp ?? null,
     },
     servants: servants.map((s) => ({ id: s.id, name: s.name, rarity: s.rarity })),
   })

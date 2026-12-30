@@ -304,6 +304,155 @@ export const computeItemWeight = (
   return opts.stockEnabled ? 1 : SECONDARY_WEIGHT
 }
 
+const rewardAmountOf = (q: { [k: string]: unknown }, field: string): number => {
+  const v = q[field]
+  return typeof v === 'number' && v > 0 ? v : 0
+}
+
+const buildDenomByQuest = (
+  eligibleQuests: Drops['quests'],
+  denominator: EfficiencyDenominator,
+  activeCampaigns: Campaign[],
+): Map<string, number> => {
+  const denomByQuest = new Map<string, number>()
+  for (const q of eligibleQuests) {
+    let denom: number
+    if (denominator === 'turn') {
+      const turns = (q as { waveCount?: number }).waveCount
+      denom = turns != null && turns > 0 ? turns : DEFAULT_TURNS
+    } else {
+      denom =
+        activeCampaigns.length > 0
+          ? computeEffectiveAp(q.ap, q.id, activeCampaigns)
+          : q.ap
+    }
+    denomByQuest.set(q.id, denom)
+  }
+  return denomByQuest
+}
+
+const dropEff = (
+  dr: { quest_id: string; drop_rate: number },
+  denomByQuest: Map<string, number>,
+): number | null => {
+  const denom = denomByQuest.get(dr.quest_id)
+  if (denom == null || denom <= 0) return null
+  return dr.drop_rate / denom
+}
+
+const buildBestEffByItem = (
+  dropRates: Drops['drop_rates'],
+  denomByQuest: Map<string, number>,
+): Map<string, number> => {
+  const bestEffByItem = new Map<string, number>()
+  for (const dr of dropRates) {
+    if (dr.drop_rate <= 0) continue
+    const eff = dropEff(dr, denomByQuest)
+    if (eff != null && eff > (bestEffByItem.get(dr.item_id) ?? 0)) {
+      bestEffByItem.set(dr.item_id, eff)
+    }
+  }
+  return bestEffByItem
+}
+
+const accumulateQuestContributions = (
+  dropRates: Drops['drop_rates'],
+  denomByQuest: Map<string, number>,
+  bestEffByItem: Map<string, number>,
+  weightFor: (itemId: string) => number,
+): Map<string, ItemContribution[]> => {
+  const acc = new Map<string, ItemContribution[]>()
+  for (const dr of dropRates) {
+    if (dr.drop_rate <= 0) continue
+    const eff = dropEff(dr, denomByQuest)
+    const bestEff = bestEffByItem.get(dr.item_id)
+    if (eff == null || bestEff == null || bestEff <= 0) continue
+    const weight = weightFor(dr.item_id)
+    if (weight <= 0) continue
+    const relativeEff = eff / bestEff
+    const list = acc.get(dr.quest_id) ?? []
+    list.push({
+      itemId: dr.item_id,
+      dropRate: dr.drop_rate,
+      relativeEff,
+      weight,
+      weighted: relativeEff * weight,
+    })
+    acc.set(dr.quest_id, list)
+  }
+  return acc
+}
+
+const buildBestEffReward = (
+  eligibleQuests: Drops['quests'],
+  enabledRewards: RewardDef[],
+  denomByQuest: Map<string, number>,
+): Map<string, number> => {
+  const bestEffReward = new Map<string, number>()
+  for (const rw of enabledRewards) {
+    let best = 0
+    for (const q of eligibleQuests) {
+      const denom = denomByQuest.get(q.id)
+      const amount = rewardAmountOf(q, rw.field)
+      if (amount > 0 && denom != null && denom > 0) {
+        best = Math.max(best, amount / denom)
+      }
+    }
+    if (best > 0) bestEffReward.set(rw.key, best)
+  }
+  return bestEffReward
+}
+
+const appendRewardContributions = (
+  contributions: ItemContribution[],
+  quest: { [k: string]: unknown },
+  denom: number | undefined,
+  enabledRewards: RewardDef[],
+  bestEffReward: Map<string, number>,
+): void => {
+  if (denom == null || denom <= 0) return
+  for (const rw of enabledRewards) {
+    const best = bestEffReward.get(rw.key)
+    const amount = rewardAmountOf(quest, rw.field)
+    if (best != null && best > 0 && amount > 0) {
+      const relativeEff = amount / denom / best
+      contributions.push({
+        itemId: `${REWARD_ITEM_PREFIX}${rw.key}`,
+        dropRate: amount,
+        relativeEff,
+        weight: 1,
+        weighted: relativeEff,
+      })
+    }
+  }
+}
+
+const scoreExtraQuest = (
+  xq: ExtraQuest,
+  bestEffByItem: Map<string, number>,
+  weightFor: (itemId: string) => number,
+): QuestEfficiency | null => {
+  if (xq.ap <= 0) return null
+  const contributions: ItemContribution[] = []
+  for (const dr of xq.dropRates) {
+    const bestEff = bestEffByItem.get(dr.itemId)
+    if (dr.dropRate <= 0 || bestEff == null || bestEff <= 0) continue
+    const weight = weightFor(dr.itemId)
+    if (weight <= 0) continue
+    const relativeEff = dr.dropRate / xq.ap / bestEff
+    contributions.push({
+      itemId: dr.itemId,
+      dropRate: dr.dropRate,
+      relativeEff,
+      weight,
+      weighted: relativeEff * weight,
+    })
+  }
+  contributions.sort((a, b) => b.weighted - a.weighted)
+  const score = contributions.reduce((s, c) => s + c.weighted, 0)
+  return { questId: xq.questId, score, contributions }
+}
+
 /**
  * 全クエストの効率ポイントを算出し、score 降順で返す。
  * 規模は(クエスト数 数百)×(素材 ~95)で軽量。
@@ -328,63 +477,29 @@ export const computeQuestEfficiency = (
     excludePodQuests = false,
     podFreeQuestIds,
   } = options
-  // 旧 `surplusThreshold` は normal 群のフォールバック(移行元)。`stockBuffer` が明示されれば優先。
-  // 解決ロジックは resolveStockBuffer に集約(コンポーネント側のフック useStockTarget と同一)。
   const resolvedStockBuffer = resolveStockBuffer(
     options.stockBuffer ?? null,
     options.surplusThreshold,
   )
-  const enabledRewards = REWARD_DEFS.filter(
-    (r) =>
-      (r.key === 'qp' && includeQp) ||
-      (r.key === 'bond' && includeBond) ||
-      (r.key === 'exp' && includeExp),
-  )
-
+  const rewardFlags = { qp: includeQp, bond: includeBond, exp: includeExp }
+  const enabledRewards = REWARD_DEFS.filter((r) => rewardFlags[r.key])
   const itemById = new Map(drops.items.map((i) => [i.id, i]))
-
   const eligibleQuests = excludePodQuests
     ? drops.quests.filter((q) => questPodCost(q, podFreeQuestIds) === 0)
     : drops.quests
 
-  // クエストごとの「分母」。'ap'=実効AP / 'turn'=ターン数(wave数)。0以下は無効。
-  const denomByQuest = new Map<string, number>()
-  for (const q of eligibleQuests) {
-    let denom: number
-    if (denominator === 'turn') {
-      const turns = (q as { waveCount?: number }).waveCount
-      denom = turns != null && turns > 0 ? turns : DEFAULT_TURNS
-    } else {
-      denom =
-        activeCampaigns.length > 0
-          ? computeEffectiveAp(q.ap, q.id, activeCampaigns)
-          : q.ap
-    }
-    denomByQuest.set(q.id, denom)
-  }
+  const denomByQuest = buildDenomByQuest(eligibleQuests, denominator, activeCampaigns)
+  const bestEffByItem = buildBestEffByItem(drops.drop_rates, denomByQuest)
 
-  // eff(i,q) = drop_rate / denom(q)。分母が0以下なら無効。
-  const effOf = (dr: {
-    quest_id: string
-    drop_rate: number
-  }): number | null => {
-    const denom = denomByQuest.get(dr.quest_id)
-    if (denom == null || denom <= 0) return null
-    return dr.drop_rate / denom
-  }
-
-  // bestEff per item = max(eff) across quests
-  const bestEffByItem = new Map<string, number>()
-  for (const dr of drops.drop_rates) {
-    if (dr.drop_rate <= 0) continue
-    const eff = effOf(dr)
-    if (eff == null) continue
-    if (eff > (bestEffByItem.get(dr.item_id) ?? 0))
-      bestEffByItem.set(dr.item_id, eff)
-  }
-
-  // weight per item (キャッシュ)
   const weightByItem = new Map<string, number>()
+  const weightOpts = {
+    shortageOnly,
+    includeSkillStones,
+    includePieces,
+    stockBuffer: resolvedStockBuffer,
+    stockEnabled,
+    purpose,
+  }
   const weightFor = (itemId: string): number => {
     const cached = weightByItem.get(itemId)
     if (cached != null) return cached
@@ -393,104 +508,37 @@ export const computeQuestEfficiency = (
     const owned = possession[key]
     const w =
       item && !(purpose === 'reserve' && owned == null)
-        ? computeItemWeight(item, owned ?? 0, goals[key] ?? 0, {
-            shortageOnly,
-            includeSkillStones,
-            includePieces,
-            stockBuffer: resolvedStockBuffer,
-            stockEnabled,
-            purpose,
-          })
+        ? computeItemWeight(item, owned ?? 0, goals[key] ?? 0, weightOpts)
         : 0
     weightByItem.set(itemId, w)
     return w
   }
 
-  // accumulate contributions per quest
-  const acc = new Map<string, ItemContribution[]>()
-  for (const dr of drops.drop_rates) {
-    if (dr.drop_rate <= 0) continue
-    const eff = effOf(dr)
-    if (eff == null) continue
-    const bestEff = bestEffByItem.get(dr.item_id)
-    if (bestEff == null || bestEff <= 0) continue
-    const weight = weightFor(dr.item_id)
-    if (weight <= 0) continue
-    const relativeEff = eff / bestEff
-    const list = acc.get(dr.quest_id) ?? []
-    list.push({
-      itemId: dr.item_id,
-      dropRate: dr.drop_rate,
-      relativeEff,
-      weight,
-      weighted: relativeEff * weight,
-    })
-    acc.set(dr.quest_id, list)
-  }
-
-  // 報酬(QP/絆/EXP)の bestEff。各報酬を「最良クエストの 報酬/分母」で正規化する。
-  const amountOf = (q: { [k: string]: unknown }, field: string): number => {
-    const v = q[field]
-    return typeof v === 'number' && v > 0 ? v : 0
-  }
-  const bestEffReward = new Map<string, number>()
-  for (const rw of enabledRewards) {
-    let best = 0
-    for (const q of eligibleQuests) {
-      const denom = denomByQuest.get(q.id)
-      const amount = amountOf(q, rw.field)
-      if (amount > 0 && denom != null && denom > 0)
-        best = Math.max(best, amount / denom)
-    }
-    if (best > 0) bestEffReward.set(rw.key, best)
-  }
+  const acc = accumulateQuestContributions(
+    drops.drop_rates,
+    denomByQuest,
+    bestEffByItem,
+    weightFor,
+  )
+  const bestEffReward = buildBestEffReward(eligibleQuests, enabledRewards, denomByQuest)
 
   const result: QuestEfficiency[] = eligibleQuests.map((q) => {
     const contributions = [...(acc.get(q.id) ?? [])]
-    // 報酬を擬似アイテムとして加算(トグルON時、weight=1)。
-    const denom = denomByQuest.get(q.id)
-    if (denom != null && denom > 0) {
-      for (const rw of enabledRewards) {
-        const best = bestEffReward.get(rw.key)
-        const amount = amountOf(q, rw.field)
-        if (best != null && best > 0 && amount > 0) {
-          const relativeEff = amount / denom / best
-          contributions.push({
-            itemId: `${REWARD_ITEM_PREFIX}${rw.key}`,
-            dropRate: amount,
-            relativeEff,
-            weight: 1,
-            weighted: relativeEff,
-          })
-        }
-      }
-    }
+    appendRewardContributions(
+      contributions,
+      q,
+      denomByQuest.get(q.id),
+      enabledRewards,
+      bestEffReward,
+    )
     contributions.sort((a, b) => b.weighted - a.weighted)
     const score = contributions.reduce((s, c) => s + c.weighted, 0)
     return { questId: q.id, score, contributions }
   })
-  // 一覧外クエスト: bestEffByItem は drops.drop_rates だけから作ってあるので既存クエストの点数は動かない。
+
   for (const xq of options.extraQuests ?? []) {
-    if (xq.ap <= 0) continue
-    const contributions: ItemContribution[] = []
-    for (const dr of xq.dropRates) {
-      if (dr.dropRate <= 0) continue
-      const bestEff = bestEffByItem.get(dr.itemId)
-      if (bestEff == null || bestEff <= 0) continue
-      const weight = weightFor(dr.itemId)
-      if (weight <= 0) continue
-      const relativeEff = dr.dropRate / xq.ap / bestEff
-      contributions.push({
-        itemId: dr.itemId,
-        dropRate: dr.dropRate,
-        relativeEff,
-        weight,
-        weighted: relativeEff * weight,
-      })
-    }
-    contributions.sort((a, b) => b.weighted - a.weighted)
-    const score = contributions.reduce((s, c) => s + c.weighted, 0)
-    result.push({ questId: xq.questId, score, contributions })
+    const scored = scoreExtraQuest(xq, bestEffByItem, weightFor)
+    if (scored) result.push(scored)
   }
   result.sort((a, b) => b.score - a.score)
   return result

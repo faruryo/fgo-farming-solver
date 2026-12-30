@@ -27,6 +27,89 @@ import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 
 const SORT_MODE_STORAGE_KEY = STORAGE_KEYS.DASHBOARD_RECOMMENDED_QUEST_SORT_MODE
 
+const getDividerLabel = (sortMode: 'laps' | 'ap', tier: number): string | null => {
+  if (sortMode === 'ap') return tier === 2 ? 'その他' : null
+  switch (tier) {
+    case 1:
+      return '冠位研鑽戦'
+    case 2:
+      return 'オーディール・コール'
+    case 3:
+      return 'その他'
+    default:
+      return null
+  }
+}
+
+type RecommendedQuestRowProps = {
+  index: number
+  quest: Quest
+  topItems: { id: string; icon?: string; name: string }[]
+  rate?: number
+  lap: number
+  dividerLabel: string | null
+  originalAp?: number
+  spotIcon?: string
+  podFreeQuestIds: ReadonlySet<string>
+}
+
+const RecommendedQuestRow: React.FC<RecommendedQuestRowProps> = ({
+  index,
+  quest,
+  topItems,
+  rate,
+  lap,
+  dividerLabel,
+  originalAp,
+  spotIcon,
+  podFreeQuestIds,
+}) => {
+  const consumesPod = questConsumesPod(quest.area)
+  const isPodFreeQuest = consumesPod && podFreeQuestIds.has(quest.id)
+  return (
+    <>
+      {dividerLabel && (
+        <div className="flex items-center gap-2 text-[9px] font-semibold tracking-wider uppercase" style={{ color: 'var(--text3)' }}>
+          <div className="flex-1 h-px" style={{ background: 'rgba(154,114,36,0.25)' }} />
+          <span>{dividerLabel}</span>
+          <div className="flex-1 h-px" style={{ background: 'rgba(154,114,36,0.25)' }} />
+        </div>
+      )}
+      <NextLink
+        href={`/quests/${quest.id}`}
+        className="u-fgo-card flex items-center gap-2 py-3 px-4 rounded-md transition-all duration-200 cursor-pointer no-underline hover:no-underline hover:-translate-y-0.5"
+        style={{ borderLeft: '3px solid var(--gold)' }}
+      >
+        <span className="w-3 text-[11px] font-bold tabular-nums select-none text-right flex-shrink-0" style={{ color: 'var(--text3)' }}>
+          {index + 1}
+        </span>
+        <QuestIdentity
+          area={quest.area}
+          name={quest.name}
+          ap={quest.ap}
+          originalAp={originalAp}
+          spotIcon={spotIcon}
+          className="flex-1"
+          consumesPod={consumesPod}
+          podFree={isPodFreeQuest}
+        />
+        <div className="flex items-center gap-1 flex-shrink-0">
+          {topItems[0] && (
+            <ItemIdentity icon={topItems[0].icon} name={topItems[0].name} size={22} />
+          )}
+          {topItems.slice(1, 5).map((item) => (
+            <ItemIdentity key={item.id} icon={item.icon} name={item.name} size={22} className="hidden sm:flex" />
+          ))}
+        </div>
+        <div className="self-stretch w-px flex-shrink-0 mx-1" style={{ background: 'rgba(154,114,36,0.15)' }} />
+        <p className="text-[10px] font-semibold flex-shrink-0 whitespace-nowrap" style={{ color: 'var(--gold)' }}>
+          {lap ? `あと${lap}周で達成！` : `ドロップ率 ${Math.round((rate || 0) * 100)}%`}
+        </p>
+      </NextLink>
+    </>
+  )
+}
+
 export const RecommendedQuest: React.FC = () => {
   const { t } = useTranslation(['dashboard'])
   // 必要数は育成ぶんとクラススコアぶんの合算（育成ぶんがまだ無い端末の移行もここで走る）
@@ -203,63 +286,24 @@ export const RecommendedQuest: React.FC = () => {
       <div className="flex flex-col gap-3">
         {recommendations.map((r, index) => {
           const { id, topItems, quest, rate, lap, tier } = r
-          const originalAp = quest?.id ? quests?.find(q => q.id === quest.id)?.ap : undefined
+          if (!quest) return null
+          const originalAp = quests?.find(q => q.id === quest.id)?.ap
           const prevTier = index > 0 ? recommendations[index - 1].tier : undefined
           const showDivider = prevTier !== undefined && tier !== prevTier
-          const dividerLabel =
-            sortMode === 'ap'
-              ? (tier === 2 ? 'その他' : null)
-              : (tier === 1 ? '冠位研鑽戦' : tier === 2 ? 'オーディール・コール' : tier === 3 ? 'その他' : null)
-          const questArea = quest?.area ?? ''
-          const consumesPod = questConsumesPod(questArea)
-          const isPodFreeQuest = consumesPod && quest?.id ? podFree.questIds.has(quest.id) : false
+          const dividerLabel = showDivider ? getDividerLabel(sortMode, tier) : null
           return (
-          <React.Fragment key={id}>
-            {showDivider && dividerLabel && (
-              <div className="flex items-center gap-2 text-[9px] font-semibold tracking-wider uppercase" style={{ color: 'var(--text3)' }}>
-                <div className="flex-1 h-px" style={{ background: 'rgba(154,114,36,0.25)' }} />
-                <span>{dividerLabel}</span>
-                <div className="flex-1 h-px" style={{ background: 'rgba(154,114,36,0.25)' }} />
-              </div>
-            )}
-          <NextLink
-            href={`/quests/${quest?.id}`}
-            className="u-fgo-card flex items-center gap-2 py-3 px-4 rounded-md transition-all duration-200 cursor-pointer no-underline hover:no-underline hover:-translate-y-0.5"
-            style={{ borderLeft: '3px solid var(--gold)' }}
-          >
-            <span className="w-3 text-[11px] font-bold tabular-nums select-none text-right flex-shrink-0" style={{ color: 'var(--text3)' }}>
-              {index + 1}
-            </span>
-
-            <QuestIdentity
-              area={questArea}
-              name={quest?.name ?? ''}
-              ap={quest?.ap ?? 0}
+            <RecommendedQuestRow
+              key={id}
+              index={index}
+              quest={quest}
+              topItems={topItems}
+              rate={rate}
+              lap={lap}
+              dividerLabel={dividerLabel}
               originalAp={originalAp}
-              spotIcon={quest?.id ? spotIcons[quest.id] : undefined}
-              className="flex-1"
-              consumesPod={consumesPod}
-              podFree={isPodFreeQuest}
+              spotIcon={spotIcons[quest.id]}
+              podFreeQuestIds={podFree.questIds}
             />
-
-            {/* ドロップアイコン: スマホ1個、PC最大5個 */}
-            <div className="flex items-center gap-1 flex-shrink-0">
-              {topItems[0] && (
-                <ItemIdentity icon={topItems[0].icon} name={topItems[0].name} size={22} />
-              )}
-              {topItems.slice(1, 5).map((item) => (
-                <ItemIdentity key={item.id} icon={item.icon} name={item.name} size={22} className="hidden sm:flex" />
-              ))}
-            </div>
-
-            {/* 区切り線 */}
-            <div className="self-stretch w-px flex-shrink-0 mx-1" style={{ background: 'rgba(154,114,36,0.15)' }} />
-
-            <p className="text-[10px] font-semibold flex-shrink-0 whitespace-nowrap" style={{ color: 'var(--gold)' }}>
-              {lap ? `あと${lap}周で達成！` : `ドロップ率 ${Math.round((rate || 0) * 100)}%`}
-            </p>
-          </NextLink>
-          </React.Fragment>
           )
         })}
       </div>
