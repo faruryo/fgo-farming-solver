@@ -33,7 +33,10 @@ import {
 } from './selection-advisor/advice'
 import { CandidateRowCard } from './selection-advisor/candidate-row'
 import { CandidatePicker, type AddableItem } from './selection-advisor/candidate-picker'
-import { AdvisorToolbar } from './selection-advisor/mode-toolbar'
+import { AdvisorToolbar, AdvisorTotalField } from './selection-advisor/mode-toolbar'
+import { ExchangeTicketAdvisor } from './exchange-ticket/exchange-ticket-advisor'
+import { CollapsibleSection } from '../common/collapsible-section'
+import type { ExchangeTicket } from '../../lib/exchange-tickets'
 
 export type MaterialSelectionAdvisorProps = {
   /** 全選択可能アイテム(Atlas Academy)。 */
@@ -42,6 +45,10 @@ export type MaterialSelectionAdvisorProps = {
   amounts: Record<string, number>
   /** atlasId 文字列 -> 所持数(育成計算機の posession)。 */
   possession: Record<string, number | undefined>
+  /** 今使える交換券（期限の近い順）。 */
+  tickets?: ExchangeTicket[]
+  /** 所持数の更新。undefined は未入力に戻す。 */
+  onPossessionChange: (id: string, value: number | undefined) => void
 }
 
 type AdvisorConfig = {
@@ -67,6 +74,8 @@ export const MaterialSelectionAdvisor = ({
   items = [],
   amounts,
   possession,
+  tickets = [],
+  onPossessionChange,
 }: MaterialSelectionAdvisorProps) => {
   const { t } = useTranslation('material')
   const [config, setConfig] = useLocalStorage<AdvisorConfig>(STORAGE_KEY, DEFAULT_CONFIG)
@@ -220,6 +229,35 @@ export const MaterialSelectionAdvisor = ({
 
   if (!mounted) return null
 
+  const totalField = <AdvisorTotalField total={config.total} onTotalChange={setTotal} />
+  const manualAdvisor = (
+    <>
+      <ServantPraise message={advice} size={44} />
+
+      {rows.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {rows.map((row) => (
+            <CandidateRowCard key={row.id} row={row} mode={config.mode} onRemove={removeCandidate} />
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <CandidatePicker addableItems={addableItems} onAdd={addCandidate} />
+        {(config.candidateIds.length > 0 || config.total > 0) && (
+          <Button type="button" variant="ghost" size="sm" onClick={reset}>
+            リセット
+          </Button>
+        )}
+        {totalSaved > 0 && (
+          <span className="ml-auto text-sm font-semibold" style={{ color: 'var(--green)' }}>
+            合計 −{formatAdvisorNumber(totalSaved)} {advisorUnit(config.mode)} 節約
+          </span>
+        )}
+      </div>
+    </>
+  )
+
   return (
     <TooltipProvider>
       <div className="flex flex-col gap-4">
@@ -229,37 +267,35 @@ export const MaterialSelectionAdvisor = ({
           </Link>
         )}
 
-        <AdvisorToolbar
-          mode={config.mode}
-          purpose={purpose}
-          total={config.total}
-          onModeChange={setMode}
-          onTotalChange={setTotal}
-        />
+        <AdvisorToolbar mode={config.mode} purpose={purpose} onModeChange={setMode}>
+          {tickets.length === 0 && totalField}
+        </AdvisorToolbar>
 
-        <ServantPraise message={advice} size={44} />
-
-        {rows.length > 0 && (
-          <div className="flex flex-col gap-2">
-            {rows.map((row) => (
-              <CandidateRowCard key={row.id} row={row} mode={config.mode} onRemove={removeCandidate} />
-            ))}
-          </div>
+        {tickets.length === 0 ? (
+          manualAdvisor
+        ) : (
+          <>
+            <ExchangeTicketAdvisor
+              tickets={tickets}
+              itemsById={itemsById}
+              dropItemByAtlasId={dropItemByAtlasId}
+              drops={drops}
+              questIds={questIds}
+              fullNeed={fullNeed}
+              deficiencyFor={deficiencyFor}
+              possession={possession}
+              onPossessionChange={onPossessionChange}
+              mode={config.mode}
+              purpose={purpose}
+            />
+            <CollapsibleSection title={t('exchange-ticket-manual-heading', 'そのほかの配布・交換')}>
+              <div className="flex flex-col gap-4">
+                {totalField}
+                {manualAdvisor}
+              </div>
+            </CollapsibleSection>
+          </>
         )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <CandidatePicker addableItems={addableItems} onAdd={addCandidate} />
-          {(config.candidateIds.length > 0 || config.total > 0) && (
-            <Button type="button" variant="ghost" size="sm" onClick={reset}>
-              リセット
-            </Button>
-          )}
-          {totalSaved > 0 && (
-            <span className="ml-auto text-sm font-semibold" style={{ color: 'var(--green)' }}>
-              合計 −{formatAdvisorNumber(totalSaved)} {advisorUnit(config.mode)} 節約
-            </span>
-          )}
-        </div>
       </div>
     </TooltipProvider>
   )

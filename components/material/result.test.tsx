@@ -38,7 +38,17 @@ vi.mock('../common/possession-import/PossessionImportDialog', () => ({
   PossessionImportDialog: () => null,
 }))
 vi.mock('./material-selection-advisor', () => ({
-  MaterialSelectionAdvisor: () => <div>advisor</div>,
+  MaterialSelectionAdvisor: ({ onPossessionChange }: { onPossessionChange: (id: string, value: number) => void }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onPossessionChange('100', 16)
+        onPossessionChange('10115', 4)
+      }}
+    >
+      advisor
+    </button>
+  ),
 }))
 vi.mock('../../lib/progress/snapshot-client', () => ({
   saveProgressSnapshot: vi.fn().mockResolvedValue(undefined),
@@ -651,3 +661,19 @@ describe('goSolver — Storm Pod budget control', () => {
   })
 })
 
+describe('交換券で交換した数の反映', () => {
+  it('素材と券を続けて更新しても両方が保存され、上の素材の所持数に出て、開き直しても残る', async () => {
+    seedNeed({ '100': 30 })
+    setLocalStorage(STORAGE_KEYS.POSSESSION, { '100': 12, '200': 5, '10115': 8 })
+    const view = render(<Result items={items} quests={quests} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'advisor' }))
+    const owned = () => screen.getByText('金素材A').closest('.c-mat-card')?.querySelector('.c-mat-count-val.owned')
+    await waitFor(() => expect(owned()).toHaveTextContent('16'))
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.POSSESSION) ?? '{}')).toEqual({ '100': 16, '200': 5, '10115': 4 }),
+    )
+    view.unmount()
+    render(<Result items={items} quests={quests} />)
+    await waitFor(() => expect(owned()).toHaveTextContent('16'))
+  })
+})

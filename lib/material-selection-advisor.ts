@@ -122,6 +122,13 @@ const buildPrunedLpModel = (
   return model
 }
 
+/** 不足があり、ドロップデータもあるアイテムだけを制約にする。 */
+const getActiveConstraints = (
+  index: DropsIndex,
+  need: Record<string, number>,
+): Array<[string, number]> =>
+  Object.entries(need).filter(([itemId, count]) => count > 0 && index.itemsWithDropData.has(itemId))
+
 /**
  * 与えた必要数 need(短縮 apiItemId キー)を許可クエストで解いたときの最適総量を返す。
  * - mode='turn' : 総周回数(= LP の totalRuns、連続解。farming の 'lap' 目的と同じ)
@@ -136,12 +143,7 @@ export const continuousOptimalCost = (
   mode: DenominatorMode,
 ): number => {
   const index = getDropsIndex(drops)
-  const activeConstraints: Array<[string, number]> = []
-  for (const [itemId, count] of Object.entries(need)) {
-    if (count > 0 && index.itemsWithDropData.has(itemId)) {
-      activeConstraints.push([itemId, count])
-    }
-  }
+  const activeConstraints = getActiveConstraints(index, need)
   if (activeConstraints.length === 0) return 0
 
   const allowed = new Set(questIds)
@@ -190,6 +192,8 @@ export const priceCandidates = (
   mode: DenominatorMode,
   questIds: string[],
 ): CandidatePricing => {
+  // 閉じた手動アドバイザーが、所持数を1文字打つたびに全不足の LP を解かないようにする
+  if (candidates.length === 0) return { baseline: 0, valueByShortId: {}, hasDropData: {} }
   const { itemsWithDropData } = getDropsIndex(drops)
   const baseline = continuousOptimalCost(drops, fullNeed, questIds, mode)
   const valueByShortId: Record<string, number> = {}
@@ -211,6 +215,167 @@ export const priceCandidates = (
 
 /** 限界価値がこの値以下なら「ついで充足(byproduct)」とみなす。 */
 const BYPRODUCT_EPS = 1e-6
+
+/** 交換券の選択肢1つの評価。 */
+export type TicketOption = CandidateRef & {
+  /** 1個もらうと減る量(周回 or AP)。ついでに揃う素材は 0。 */
+  value: number
+  /** 自力で1個集めるコスト(周回 or AP)。フリクエで落ちない素材は null。 */
+  selfCost: number | null
+}
+
+/**
+ * 交換券の選択肢を、1個もらうと減る量の多い順に並べて返す。
+ * 同じなら自力で1個集めるコストの大きい順、フリクエで落ちない素材は最後。
+ */
+export const rateTicketOptions = (
+  drops: Drops,
+  fullNeed: Record<string, number>,
+  candidates: CandidateRef[],
+  mode: DenominatorMode,
+  questIds: string[],
+): TicketOption[] => {
+  const { valueByShortId } = priceCandidates(drops, fullNeed, candidates, mode, questIds)
+  const index = getDropsIndex(drops)
+  const allowed = new Set(questIds)
+  return candidates
+    .map((c) => {
+      const value = valueByShortId[c.shortId]
+      const selfCost = solveSingleItemOptimalCost(index, c.shortId, 1, allowed, mode)
+      return {
+        ...c,
+        value: value > BYPRODUCT_EPS ? value : 0,
+        selfCost: Number.isFinite(selfCost) ? selfCost : null,
+      }
+    })
+    .sort((a, b) => b.value - a.value || (b.selfCost ?? -1) - (a.selfCost ?? -1))
+}
+
+/** 持っている交換券1種類。 */
+export type TicketStock = {
+  id: string
+  count: number
+  /** 選べる素材の短縮 ID。 */
+  shortIds: string[]
+}
+
+/**
+ * 券を1枚使うことに付けるごく小さいコスト。減る量の無い交換に券を使わせない。
+ * 後ろの券ほど大きくして、同じ素材なら前の券から使わせる。
+ */
+const TICKET_USE_COST = 1e-5
+/** LP の解の誤差。これ以下の個数は 0 とみなす。 */
+const COUNT_EPS = 1e-6
+
+type AllocatingTicket = TicketStock & { allocated: Map<string, number> }
+
+/** 券を変数に足した LP を1回解き、各選択肢でもらう個数(連続解、COUNT_EPS より大きいもの)を返す。 */
+const solveTicketLp = (
+  index: DropsIndex,
+  need: Map<string, number>,
+  tickets: AllocatingTicket[],
+  mode: DenominatorMode,
+  allowed: Set<string>,
+): { ticket: AllocatingTicket; shortId: string; amount: number }[] => {
+  const constraints = getActiveConstraints(index, Object.fromEntries(need))
+  const model = buildPrunedLpModel(index, constraints, allowed, mode)
+  if (!model) return []
+
+  const choices = tickets.flatMap((ticket, ticketIndex) => {
+    if (ticket.count <= 0) return []
+    Reflect.set(model.constraints, `ticket:${ticketIndex}`, { max: ticket.count })
+    return ticket.shortIds
+      .filter((shortId) => Object.hasOwn(model.constraints, shortId))
+      .map((shortId) => {
+        const variable = `ticket:${ticketIndex}:${shortId}`
+        Reflect.set(model.variables, variable, {
+          [String(model.optimize)]: TICKET_USE_COST * (ticketIndex + 1),
+          [shortId]: 1,
+          [`ticket:${ticketIndex}`]: 1,
+        })
+        return { ticket, shortId, variable }
+      })
+  })
+  if (choices.length === 0) return []
+
+  const solution = solver.Solve(model)
+  if (!solution.feasible) return []
+  return choices
+    .map(({ ticket, shortId, variable }) => ({
+      ticket,
+      shortId,
+      amount: Number(Reflect.get(solution, variable) ?? 0),
+    }))
+    .filter(({ amount }) => amount > COUNT_EPS)
+}
+
+/**
+ * 1個返しても総コストが変わらない割り当てを1つ探し、券に戻す。戻すものが無ければ false。
+ * LP は「a と b を半分ずつもらうと減る」と解くことがあり、1個に切り上げると何も減らない。
+ */
+const takeBackUseless = (
+  need: Map<string, number>,
+  tickets: AllocatingTicket[],
+  costOf: (need: Map<string, number>) => number,
+): boolean => {
+  const cost = costOf(need)
+  for (const ticket of tickets) {
+    for (const [shortId, amount] of ticket.allocated) {
+      const returned = new Map(need).set(shortId, (need.get(shortId) ?? 0) + 1)
+      if (costOf(returned) - cost > BYPRODUCT_EPS) continue
+      if (amount > 1) ticket.allocated.set(shortId, amount - 1)
+      else ticket.allocated.delete(shortId)
+      ticket.count += 1
+      need.set(shortId, returned.get(shortId) ?? 0)
+      // 同じ割り当てを繰り返さないよう、この券の選択肢から外す
+      ticket.shortIds = ticket.shortIds.filter((id) => id !== shortId)
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * 持っている券をすべて同時に使うとき、総周回数(または総AP)が最も減る個数を求める。
+ * tickets は期限の近い順に渡す。戻り値は tickets と同じ順で、短縮ID -> もらう個数。
+ *
+ * LP の解は小数になりうるので、整数の分を確定し、残りの不足と枚数で解き直すことを、
+ * 割り当てるものが無くなるまで繰り返す。整数の分が無いときは端数の最も大きい1つを切り上げる。
+ * 割り当てるものが無くなったら、効いていない分を券に戻して解き直す。
+ * 最後の LP が何も割り当てないので、余った枚数では周回が減らないと言える。
+ */
+export const allocateTickets = (
+  drops: Drops,
+  fullNeed: Record<string, number>,
+  tickets: TicketStock[],
+  mode: DenominatorMode,
+  questIds: string[],
+): Map<string, number>[] => {
+  const index = getDropsIndex(drops)
+  const allowed = new Set(questIds)
+  const need = new Map(Object.entries(fullNeed))
+  const stock: AllocatingTicket[] = tickets.map((ticket) => ({ ...ticket, allocated: new Map() }))
+
+  const costOf = (n: Map<string, number>) => continuousOptimalCost(drops, Object.fromEntries(n), questIds, mode)
+
+  // 1回ごとに券が1枚以上減るか、選択肢が1つ減るので、必ず終わる
+  for (;;) {
+    const choices = solveTicketLp(index, need, stock, mode, allowed)
+    if (choices.length === 0) {
+      if (takeBackUseless(need, stock, costOf)) continue
+      return stock.map(({ allocated }) => allocated)
+    }
+    const whole = choices
+      .map((c) => ({ ...c, amount: Math.floor(c.amount + COUNT_EPS) }))
+      .filter(({ amount }) => amount > 0)
+    const largest = choices.reduce((a, b) => (b.amount > a.amount ? b : a))
+    for (const { ticket, shortId, amount } of whole.length > 0 ? whole : [{ ...largest, amount: 1 }]) {
+      ticket.allocated.set(shortId, (ticket.allocated.get(shortId) ?? 0) + amount)
+      ticket.count -= amount
+      need.set(shortId, (need.get(shortId) ?? 0) - amount)
+    }
+  }
+}
 
 export type SolverAllocation = {
   id: string

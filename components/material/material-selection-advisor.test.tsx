@@ -117,6 +117,7 @@ describe('MaterialSelectionAdvisor Component', () => {
         items={mockItems}
         amounts={{ '6533': 10 }}
         possession={{ '6533': 0 }}
+        onPossessionChange={vi.fn()}
       />,
     )
 
@@ -143,6 +144,7 @@ describe('MaterialSelectionAdvisor Component', () => {
         items={mockItems}
         amounts={{ '6533': 10 }}
         possession={{ '6533': 0 }}
+        onPossessionChange={vi.fn()}
       />,
     )
 
@@ -173,6 +175,7 @@ describe('MaterialSelectionAdvisor Component', () => {
         items={itemsWithCategory}
         amounts={{ '6533': 100 }}
         possession={{ '6533': 50 }}
+        onPossessionChange={vi.fn()}
       />,
     )
 
@@ -194,6 +197,7 @@ describe('MaterialSelectionAdvisor Component', () => {
         items={mockItems}
         amounts={{ '6533': 10, '6522': 10 }}
         possession={{}}
+        onPossessionChange={vi.fn()}
       />,
     )
 
@@ -234,5 +238,48 @@ describe('MaterialSelectionAdvisor Component', () => {
     await waitFor(() => {
       expect(screen.queryByRole('listbox')).toBeNull()
     })
+  })
+
+  it.each([
+    ['券があるときは手動のアドバイザーを閉じた折りたたみにする', true],
+    ['券が無いときは手動のアドバイザーをそのまま出す', false],
+  ])('%s', (_title, hasTicket) => {
+    localStorage.setItem(
+      STORAGE_KEYS.MATERIAL_SELECTION_ADVISOR,
+      JSON.stringify({ candidateIds: ['6533'], total: 7, mode: 'ap' }),
+    )
+    const ticket = {
+      id: '912',
+      name: '12月交換券(2026)',
+      icon: 'https://static.atlasacademy.io/JP/Items/912.png',
+      endedAt: Date.parse('2099-03-31T23:59:59+09:00') / 1000,
+      itemIds: ['6533'],
+    }
+    render(
+      <MaterialSelectionAdvisor
+        items={mockItems}
+        tickets={hasTicket ? [ticket] : []}
+        amounts={{ '6533': 10 }}
+        possession={{}}
+        onPossessionChange={vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.getByRole('link', { name: '水着2026のクラフトはイベントページへ' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '交換券' }) !== null).toBe(hasTicket)
+    expect(screen.queryByText('獲得可能総数') !== null).toBe(!hasTicket)
+
+    if (hasTicket) {
+      const toggle = screen.getByRole('button', { name: 'そのほかの配布・交換' })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      fireEvent.click(toggle)
+    } else {
+      expect(screen.queryByRole('button', { name: 'そのほかの配布・交換' })).toBeNull()
+    }
+    // 登録済みの候補と総数が残っている
+    expect(screen.getByLabelText('獲得可能総数')).toHaveValue(7)
+    expect(screen.getByRole('button', { name: '宵哭きの鉄杭 を削除' })).toBeInTheDocument()
   })
 })

@@ -14,6 +14,7 @@ import { useChecked } from '../../hooks/use-checked-from-quest-state'
 import { useCheckboxTree } from '../../hooks/use-checkbox-tree'
 import { parsePossessionInput } from '../../lib/possession-count'
 import { EnrichedItem } from '../../lib/get-items'
+import type { ExchangeTicket } from '../../lib/exchange-tickets'
 import { Quest } from '../../interfaces/fgodrop'
 import { groupBy } from '../../utils/group-by'
 import { buffer, computeFiniteTarget } from '../../lib/quest-efficiency'
@@ -50,6 +51,8 @@ import { MaterialSelectionAdvisor } from './material-selection-advisor'
 
 export type MaterialResultProps = {
   items: EnrichedItem[]
+  /** 今使える交換券（期限の近い順）。 */
+  tickets?: ExchangeTicket[]
   quests: Quest[]
   locale?: string
 }
@@ -394,7 +397,7 @@ const MaterialSectionsView: React.FC<MaterialSectionsViewProps> = (props) => {
   )
 }
 
-export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
+export const Result = ({ items = [], tickets = [], quests = [] }: MaterialResultProps) => {
   const { t } = useTranslation('material')
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -656,7 +659,13 @@ export const Result = ({ items = [], quests = [] }: MaterialResultProps) => {
               headerClassName="text-[var(--gold)]"
               title={t('advisor-section-heading', '配布・交換券アドバイザー')}
             >
-              <MaterialSelectionAdvisor items={items} amounts={amounts} possession={possession} />
+              <MaterialSelectionAdvisor
+                items={items}
+                tickets={tickets}
+                amounts={amounts}
+                possession={possession}
+                onPossessionChange={onChange}
+              />
             </CollapsibleSection>
           </div>
 
