@@ -31,6 +31,7 @@
 
 - `lib/get-items.ts`、`app/material/result/page.tsx`: すでに読んでいる Atlas のアイテムデータから、使える交換券を取り出して画面へ渡す。取得は増やさない
 - `lib/material-selection-advisor.ts`: 複数の券をまとめて配分する計算を足す
+- `hooks/use-tracking-ledger.ts`: 券の枚数だけを入れた人に育成記録モードを勧めないよう、所持数の入力済みの判定を素材に絞る
 - `components/material/`: 交換券の部品を足し、`material-selection-advisor.tsx` と `result.tsx` につなぐ
 - `interfaces/atlas-academy.ts`、`locales/ja.json`、`locales/en.json`
 - 券の枚数は、今ある所持数（`posession`）に券のアイテム ID で入れる。保存キー、同期の対象、KV、D1、定期ジョブは変えない

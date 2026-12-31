@@ -189,6 +189,17 @@ describe('useTrackingLedger', () => {
     expect(showTrackingToast).toHaveBeenCalledTimes(1)
   })
 
+  it('does not treat an exchange ticket count as possession input', () => {
+    localStorage.setItem(STORAGE_KEYS.POSSESSION, JSON.stringify({ '10115': 8, '100': 0 }))
+
+    const { result } = renderHook(() =>
+      useTrackingLedger({ materials, servantsById, itemsById })
+    )
+
+    expect(result.current.possession).toEqual({ '10115': 8, '100': 0 })
+    expect(result.current.hasPossessionInput).toBe(false)
+  })
+
   it('retains hasPossessionInput = true when possession transitions from positive to zero/empty', () => {
     localStorage.setItem(STORAGE_KEYS.POSSESSION, JSON.stringify({ '100': 10 }))
 

@@ -356,6 +356,23 @@ describe('allocateTickets', () => {
     expect(run({ a: 5, b: 5, c: 2 }, 3, ['a', 'b', 'c'])).toEqual([{ a: 1, b: 1, c: 1 }])
   })
 
+  it('券に戻した素材が後の割り当てでまた効くようになったら、余った券で割り当てる', () => {
+    const d = drops({
+      items: [item('a', 1), item('b', 2), item('c', 3)],
+      quests: [quest('Q', 20), quest('R', 10)],
+      drop_rates: [
+        { quest_id: 'Q', item_id: 'a', drop_rate: 1 },
+        { quest_id: 'Q', item_id: 'b', drop_rate: 1 },
+        { quest_id: 'Q', item_id: 'c', drop_rate: 0.25 },
+        { quest_id: 'R', item_id: 'a', drop_rate: 1 },
+      ],
+    })
+    const need = { a: 3, b: 4, c: 2 }
+    // c を2個もらって初めて、b をもらうたびに Q を1周減らせる
+    const [counts] = allocate(need, [{ count: 4, shortIds: ['a', 'b', 'c'] }], 'ap', d, ['Q', 'R'])
+    expect(counts).toEqual({ b: 2, c: 2 })
+  })
+
   it('乱数の不足数で、上限を守り、どのおすすめも周回を減らし、余った券を1枚足しても減らない', () => {
     let seed = 7
     const random = () => {

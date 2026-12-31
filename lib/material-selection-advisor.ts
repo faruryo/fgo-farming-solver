@@ -267,7 +267,11 @@ const TICKET_USE_COST = 1e-5
 /** LP の解の誤差。これ以下の個数は 0 とみなす。 */
 const COUNT_EPS = 1e-6
 
-type AllocatingTicket = TicketStock & { allocated: Map<string, number> }
+/** 余った券で1個もらうのは、総コストがこれより多く減るときだけ。戻す側の誤差(BYPRODUCT_EPS)より十分大きくする。 */
+const USEFUL_GAIN = 1e-3
+
+/** options は元の選択肢。shortIds からは、券に戻した素材を外していく。 */
+type AllocatingTicket = TicketStock & { options: string[]; allocated: Map<string, number> }
 
 /** 券を変数に足した LP を1回解き、各選択肢でもらう個数(連続解、COUNT_EPS より大きいもの)を返す。 */
 const solveTicketLp = (
@@ -336,13 +340,40 @@ const takeBackUseless = (
 }
 
 /**
+ * 余った券で1個もらうと総コストが最も減る素材を、1個割り当てる。減るものが無ければ false。
+ * 券に戻した素材は、後の割り当てでまた効くようになることがある。LP が解き損ねることもまれにある。
+ */
+const takeUseful = (
+  need: Map<string, number>,
+  tickets: AllocatingTicket[],
+  costOf: (need: Map<string, number>) => number,
+): boolean => {
+  const cost = costOf(need)
+  const [best] = tickets
+    .filter(({ count }) => count > 0)
+    .flatMap((ticket) =>
+      ticket.options.flatMap((shortId) => {
+        const left = (need.get(shortId) ?? 0) - 1
+        return left < 0 ? [] : [{ ticket, shortId, left, gain: cost - costOf(new Map(need).set(shortId, left)) }]
+      }),
+    )
+    .filter(({ gain }) => gain > USEFUL_GAIN)
+    .sort((a, b) => b.gain - a.gain)
+  if (!best) return false
+  best.ticket.allocated.set(best.shortId, (best.ticket.allocated.get(best.shortId) ?? 0) + 1)
+  best.ticket.count -= 1
+  need.set(best.shortId, best.left)
+  return true
+}
+
+/**
  * 持っている券をすべて同時に使うとき、総周回数(または総AP)が最も減る個数を求める。
  * tickets は期限の近い順に渡す。戻り値は tickets と同じ順で、短縮ID -> もらう個数。
  *
  * LP の解は小数になりうるので、整数の分を確定し、残りの不足と枚数で解き直すことを、
  * 割り当てるものが無くなるまで繰り返す。整数の分が無いときは端数の最も大きい1つを切り上げる。
  * 割り当てるものが無くなったら、効いていない分を券に戻して解き直す。
- * 最後の LP が何も割り当てないので、余った枚数では周回が減らないと言える。
+ * 最後に、余った券のどの選択肢をもらっても周回が減らないことを確かめてから返す。
  */
 export const allocateTickets = (
   drops: Drops,
@@ -354,15 +385,19 @@ export const allocateTickets = (
   const index = getDropsIndex(drops)
   const allowed = new Set(questIds)
   const need = new Map(Object.entries(fullNeed))
-  const stock: AllocatingTicket[] = tickets.map((ticket) => ({ ...ticket, allocated: new Map() }))
+  const stock: AllocatingTicket[] = tickets.map((ticket) => ({
+    ...ticket,
+    options: ticket.shortIds,
+    allocated: new Map(),
+  }))
 
   const costOf = (n: Map<string, number>) => continuousOptimalCost(drops, Object.fromEntries(n), questIds, mode)
 
-  // 1回ごとに券が1枚以上減るか、選択肢が1つ減るので、必ず終わる
+  // LP の割り当ては券を減らし、takeUseful は総コストを戻す側の誤差より大きく減らすので、必ず終わる
   for (;;) {
     const choices = solveTicketLp(index, need, stock, mode, allowed)
     if (choices.length === 0) {
-      if (takeBackUseless(need, stock, costOf)) continue
+      if (takeBackUseless(need, stock, costOf) || takeUseful(need, stock, costOf)) continue
       return stock.map(({ allocated }) => allocated)
     }
     const whole = choices

@@ -41,8 +41,12 @@ export interface UseTrackingLedgerReturn {
   ) => void
 }
 
-const hasNonZeroPossession = (p: Record<string, number | undefined>): boolean =>
-  Object.values(p).some((v) => typeof v === 'number' && v > 0)
+/** 交換券の枚数も同じ所持数に入るので、素材だけを見る。 */
+const hasNonZeroPossession = (
+  p: Record<string, number | undefined>,
+  itemsById: Record<string, MaterialCatalogItem>,
+): boolean =>
+  Object.entries(p).some(([id, v]) => Object.hasOwn(itemsById, id) && typeof v === 'number' && v > 0)
 
 const getItem = <T>(obj: Record<string, T>, key: string): T | undefined =>
   Reflect.get(obj, key)
@@ -179,9 +183,12 @@ const useTrackingStorage = () => {
   }
 }
 
-const usePossessionHistory = (possession: Record<string, number | undefined>): boolean => {
+const usePossessionHistory = (
+  possession: Record<string, number | undefined>,
+  itemsById: Record<string, MaterialCatalogItem>,
+): boolean => {
   const [hasHadPossession, setHasHadPossession] = useState(false)
-  const hasPossessionInput = hasHadPossession || hasNonZeroPossession(possession)
+  const hasPossessionInput = hasHadPossession || hasNonZeroPossession(possession, itemsById)
   if (!hasHadPossession && hasPossessionInput) {
     setHasHadPossession(true)
   }
@@ -263,7 +270,7 @@ export const useTrackingLedger = (
     possessionRef.current = possession
   }, [possession])
 
-  const hasPossessionInput = usePossessionHistory(possession)
+  const hasPossessionInput = usePossessionHistory(possession, itemsById)
 
   const { checkStartChange, applyStartChange } = useTrackingCallbacks({
     trackingMode,
