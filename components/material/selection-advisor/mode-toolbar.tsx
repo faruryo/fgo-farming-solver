@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -9,15 +10,13 @@ import type { DenominatorMode } from '../../../lib/material-selection-advisor'
 export const AdvisorToolbar = ({
   mode,
   purpose,
-  total,
   onModeChange,
-  onTotalChange,
+  children,
 }: {
   mode: DenominatorMode
   purpose: string
-  total: number
   onModeChange: (mode: DenominatorMode) => void
-  onTotalChange: (total: number) => void
+  children?: ReactNode
 }) => {
   const { t } = useTranslation('material')
   return (
@@ -46,18 +45,28 @@ export const AdvisorToolbar = ({
           </span>
         )}
       </div>
-      <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text2)' }}>
-        獲得可能総数
-        <Input
-          type="number"
-          min={0}
-          inputMode="numeric"
-          className="w-24"
-          value={total === 0 ? '' : total}
-          placeholder="0"
-          onChange={(e) => onTotalChange(Number(e.target.value))}
-        />
-      </label>
+      {children}
     </div>
   )
 }
+
+export const AdvisorTotalField = ({
+  total,
+  onTotalChange,
+}: {
+  total: number
+  onTotalChange: (total: number) => void
+}) => (
+  <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text2)' }}>
+    獲得可能総数
+    <Input
+      type="number"
+      min={0}
+      inputMode="numeric"
+      className="w-24"
+      value={total === 0 ? '' : total}
+      placeholder="0"
+      onChange={(e) => onTotalChange(Number(e.target.value))}
+    />
+  </label>
+)

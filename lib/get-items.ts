@@ -1,6 +1,7 @@
 import { Item } from '../interfaces/atlas-academy'
 import { orderBy } from '../utils/order-by'
 import { fetchJsonWithCache } from './cache'
+import { getUsableExchangeTickets } from './exchange-tickets'
 import { getUrl } from './get-url'
 
 const largeCategories: { [locale: string]: string[] } = {
@@ -38,25 +39,36 @@ const getCategory = (item: Item, locale: string): { largeCategory: string; categ
   return { largeCategory, category }
 }
 
-export const getItems = async (locale = 'ja') => {
-  const url = getUrl('nice_item', locale)
-  const targetTypes = ['qp', 'skillLvUp', 'tdLvUp']
-  const items = fetchJsonWithCache<Item[]>(url).then((items) =>
-    items
-      .filter((item) => targetTypes.includes(item.type))
-      .map((item) => {
-        const { id, name, icon, priority, type, background } = item
-        return {
-          id,
-          name,
-          icon,
-          priority,
-          type,
-          background,
-          ...getCategory(item, locale),
-        } as EnrichedItem
-      })
-      .sort(orderBy(({ priority }) => priority, 'asc'))
-  )
-  return items
+const targetTypes = ['qp', 'skillLvUp', 'tdLvUp']
+
+const toMaterialItems = (items: Item[], locale: string) =>
+  items
+    .filter((item) => targetTypes.includes(item.type))
+    .map((item) => {
+      const { id, name, icon, priority, type, background } = item
+      return {
+        id,
+        name,
+        icon,
+        priority,
+        type,
+        background,
+        ...getCategory(item, locale),
+      } as EnrichedItem
+    })
+    .sort(orderBy(({ priority }) => priority, 'asc'))
+
+const fetchNiceItems = (locale: string) =>
+  fetchJsonWithCache<Item[]>(getUrl('nice_item', locale))
+
+export const getItems = async (locale = 'ja') =>
+  toMaterialItems(await fetchNiceItems(locale), locale)
+
+/** 素材の一覧と、今使える交換券。約1.2MB の JSON を2回解析しないよう、1回の取得から両方を作る。 */
+export const getItemsWithExchangeTickets = async (locale = 'ja', now = new Date()) => {
+  const items = await fetchNiceItems(locale)
+  return {
+    items: toMaterialItems(items, locale),
+    tickets: getUsableExchangeTickets(items, now),
+  }
 }

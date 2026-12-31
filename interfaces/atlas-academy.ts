@@ -117,6 +117,12 @@ export type Item = {
   background: 'zero' | 'bronze' | 'silver' | 'gold' | 'questClearQPReward'
   priority: number
   dropPriority: number
+  /** 選択式の交換券（type が itemSelect）だけが持つ選択肢。 */
+  itemSelects?: { requireNum: number; gifts: { type: string; objectId: number; num: number }[] }[]
+  /** Unix 秒。 */
+  startedAt?: number
+  /** Unix 秒。 */
+  endedAt?: number
 }
 
 export type War = {
