@@ -61,6 +61,10 @@ export const STORAGE_KEYS = {
   /** 召喚で「ほしい」と印を付けたサーヴァント（ID → true）。召喚の期間だけ使う入力なので、端末だけに置く。 */
   GACHA_WANTED: 'gacha/wanted',
   LUCKY_BAG_SORT_MODE: 'luckyBag/sortMode',
+  /** 宝具を重ねたい順の比べ方（役割・バーサーカー・未入力の扱い） */
+  LUCKY_BAG_NP_VIEW: 'luckyBag/npView',
+  /** 「重ねなくていい」と印を付けたサーヴァント（ID → true） */
+  LUCKY_BAG_NP_SKIP: 'luckyBag/npSkip',
   FARMING_RESULT_DEFAULT_PUBLIC: 'farming/defaultPublic',
   FARMING_MAX_PODS: 'farming/maxPods',
 

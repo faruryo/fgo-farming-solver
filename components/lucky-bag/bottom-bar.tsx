@@ -7,6 +7,8 @@ type BottomBarProps = {
   canUndo: boolean
   stale: boolean
   wantedCount: number
+  /** 「ほしい」の数の代わりに、並びが古くなったことを文で出す */
+  staleNotice: boolean
   undoRef: React.RefObject<HTMLButtonElement | null>
   onUndo: () => void
   onResort: () => void
@@ -22,11 +24,15 @@ export const BottomBar = ({
   canUndo,
   stale,
   wantedCount,
+  staleNotice,
   undoRef,
   onUndo,
   onResort,
 }: BottomBarProps) => {
   const { t } = useTranslation('luckyBag')
+  let message = t('count-wanted', 'ほしい {{n}}騎', { n: wantedCount })
+  if (staleNotice) message = t('stale', '並びが古くなりました')
+  if (canUndo) message = t('cleared', 'すべて外しました')
   return (
     <div
       aria-live="polite"
@@ -34,11 +40,7 @@ export const BottomBar = ({
     >
       {(canUndo || stale) && (
         <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-[color:var(--navy)] py-1 pl-4 pr-1 text-[13px] text-white shadow-lg">
-          <span>
-            {canUndo
-              ? t('cleared', 'すべて外しました')
-              : t('count-wanted', 'ほしい {{n}}騎', { n: wantedCount })}
-          </span>
+          <span>{message}</span>
           {canUndo && (
             <button
               ref={undoRef}

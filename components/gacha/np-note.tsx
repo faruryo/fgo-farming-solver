@@ -1,0 +1,29 @@
+'use client'
+
+import React from 'react'
+import { useTranslation } from 'react-i18next'
+
+/** 比べ方の説明 */
+export const NpNote = () => {
+  const { t } = useTranslation('gacha')
+  const lines = [
+    t('method-power', '攻撃力 × 宝具の倍率 × カード × クラスの補正 × 相手への相性に、自分のスキル（強化後、Lv10）とクラススキルの強化を入れて比べています。'),
+    t('method-excluded-effects', '確率や条件（HP・場・相手）で変わる強化と、特定のクエストだけの強化は入れていません。'),
+    t('method-class-special', 'クラスへの特攻は、そのクラスの相手への威力に入れています。ほかの特攻は「特攻なら」として別に数えます。'),
+    t('method-margin', '差が3%より小さいときは、上がったと数えません。'),
+    t('method-mix', '「混成」は、七騎士それぞれへの相性の平均で比べています。'),
+    t('method-party', '味方からの強化、NPのためやすさ、耐久、イベントの特攻は入っていません。'),
+    t('method-lv', 'Lv が上限まで育っていない騎は、上限まで育てた場合の威力で比べています。'),
+    t('method-mid', '道中担当は、全体宝具を持ち、味方の宝具威力を2割以上上げるか、味方のNPを20%以上ためられる騎です。'),
+  ]
+  return (
+    <div className="border-t border-[color:var(--border)] pt-3 text-xs text-[color:var(--text2)]">
+      <b>{t('method-title', '威力の見方（目安）')}</b>
+      <ul className="list-disc pl-5">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}

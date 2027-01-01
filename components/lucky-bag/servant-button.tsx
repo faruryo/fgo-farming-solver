@@ -4,16 +4,10 @@ import React from 'react'
 import { Heart } from 'lucide-react'
 import Image from 'next/image'
 import { useTranslation } from 'react-i18next'
-import { classNames } from '../../lib/class-names'
 import { getClassIconUrl } from '../../lib/get-class-icon-url'
 import type { GachaServant } from '../../lib/lucky-bag'
 import { SERVANT_NP_LV_MAX } from '../../lib/servant-levels'
-
-const CLASS_NAMES_JA = new Map(Object.entries(classNames.ja))
-
-/** 知らないクラスは undefined（内部の英語名を画面に出さない） */
-export const classNameJa = (className: string | undefined) =>
-  CLASS_NAMES_JA.get(className ?? '')
+import { classNameJa } from '../gacha/np-labels'
 
 type ServantButtonProps = {
   servant: GachaServant

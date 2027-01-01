@@ -12,6 +12,7 @@ export const SYNCED_KEYS = [
   'event_data_json',
   'material_catalog_v1',
   'rarity_ap_tables',
+  'servant_np',
   'servants_list',
 ] as const
 

@@ -12,14 +12,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   LUCKY_BAG_SORT_MODES,
   type LuckyBagSortMode,
 } from '../../lib/lucky-bag'
-
-const ITEM_CLASS =
-  'h-11 px-3 rounded-none! focus-visible:-outline-offset-4 text-xs font-semibold text-[color:var(--text2)] hover:bg-[color:var(--accent)] data-[pressed]:bg-[color:var(--navy)] data-[pressed]:text-white aria-pressed:bg-[color:var(--navy)] aria-pressed:text-white'
+import { Segmented } from '../gacha/segmented'
 
 export const SortToggle = ({
   mode,
@@ -34,22 +31,12 @@ export const SortToggle = ({
       ? t('sort-np', '宝具を重ねたい順')
       : t('sort-unowned', '未所持が多い順')
   return (
-    <ToggleGroup
-      value={[mode]}
-      onValueChange={(values: string[]) => {
-        const next = LUCKY_BAG_SORT_MODES.find((m) => m === values[0])
-        if (next) onChange(next)
-      }}
-      spacing={0}
-      aria-label={t('sort-label', '並び順')}
-      className="overflow-hidden rounded-md bg-[color:var(--panel2)] shadow-[inset_0_0_0_1px_var(--gold-dim)]"
-    >
-      {LUCKY_BAG_SORT_MODES.map((m) => (
-        <ToggleGroupItem key={m} value={m} className={ITEM_CLASS}>
-          {label(m)}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+    <Segmented
+      label={t('sort-label', '並び順')}
+      value={mode}
+      options={LUCKY_BAG_SORT_MODES.map((m) => [m, label(m)] as const)}
+      onChange={onChange}
+    />
   )
 }
 

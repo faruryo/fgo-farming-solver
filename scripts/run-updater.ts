@@ -11,7 +11,7 @@
  *
  * ローカル検証: DRY_RUN=1 で KV 書き込みをスキップし、読み込みは
  * /tmp/adj2.json(all_drops_json)・/tmp/nwaa.json(nice_war_aaquests)が
- * あればそれを使う。servant_face_icons だけは KV の代わりに cache/servant-face-icons.json を
+ * あればそれを使う。servant_face_icons と servant_np は KV の代わりに cache/ の下の JSON を
  * 読み書きする。
  */
 import { fetchAndTransformData } from '../lib/master-data/update'
@@ -30,6 +30,8 @@ import { getUrl } from '../lib/get-url'
 import { runMaterialCatalogPhase } from '../lib/material-catalog-phase'
 import { runServantFaceIconsPhase } from '../lib/servant-face-icons/phase'
 import { SERVANT_FACE_ICONS_KEY, SERVANT_FACE_ICONS_LOCAL_PATH } from '../lib/servant-face-icons/face-icons'
+import { runServantNpPhase } from '../lib/servant-np/phase'
+import { SERVANT_NP_KEY, SERVANT_NP_LOCAL_PATH } from '../lib/servant-np/types'
 import { mkdir, writeFile } from 'node:fs/promises'
 
 const MASTER_DATA_KEY = 'all_drops_json'
@@ -40,9 +42,12 @@ const NICE_WAR_CACHE_KEY = 'nice_war_aaquests'
 const DRY_RUN = process.env.DRY_RUN === '1'
 dryRunLocalFiles[MASTER_DATA_KEY] = '/tmp/adj2.json'
 dryRunLocalFiles[NICE_WAR_CACHE_KEY] = '/tmp/nwaa.json'
-// 顔のアイコンの照合用のデータは、DRY_RUN では KV の代わりにローカルのファイル(repo の根から
-// の相対パス)を読み書きする。KV の値が無い dev server の /api/servant-face-icons がこれを読む
-Object.assign(dryRunLocalFiles, { [SERVANT_FACE_ICONS_KEY]: SERVANT_FACE_ICONS_LOCAL_PATH })
+// 顔のアイコンと宝具のデータは、DRY_RUN では KV の代わりにローカルのファイル(repo の根から
+// の相対パス)を読み書きする。KV の値が無い dev server の API がこれを読む
+Object.assign(dryRunLocalFiles, {
+  [SERVANT_FACE_ICONS_KEY]: SERVANT_FACE_ICONS_LOCAL_PATH,
+  [SERVANT_NP_KEY]: SERVANT_NP_LOCAL_PATH,
+})
 
 const putFaceIcons = async (key: string, value: string) => {
   if (!DRY_RUN) return kvPut(key, value)
@@ -50,6 +55,14 @@ const putFaceIcons = async (key: string, value: string) => {
   await mkdir('cache', { recursive: true })
   await writeFile('cache/servant-face-icons.json', value, 'utf8')
   console.log(`[dry-run] ${key} -> ${SERVANT_FACE_ICONS_LOCAL_PATH}`)
+}
+
+const putServantNp = async (key: string, value: string) => {
+  if (!DRY_RUN) return kvPut(key, value)
+  // SERVANT_NP_LOCAL_PATH と同じパス
+  await mkdir('cache', { recursive: true })
+  await writeFile('cache/servant-np.json', value, 'utf8')
+  console.log(`[dry-run] ${key} -> ${SERVANT_NP_LOCAL_PATH}`)
 }
 
 const niceWarCache: NiceWarCache = {
@@ -120,6 +133,16 @@ async function main() {
     servantUrl: getUrl('nice_servant', 'ja'),
   })
   failed ||= faceIcons.failed
+
+  // servant_np: 宝具を重ねる価値の判定用。nice_servant の条件付き取得の目印を自分で持つ。
+  const servantNp = await runServantNpPhase({
+    get: kvGet,
+    put: putServantNp,
+    servantUrl: getUrl('nice_servant', 'ja'),
+    relationUrl: getUrl('NiceClassRelation', 'ja'),
+    attackRateUrl: getUrl('NiceClassAttackRate', 'ja'),
+  })
+  failed ||= servantNp.failed
 
   // drops (all_drops_json)
   let dropsData: MasterData | null = null

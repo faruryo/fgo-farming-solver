@@ -7,10 +7,14 @@ import {
   luckyBagLabel,
   luckyBagServants,
   type Holdings,
+  type LuckyBagCount,
   type LuckyBagSortMode,
+  type NpRisers,
 } from '../../lib/lucky-bag'
 import type { DashboardGacha } from '../../lib/master-data/types'
+import { ServantRow } from '../gacha/servant-row'
 import { ServantButton } from './servant-button'
+import type { NpReady } from './use-np'
 
 type BagCardProps = {
   bag: DashboardGacha
@@ -18,27 +22,71 @@ type BagCardProps = {
   holdings: Holdings
   wanted: ReadonlySet<number>
   onToggle: (id: number) => void
+  /** 宝具の判定があるとき（宝具を重ねたい順で、データを読めた）だけ渡す */
+  np?: { board: NpReady; risers: NpRisers }
 }
 
-export const BagCard = ({
-  bag,
-  mode,
-  holdings,
-  wanted,
-  onToggle,
-}: BagCardProps) => {
+const Basis = ({ count, mode, judged }: { count: LuckyBagCount; mode: LuckyBagSortMode; judged: boolean }) => {
   const { t } = useTranslation('luckyBag')
-  const count = countLuckyBag(bag, holdings, wanted)
-  const basis =
-    mode === 'np'
-      ? t('count-stackable', '重ねられる {{total}}騎中{{n}}騎', {
-          total: count.total,
-          n: count.stackable,
-        })
-      : t('count-unowned', '未所持 {{total}}騎中{{n}}騎', {
-          total: count.total,
-          n: count.unowned,
-        })
+  if (judged) {
+    return (
+      <>
+        <span>
+          {t('count-up', 'top3 が上がる')}{' '}
+          <b className={`text-xl ${count.up > 0 ? 'text-[color:var(--green)]' : 'text-[color:var(--text3)]'}`}>
+            {count.up}
+          </b>{' '}
+          {t('count-up-total', '/ {{total}}騎', { total: count.total })}
+        </span>
+        {count.special > 0 && <span>{t('count-special', '特攻なら +{{n}}', { n: count.special })}</span>}
+      </>
+    )
+  }
+  return (
+    <span>
+      {mode === 'np'
+        ? t('count-stackable', '重ねられる {{total}}騎中{{n}}騎', { total: count.total, n: count.stackable })
+        : t('count-unowned', '未所持 {{total}}騎中{{n}}騎', { total: count.total, n: count.unowned })}
+    </span>
+  )
+}
+
+const NpRows = ({ bag, wanted, onToggle, np }: Pick<BagCardProps, 'bag' | 'wanted' | 'onToggle'> & { np: NpReady }) => (
+  <div>
+    {luckyBagServants(bag).map((servant) => (
+      <ServantRow
+        key={servant.id}
+        servant={servant}
+        judgement={np.judge(servant.id)}
+        npLv={np.holdings.get(servant.id)}
+        lv={new Map(Object.entries(np.levels)).get(String(servant.id))?.lv}
+        wanted={wanted.has(servant.id)}
+        skipped={np.skipped.has(servant.id)}
+        onToggleWanted={onToggle}
+        onToggleSkip={np.toggleSkip}
+      />
+    ))}
+  </div>
+)
+
+const Faces = ({ bag, holdings, wanted, onToggle }: Omit<BagCardProps, 'mode' | 'np'>) => (
+  <div className="grid grid-cols-[repeat(auto-fit,minmax(64px,1fr))] gap-2">
+    {luckyBagServants(bag).map((servant) => (
+      <ServantButton
+        key={servant.id}
+        servant={servant}
+        npLv={holdings.get(servant.id)}
+        wanted={wanted.has(servant.id)}
+        onToggle={onToggle}
+      />
+    ))}
+  </div>
+)
+
+export const BagCard = ({ mode, np, ...props }: BagCardProps) => {
+  const { t } = useTranslation('luckyBag')
+  const { bag, holdings, wanted, onToggle } = props
+  const count = countLuckyBag(bag, holdings, wanted, np?.risers)
   const highlight =
     count.wanted > 0
       ? 'border-[color:var(--gold2)] shadow-[0_0_0_2px_var(--gold2)]'
@@ -57,25 +105,19 @@ export const BagCard = ({
         </p>
       ) : (
         <>
-          <p className="flex flex-wrap gap-x-3 text-xs font-bold">
-            <span>{basis}</span>
+          <p className="flex flex-wrap items-baseline gap-x-3 text-xs font-bold">
+            <Basis count={count} mode={mode} judged={np !== undefined} />
             {count.wanted > 0 && (
               <span className="text-[color:var(--red)]">
                 {t('count-wanted', 'ほしい {{n}}騎', { n: count.wanted })}
               </span>
             )}
           </p>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(64px,1fr))] gap-2">
-            {luckyBagServants(bag).map((servant) => (
-              <ServantButton
-                key={servant.id}
-                servant={servant}
-                npLv={holdings.get(servant.id)}
-                wanted={wanted.has(servant.id)}
-                onToggle={onToggle}
-              />
-            ))}
-          </div>
+          {np ? (
+            <NpRows bag={bag} wanted={wanted} onToggle={onToggle} np={np.board} />
+          ) : (
+            <Faces {...props} />
+          )}
         </>
       )}
     </li>

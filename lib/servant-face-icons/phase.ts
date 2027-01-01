@@ -49,7 +49,7 @@ const fetchIcons = async (
   return results
 }
 
-const servantRequestHeaders = (etag: string | null | undefined): Headers => {
+export const servantRequestHeaders = (etag: string | null | undefined): Headers => {
   const headers = new Headers()
   // Atlas は weak ETag を If-None-Match に渡すと 304 を返さないことがある
   if (etag) headers.set('If-None-Match', etag.replace(/^W\//, ''))
