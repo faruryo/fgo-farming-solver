@@ -387,6 +387,27 @@ describe('福袋選び: はじめまして福袋', () => {
     expect(firstSection()).toHaveTextContent('未所持 2騎のうち、ほしい 1騎')
   })
 
+  it('クラスの無い古いデータでも、クラス名を省いて出し「その他」にまとめる', () => {
+    const old = (b: DashboardGacha): DashboardGacha => ({
+      ...b,
+      pickupServants: b.pickupServants.map((s) => ({
+        ...s,
+        className: undefined,
+      })),
+    })
+    serve([old(firstMeet([1])), old(bag(1, 'A', [1]))])
+    render(<LuckyBagPicker />)
+    expect(
+      within(firstSection()).getByRole('heading', { level: 3 }),
+    ).toHaveTextContent(/^その他 1騎$/)
+    for (const scope of [firstSection(), card('A')]) {
+      const button = within(scope).getByRole('button', {
+        name: '鯖1 未所持 ほしい',
+      })
+      expect(button.querySelectorAll('img')).toHaveLength(1)
+    }
+  })
+
   it('対象をすべて所持しているときは、新しいサーヴァントが来ないと出す', () => {
     own({ 1: 1 })
     serve([firstMeet([1])])

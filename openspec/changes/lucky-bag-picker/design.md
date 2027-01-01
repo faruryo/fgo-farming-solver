@@ -32,7 +32,7 @@
 `mapActiveGachas` が、取得済みの `basic_servant.json` からクラスを引いて `pickupServants` に任意項目 `className` を足す。画面で素材カタログと突き合わせる案は、スマホで大きいデータを読むことになるため採らない。更新前のデータには無いので、画面は無い場合にアイコンを出さない。
 
 ### D3: 所持と宝具Lv は読むだけにする
-所持は `useLocalStorage` を `lazyWrite` で直接読み、`disabled === false` を所持とみなす。`useChaldeaState` は使わない（Context を参照）。宝具Lv は `useServantLevels` を使う。
+所持は `useLocalStorage` を `lazyWrite` で直接読み、`disabled` が無いか false の数字キーを所持とみなす（データ管理の所持数と同じ数え方）。`useChaldeaState` は使わない（Context を参照）。宝具Lv は `useServantLevels` を使う。
 
 ### D4: 「ほしい」と並び順は端末だけに置く
 `gacha/wanted`（サーヴァント ID → `true` の表）と `luckyBag/sortMode` を足し、クラウド同期の対象にはしない。「ほしい」はサーヴァントに付く印で、あとで福袋以外の召喚にも使えるので、キーの名前を福袋に限らない。福袋の期間だけ使う入力で、イベントごとの入力と同じ扱いにする。同期に足す案は、大幅縮小の判定が見るキーが増えるため、要望が出るまで見送る。書き込みは前の値に重ねる関数形で行い、開いただけでは書かない。
