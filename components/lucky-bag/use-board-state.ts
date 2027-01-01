@@ -21,9 +21,11 @@ export const useShownOrder = (
   const [shown, setShown] = useState({ mode, ids: sortedIds })
   if (shown.mode !== mode) setShown({ mode, ids: sortedIds })
   const byId = new Map(bags.map((b) => [b.id, b]))
+  const shownBags = shown.ids.flatMap((id) => byId.get(id) ?? [])
   return {
-    shown: shown.ids.flatMap((id) => byId.get(id) ?? []),
-    stale: sortedIds.join() !== shown.ids.join(),
+    shown: shownBags,
+    // 終了して消えた福袋の分だけ違うときは、並びは変わっていない
+    stale: sortedIds.join() !== shownBags.map((b) => b.id).join(),
     resort: () => setShown({ mode, ids: sortedIds }),
   }
 }

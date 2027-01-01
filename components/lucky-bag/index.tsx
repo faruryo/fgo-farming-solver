@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDashboardMeta } from '../../hooks/use-dashboard-meta'
@@ -72,11 +72,15 @@ export const LuckyBagPicker = () => {
   const { t } = useTranslation('luckyBag')
   const { data, isLoading, error } = useDashboardMeta()
   const { loaded, ...store } = useLuckyBagStore()
-  const [now] = useState(() => Math.floor(Date.now() / 1000))
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
   const bags = useMemo(
     () =>
       (data?.gachas ?? []).filter(
-        (g) => isLuckyBag(g.name) && g.closedAt > now,
+        (g) => isLuckyBag(g.name) && g.closedAt * 1000 > now,
       ),
     [data, now],
   )

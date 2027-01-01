@@ -128,6 +128,19 @@ describe('福袋選び: ページの状態', () => {
     expect(order()).toEqual(['A', 'B'])
   })
 
+  it('開いたまま終了時刻を過ぎた福袋は消え、残りの順が同じなら「並べ直す」を出さない', () => {
+    vi.useFakeTimers({ now: NOW * 1000 })
+    serve([bag(1, 'A', [1], NOW + 30), bag(2, 'B', [2]), bag(3, 'C', [3])])
+    render(<LuckyBagPicker />)
+    expect(order()).toEqual(['A', 'B', 'C'])
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(order()).toEqual(['B', 'C'])
+    expect(screen.getByText(/開催中の福袋 2種/)).toBeInTheDocument()
+    expect(resortButton()).toBeNull()
+  })
+
   it('読み込み中は骨組みだけを出す', () => {
     meta.value = { data: null, isLoading: true, error: null }
     render(<LuckyBagPicker />)

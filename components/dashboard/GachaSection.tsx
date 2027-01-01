@@ -88,7 +88,11 @@ const LuckyBagCard: React.FC<{ bags: DashboardGacha[] }> = ({ bags }) => {
 
 export const GachaSection: React.FC<GachaSectionProps> = ({ gachas }) => {
   const { t } = useTranslation(['dashboard'])
-  const [now] = React.useState(() => Date.now())
+  const [now, setNow] = React.useState(() => Date.now())
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
 
   // 元データの更新は2時間ごとなので、終了した福袋が残る。福袋選びには出ないので、カードにも数えない
   const luckyBags = gachas.filter(g => isLuckyBag(g.name) && g.closedAt * 1000 > now)

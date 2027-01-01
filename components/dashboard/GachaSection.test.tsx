@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
 import { GachaSection } from './GachaSection'
 import type { DashboardGacha } from '../../lib/master-data/types'
 
@@ -33,6 +33,9 @@ describe('GachaSection', () => {
   beforeEach(() => {
     vi.setSystemTime(NOW * 1000)
   })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
   it('福袋を1枚にまとめ、いちばん早く終わる福袋の残り時間を出し、ほかの召喚は1種ずつ出す', () => {
     render(<GachaSection gachas={[PICKUP, BAG_A, BAG_B]} />)
@@ -53,6 +56,17 @@ describe('GachaSection', () => {
     expect(screen.getByText('福袋召喚 1種')).toBeTruthy()
     rerender(<GachaSection gachas={[ended]} />)
     expect(container.innerHTML).toBe('')
+  })
+
+  it('開いたまま終了時刻を過ぎた福袋は、数から外す', () => {
+    vi.useFakeTimers({ now: NOW * 1000 })
+    const ending = { ...gacha(5, '福袋召喚2027(蒼･補助宝具)', 0), closedAt: NOW + 30 }
+    render(<GachaSection gachas={[BAG_A, ending]} />)
+    expect(screen.getByText('福袋召喚 2種')).toBeTruthy()
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(screen.getByText('福袋召喚 1種')).toBeTruthy()
   })
 
   it('福袋が無ければ、まとめたカードを出さない', () => {
