@@ -1,3 +1,4 @@
+import type { ClassName } from '../../interfaces/atlas-academy'
 import type { IdRegistry } from './stable-ids'
 
 export interface Item {
@@ -307,7 +308,8 @@ export interface DashboardGacha {
   banner: string
   openedAt: number
   closedAt: number
-  pickupServants: { id: number; name: string; rarity: number; face: string }[]
+  /** className は旧 KV データと、サーヴァントの一覧に無い ID では付かない。 */
+  pickupServants: { id: number; name: string; rarity: number; face: string; className?: ClassName }[]
 }
 
 export interface RecentServant {

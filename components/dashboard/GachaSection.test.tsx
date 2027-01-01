@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { GachaSection } from './GachaSection'
+import type { DashboardGacha } from '../../lib/master-data/types'
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, fallback?: string, options?: { count?: number }) =>
+      (fallback ?? key).replace('{{count}}', String(options?.count)),
+  }),
+}))
+
+const NOW = 1798729200 // 2027-01-01 0:00 JST
+const DAY = 24 * 60 * 60
+
+const gacha = (id: number, name: string, days: number): DashboardGacha => ({
+  id,
+  name,
+  banner: `https://example.com/JP/${id}.png`,
+  openedAt: NOW,
+  closedAt: NOW + days * DAY,
+  pickupServants: [{ id: id * 10, name: `鯖${id}`, rarity: 5, face: 'https://example.com/f.png' }],
+})
+
+const PICKUP = gacha(1, '蒼崎橙子ピックアップ召喚', 5)
+const BAG_A = gacha(2, '福袋召喚2027(紅･全体宝具【壱】)', 14)
+const BAG_B = gacha(3, '2027年お正月はじめまして★5未召喚福袋召喚', 10)
+
+const hrefs = () => screen.queryAllByRole('link').map(a => a.getAttribute('href'))
+
+describe('GachaSection', () => {
+  beforeEach(() => {
+    vi.setSystemTime(NOW * 1000)
+  })
+
+  it('福袋を1枚にまとめ、いちばん早く終わる福袋の残り時間を出し、ほかの召喚は1種ずつ出す', () => {
+    render(<GachaSection gachas={[PICKUP, BAG_A, BAG_B]} />)
+    expect(screen.getByText('福袋召喚 2種')).toBeTruthy()
+    expect(screen.getByText('あと 10日 0時間')).toBeTruthy()
+    expect(screen.queryByText('あと 14日 0時間')).toBeNull()
+    expect(hrefs()).toEqual(['/lucky-bag', '/material#svt-10'])
+  })
+
+  it('福袋だけのときは1枚だけ出す', () => {
+    render(<GachaSection gachas={[BAG_A, BAG_B]} />)
+    expect(hrefs()).toEqual(['/lucky-bag'])
+  })
+
+  it('終了した福袋は数えず、ほかに召喚が無ければ何も出さない', () => {
+    const ended = gacha(4, '福袋召喚2027(白･補助宝具)', 0)
+    const { container, rerender } = render(<GachaSection gachas={[BAG_A, ended]} />)
+    expect(screen.getByText('福袋召喚 1種')).toBeTruthy()
+    rerender(<GachaSection gachas={[ended]} />)
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('福袋が無ければ、まとめたカードを出さない', () => {
+    render(<GachaSection gachas={[PICKUP]} />)
+    expect(hrefs()).toEqual(['/material#svt-10'])
+  })
+})

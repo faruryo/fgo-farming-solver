@@ -27,6 +27,7 @@ import {
   ListChecks,
   Target,
   HeartHandshake,
+  ShoppingBag,
   type LucideIcon,
 } from 'lucide-react'
 import NextLink from 'next/link'
@@ -115,6 +116,11 @@ export const menuGroups: MenuGroup[] = [
         href: '/events',
         icon: Gift,
         label: { ja: 'イベント', en: 'Events' },
+      },
+      {
+        href: '/lucky-bag',
+        icon: ShoppingBag,
+        label: { ja: '福袋選び', en: 'Lucky Bag Picker' },
       },
       {
         href: '/farming/history',

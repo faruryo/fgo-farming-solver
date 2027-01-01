@@ -133,6 +133,7 @@ const mapActiveGachas = (
           name: svt?.name || '',
           rarity: svt?.rarity || 5,
           face: `${staticOrigin}/JP/Faces/f_${svtId * 10}.png`,
+          className: svt?.className,
         }
       }),
     }))

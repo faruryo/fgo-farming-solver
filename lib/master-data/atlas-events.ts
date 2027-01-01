@@ -1,4 +1,5 @@
 import { origin, region } from '../../constants/atlasacademy'
+import type { ClassName } from '../../interfaces/atlas-academy'
 import type { Campaign, CampaignCalcType, PodFreePeriod } from './types'
 
 // Atlas は恒常コンテンツの終了時刻にこの番兵値を使う。
@@ -60,6 +61,7 @@ export interface BasicServantEntry {
   rarity: number
   collectionNo: number
   type: string
+  className?: ClassName
 }
 
 const readJson = async <T>(response: Response): Promise<T> => {

@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useTranslation } from 'react-i18next'
 import { DashboardGacha } from '../../lib/master-data/types'
 import { formatDuration } from '../../lib/format-duration'
+import { isLuckyBag } from '../../lib/lucky-bag'
 import { Link } from '../common/link'
 
 interface GachaSectionProps {
@@ -56,10 +57,44 @@ const GachaBanner: React.FC<{ image: DashboardGacha }> = ({ image }) => {
   )
 }
 
+/** 福袋は数十種が同時に開催されるので、1枚にまとめて福袋選びへつなぐ。 */
+const LuckyBagCard: React.FC<{ bags: DashboardGacha[] }> = ({ bags }) => {
+  const { t } = useTranslation(['dashboard'])
+  return (
+    <Link
+      href="/lucky-bag"
+      className="u-fgo-card rounded-md overflow-hidden flex flex-col"
+      style={{ background: 'var(--panel2)' }}
+    >
+      <div className="relative h-[120px]" style={{ background: 'var(--panel)' }}>
+        <GachaBanner image={bags[0]} />
+        <div className="absolute top-0 right-0 p-1">
+          <Badge className="text-[10px] bg-blue-700 text-white">
+            {formatDuration(Math.min(...bags.map(b => b.closedAt)))}
+          </Badge>
+        </div>
+      </div>
+      <div className="p-4 flex-1 flex flex-col gap-2">
+        <p className="font-bold" style={{ color: 'var(--navy)' }}>
+          {t('lucky-bag-card-title', '福袋召喚 {{count}}種', { count: bags.length })}
+        </p>
+        <p className="text-sm font-bold" style={{ color: 'var(--gold)' }}>
+          {t('lucky-bag-card-cta', 'どれを引くか選ぶ')} ›
+        </p>
+      </div>
+    </Link>
+  )
+}
+
 export const GachaSection: React.FC<GachaSectionProps> = ({ gachas }) => {
   const { t } = useTranslation(['dashboard'])
+  const [now] = React.useState(() => Date.now())
 
-  if (gachas.length === 0) return null
+  // 元データの更新は2時間ごとなので、終了した福袋が残る。福袋選びには出ないので、カードにも数えない
+  const luckyBags = gachas.filter(g => isLuckyBag(g.name) && g.closedAt * 1000 > now)
+  const otherGachas = gachas.filter(g => !isLuckyBag(g.name))
+
+  if (luckyBags.length + otherGachas.length === 0) return null
 
   return (
     <div className="flex flex-col gap-6">
@@ -69,7 +104,8 @@ export const GachaSection: React.FC<GachaSectionProps> = ({ gachas }) => {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {gachas.map(gacha => (
+        {luckyBags.length > 0 && <LuckyBagCard bags={luckyBags} />}
+        {otherGachas.map(gacha => (
           <div
             key={gacha.id}
             className="u-fgo-card rounded-md overflow-hidden flex flex-col"
@@ -78,7 +114,7 @@ export const GachaSection: React.FC<GachaSectionProps> = ({ gachas }) => {
             <div className="relative h-[120px]" style={{ background: 'var(--panel)' }}>
               <GachaBanner image={gacha} />
               <div className="absolute top-0 right-0 p-1">
-                <Badge className="text-[10px] bg-blue-500 text-white">{formatDuration(gacha.closedAt)}</Badge>
+                <Badge className="text-[10px] bg-blue-700 text-white">{formatDuration(gacha.closedAt)}</Badge>
               </div>
             </div>
 
