@@ -8,7 +8,7 @@ import { useNpView } from '../../hooks/use-np-view'
 import { useServantNp } from '../../hooks/use-servant-np'
 import type { DashboardGacha } from '../../lib/master-data/types'
 import { createNpRanking, hasUnenteredLowRarity } from '../../lib/np-top3'
-import { pickupTargets, type PickupMarks } from '../../lib/pickup-gacha'
+import { isLeftOut, pickupTargets, type PickupMarks } from '../../lib/pickup-gacha'
 import { Note } from '../lucky-bag/note'
 import { GachaLoading } from './gacha-loading'
 import { NpNote } from './np-note'
@@ -40,7 +40,7 @@ export const PickupSection = ({ gachas }: { gachas: DashboardGacha[] }) => {
   const { loaded, levels, marks, toggleWanted, toggleSkip, view, setView, data, ranking } = usePickupStore()
   if (!loaded) return <GachaLoading />
   const { holdings } = marks
-  const candidateIds = [...new Set(gachas.flatMap(pickupTargets).map(s => s.id))].filter(id => !marks.skipped.has(id))
+  const candidateIds = [...new Set(gachas.flatMap(pickupTargets).map(s => s.id))].filter(id => !isLeftOut(id, marks))
 
   return (
     <div className="flex flex-col gap-4">

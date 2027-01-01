@@ -185,11 +185,9 @@ const createRankTable = (
     const next = power(member, member.npLv + 1, role, enemy, target)
     if (next === 0) return null
     const others = table(role, enemy, target).filter(m => m.id !== member.id)
+    const now = power(member, member.npLv, role, enemy, target)
     // 未所持は引く前の順位が無いので、3位以内に入れば上がったと数える
-    const before =
-      member.npLv === 0
-        ? Infinity
-        : 1 + others.filter(m => m.power > power(member, member.npLv, role, enemy, target)).length
+    const before = member.npLv === 0 ? Infinity : 1 + others.filter(m => m.power > now).length
     const after = Math.min(before, 1 + others.filter(m => m.power * MARGIN > next).length)
     return { before, after, above: others.slice(0, after - 1) }
   }
@@ -278,14 +276,22 @@ export const createNpRanking = (
     return member ? judgeMember(member) : { kind: 'noData' }
   }
 
+  const judge = (id: number): NpJudgement => {
+    if (!holdings.has(id)) return { kind: 'unowned', drawn: judgeDrawn(id) }
+    const member = members.get(id)
+    if (!member) return { kind: 'noData' }
+    const judgement = judgeMember(member)
+    return member.assumed ? { ...judgement, assumedNpLv: member.npLv } : judgement
+  }
+  const judged = new Map<number, NpJudgement>()
+
   return {
     top: (role, enemy) => ranks.table(role, enemy).slice(0, TOP),
+    // 印を付けるたびに判定し直さないように、1騎ずつ覚えておく
     judge: id => {
-      if (!holdings.has(id)) return { kind: 'unowned', drawn: judgeDrawn(id) }
-      const member = members.get(id)
-      if (!member) return { kind: 'noData' }
-      const judgement = judgeMember(member)
-      return member.assumed ? { ...judgement, assumedNpLv: member.npLv } : judgement
+      const result = judged.get(id) ?? judge(id)
+      judged.set(id, result)
+      return result
     },
     countRisers: (ids, role, enemy, drawn = false) =>
       [...new Set(ids)].filter(id => {

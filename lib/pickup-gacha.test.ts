@@ -72,12 +72,11 @@ describe('countPickup', () => {
     expect(countPickup(target, hand, judge)).toEqual({ total: 5, wanted: 1, up: 2, special: 1, unowned: 3 })
   })
 
-  it('重ねなくていい印の騎は、上がる数と特攻の数に入れない', () => {
-    expect(countPickup(target, marks({ skipped: new Set([10, 20]) }), judge)).toMatchObject({
-      total: 5,
-      up: 1,
-      special: 0,
-    })
+  it.each([
+    ['所持している騎は、上がる数と特攻の数に入れない', new Map([[10, 1], [20, 1]]), { up: 1, special: 0 }],
+    ['未所持の騎に残っている印は使わない', new Map(), { up: 2, special: 1 }],
+  ])('重ねなくていい印の、%s', (_, holdings, expected) => {
+    expect(countPickup(target, marks({ holdings, skipped: new Set([10, 20]) }), judge)).toMatchObject({ total: 5, ...expected })
   })
 })
 

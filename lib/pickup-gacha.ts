@@ -26,17 +26,22 @@ export type PickupMarks = {
   skipped: ReadonlySet<number>
 }
 
+/** 「重ねなくていい」で数から外す騎。印は持っている騎に付けるものなので、未所持に戻した騎の印は使わない */
+export const isLeftOut = (id: number, { holdings, skipped }: PickupMarks): boolean =>
+  holdings.has(id) && skipped.has(id)
+
 export type PickupCount = { total: number; wanted: number; up: number; special: number; unowned: number }
 
 /** judge が null は、宝具のデータが読めないとき */
 export const countPickup = (
   gacha: DashboardGacha,
-  { holdings, wanted, skipped }: PickupMarks,
+  marks: PickupMarks,
   judge: NpRanking['judge'] | null,
 ): PickupCount => {
+  const { holdings, wanted } = marks
   const targets = pickupTargets(gacha)
   const kinds = targets
-    .filter(s => !skipped.has(s.id))
+    .filter(s => !isLeftOut(s.id, marks))
     .map(s => {
       const result = judge?.(s.id)
       return result?.kind === 'unowned' ? result.drawn?.kind : result?.kind

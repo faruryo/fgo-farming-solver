@@ -90,6 +90,12 @@ describe('未所持の騎を引いたときの判定', () => {
     expect(drawn(judge(11, new Map()))).toMatchObject({ kind: 'up', rises: [{ top: 1 }] })
   })
 
+  it('同じ騎の判定は作り直さない', () => {
+    const ranking = createNpRanking(data, HAND, {}, DEFAULT_NP_VIEW)
+    expect(ranking.judge(10)).toBe(ranking.judge(10))
+    expect(ranking.judge(1)).toBe(ranking.judge(1))
+  })
+
   it('宝具のデータが無ければ noData', () => {
     expect(judge(99)).toEqual({ kind: 'unowned', drawn: { kind: 'noData' } })
   })

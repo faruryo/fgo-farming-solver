@@ -174,6 +174,13 @@ describe('ガチャおすすめ: ピックアップ召喚', () => {
     expect(screen.getByText('top3 が上がる 0 / 1騎')).toBeTruthy()
   })
 
+  it('所持していたときの「重ねなくていい」が残っていても、未所持なら引いて上がる数に入れる', () => {
+    localStorage.setItem(STORAGE_KEYS.LUCKY_BAG_NP_SKIP, JSON.stringify({ 10: true }))
+    open([UP])
+    expect(card('高い 召喚').textContent).toContain('top3 が上がる 1 / 1騎')
+    expect(screen.getAllByText('引くと上がる対象：1騎').length).toBeGreaterThan(0)
+  })
+
   it('宝具のデータが無いときは、未所持の割合で並べて、そう書く', () => {
     io.np = null
     open([STACK, UP, LOW])

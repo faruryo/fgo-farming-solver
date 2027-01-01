@@ -26,25 +26,13 @@ export type NpReady = NpInput & {
 /** 宝具を重ねたい順のときの状態。読み込み中と、データを読めないときは判定を持たない */
 export type NpBoard = NpReady | (NpInput & { status: 'loading' | 'failed' })
 
-/** 印を付けるたびに判定し直さないように、1騎ずつ覚えておく */
-const cachedJudge = (ranking: NpRanking) => {
-  const cache = new Map<number, NpJudgement>()
-  return (id: number): NpJudgement => {
-    const known = cache.get(id)
-    if (known) return known
-    const judgement = ranking.judge(id)
-    cache.set(id, judgement)
-    return judgement
-  }
-}
-
 export const useNpBoard = (enabled: boolean, input: NpInput): NpBoard | null => {
   const { data, status } = useServantNp(enabled)
   const { holdings, levels, view } = input
   const computed = useMemo(() => {
     if (!enabled || !data) return null
     const ranking = createNpRanking(data, holdings, levels, view)
-    return { ranking, judge: cachedJudge(ranking), hasUnentered: hasUnenteredLowRarity(data, holdings) }
+    return { ranking, judge: ranking.judge, hasUnentered: hasUnenteredLowRarity(data, holdings) }
   }, [enabled, data, holdings, levels, view])
   if (!enabled) return null
   if (computed) return { ...input, ...computed, status: 'ready' }
