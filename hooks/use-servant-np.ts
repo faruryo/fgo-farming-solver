@@ -34,6 +34,8 @@ export const useServantNp = (enabled: boolean): { data: ServantNpData | null; st
       })
     return () => {
       cancelled = true
+      // 次に取りに行くときは、失敗の表示から始めない
+      setFailed(false)
     }
   }, [enabled, data])
 

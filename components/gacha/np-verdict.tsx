@@ -40,8 +40,11 @@ const RiseLine = ({ rise }: { rise: NpRise }) => {
         t('rise-any', 'どのクラスの敵でも')
       ) : (
         <>
-          {rise.enemies.map((enemy) => (
-            <EnemyMark key={enemy} enemy={enemy} alt={enemyName(enemy)} size={17} />
+          {rise.enemies.map((enemy, i) => (
+            <React.Fragment key={enemy}>
+              {i > 0 && <span className="sr-only">、</span>}
+              <EnemyMark enemy={enemy} alt={enemyName(enemy)} size={17} />
+            </React.Fragment>
           ))}
           {t('rise-enemies', 'の敵で')}
         </>
@@ -74,13 +77,15 @@ const SpecialLines = ({ specials }: { specials: NpSpecialRise[] }) => {
 const LowLine = ({ best, drawn }: { best: Attack['best']; drawn?: boolean }) => {
   const { t } = useTranslation('gacha')
   const roleName = useRoleName()
+  const enemyName = useEnemyName()
   const className = useClassName()
   if (!best) return <VerdictLine>{t('verdict-no-role', 'この役割の宝具ではありません。')}</VerdictLine>
+  const where = { role: roleName(best.role), enemy: enemyName(best.enemy) }
   if (best.after <= 3) {
     return (
       <VerdictLine>
-        {t('verdict-already', 'もう{{role}}の{{rank}}位。重ねても順位は変わりません。', {
-          role: roleName(best.role),
+        {t('verdict-already', 'もう{{role}}の{{rank}}位（相手は{{enemy}}）。重ねても順位は変わりません。', {
+          ...where,
           rank: best.before,
         })}
       </VerdictLine>
@@ -96,8 +101,8 @@ const LowLine = ({ best, drawn }: { best: Attack['best']; drawn?: boolean }) => 
   return (
     <VerdictLine>
       {drawn
-        ? t('verdict-drawn-low', '引いて宝具1でも、いちばん良い相手で{{rank}}位。', { rank: best.after })
-        : t('verdict-low', '重ねても、いちばん良い相手で{{rank}}位。', { rank: best.after })}
+        ? t('verdict-drawn-low', '引いて宝具1でも、最高で{{rank}}位（{{role}}、相手は{{enemy}}）。', { ...where, rank: best.after })
+        : t('verdict-low', '重ねても、最高で{{rank}}位（{{role}}、相手は{{enemy}}）。', { ...where, rank: best.after })}
       <br />
       {t('verdict-above', '上：')}
       {names.join('、')}

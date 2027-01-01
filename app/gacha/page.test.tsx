@@ -144,7 +144,7 @@ describe('ガチャおすすめ: ピックアップ召喚', () => {
   it('未所持の騎は「引いて」の文にし、手持ちの top3 も引いて上がる分を数える', () => {
     open([LOW, UP])
     expect(within(card('高い 召喚')).getByText('引いて宝具1なら')).toBeTruthy()
-    expect(within(card('低い召喚')).getByText(/引いて宝具1でも、いちばん良い相手で5位。/)).toBeTruthy()
+    expect(within(card('低い召喚')).getByText(/引いて宝具1でも、最高で5位/)).toBeTruthy()
     const panel = within(screen.getByRole('region', { name: '手持ちの top3' }))
     expect(panel.getByText('引くと上がる対象：1騎')).toBeTruthy()
   })

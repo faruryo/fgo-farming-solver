@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 export const NpNote = () => {
   const { t } = useTranslation('gacha')
   const lines = [
-    t('method-power', '攻撃力 × 宝具の倍率 × カード × クラスの補正 × 相手への相性に、自分のスキル（強化後、Lv10）とクラススキルの強化を入れて比べています。'),
+    t('method-power', '攻撃力 × 宝具の倍率 × カード × クラスの補正 × 相手への相性に、自分のスキル（強化後、Lv10）とクラススキル、宝具の攻撃の前に掛かる強化を入れて比べています。'),
     t('method-excluded-effects', '確率や条件（HP・場・相手）で変わる強化と、特定のクエストだけの強化は入れていません。'),
     t('method-class-special', 'クラスへの特攻は、そのクラスの相手への威力に入れています。ほかの特攻は「特攻なら」として別に数えます。'),
     t('method-margin', '差が3%より小さいときは、上がったと数えません。'),

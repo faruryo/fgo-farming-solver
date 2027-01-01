@@ -33,7 +33,9 @@ export const NpHead = ({ np, targetIds }: NpHeadProps) => {
   const { t } = useTranslation('luckyBag')
   const ready = np.status === 'ready' ? np : null
   const lowUnentered = ready?.hasUnentered ?? false
-  const unentered = lowUnentered || targetIds.some((id) => np.holdings.get(id) === null)
+  // 順位を比べるときは、福袋の対象でない手持ちの宝具Lv も結果に効く
+  const countedIds = ready ? [...np.holdings.keys()] : targetIds
+  const unentered = countedIds.some((id) => np.holdings.get(id) === null)
   return (
     <>
       {np.status === 'failed' && (

@@ -85,6 +85,7 @@ export const Top3Panel = ({ ranking, view, candidateIds, drawn }: Top3PanelProps
             key={e}
             type="button"
             aria-pressed={e === enemy}
+            title={enemyName(e)}
             aria-label={e === 'mix' ? t('enemy-mix-label', '七騎士が混ざる敵') : t('enemy-button', '{{name}}の敵', { name: enemyName(e) })}
             onClick={() => setEnemy(e)}
             className="flex size-11 cursor-pointer items-center justify-center rounded-lg border border-transparent aria-pressed:border-[color:var(--navy)] aria-pressed:bg-[#e3e8f4]"
