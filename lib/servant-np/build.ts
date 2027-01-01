@@ -131,7 +131,8 @@ const isTransform = (s: NpSourceSkill): boolean => s.functions.some(f => f.funcT
 /**
  * その宝具に掛かるスキル。姿と宝具が変わる騎は、同じ枠に形態ごとのスキルを持つ。
  * 姿を変えるものは変わった後の宝具に、変えないものは同じ形態の宝具に掛かる。
- * shortcut: 形態は2つで、そのスキルに強化が無いものとする。3つ目の形態か強化が出たら、形態の番号を元データから読む
+ * shortcut: 形態は2つで、スキルと宝具が同じ順に並び、そのスキルに強化が無いものとする。3つ目の形態か強化が出たら、形態の番号を元データから読む。
+ * 特攻は宝具ごとに分けて持たない（該当の騎に特攻は無い）。形態で特攻が違う騎が出たら、attacks の側に持たせる
  */
 const skillsFor = (servant: NpSourceServant, phantasm: NpSourcePhantasm): NpSourceSkill[] => {
   const num = servant.skills.find(s => isTransform(s))?.num
