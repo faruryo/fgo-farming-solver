@@ -102,7 +102,12 @@ const resortButton = () => screen.queryByRole('button', { name: '並べ直す' }
 const firstSection = () =>
   screen.getByRole('region', { name: 'はじめまして★5未召喚福袋召喚' })
 
+/** 宝具のデータが無い環境（/api/servant-np が 503）。データがあるときは np.test.tsx で確かめる */
+const npFailed = () =>
+  screen.findByText(/宝具のデータを読み込めないので、重ねられる騎の数で並べています。/)
+
 beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })))
   localStorage.clear()
   vi.setSystemTime(NOW * 1000)
   Element.prototype.scrollIntoView = vi.fn()
@@ -110,6 +115,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
 })
 
 describe('福袋選び: ページの状態', () => {
@@ -229,28 +235,32 @@ describe('福袋選び: 手持ちと騎数', () => {
     expect(a.textContent).not.toMatch(/[%％]/)
   })
 
-  it('宝具を重ねたい順では「重ねられる」騎数を出し、並びも切り替えて保存する', () => {
+  it('宝具のデータを読めなければ「重ねられる」騎数で並べ、並びも切り替えて保存する', async () => {
     own({ 4: 1, 5: 3, 6: 5 })
     serve([bag(1, 'A', [1, 2, 3]), bag(2, 'B', [4, 5, 6])])
     render(<LuckyBagPicker />)
     expect(order()).toEqual(['A', 'B'])
     fireEvent.click(screen.getByRole('button', { name: '宝具を重ねたい順' }))
+    await npFailed()
     expect(order()).toEqual(['B', 'A'])
+    expect(face(card('B'), 5)).toHaveAccessibleName('鯖5（セイバー）宝具3 ほしい')
     expect(card('B')).toHaveTextContent('重ねられる 3騎中2騎')
     expect(stored(STORAGE_KEYS.LUCKY_BAG_SORT_MODE)).toBe('np')
     expect(screen.queryByText(/宝具Lv が未入力/)).toBeNull()
   })
 
-  it('宝具を重ねたい順で宝具Lv が未入力の所持がいれば、その旨を出す', () => {
+  it('宝具を重ねたい順で宝具Lv が未入力の所持がいれば、その旨を出す', async () => {
     own({ 1: null })
     store(STORAGE_KEYS.LUCKY_BAG_SORT_MODE, 'np')
     serve([bag(1, 'A', [1])])
     render(<LuckyBagPicker />)
+    await npFailed()
     expect(
-      screen.getByText(
-        /宝具Lv が未入力の所持サーヴァントは、重ねられるものとして数えています。/,
-      ),
+      screen.getByText(/宝具Lv が未入力の所持サーヴァントは、宝具1とみなしています。/),
     ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: '育成素材計算機で宝具Lv を入れる' }),
+    ).toHaveAttribute('href', '/material')
   })
 })
 
@@ -296,7 +306,7 @@ describe('福袋選び: ほしいと並べ直し', () => {
     expect(resortButton()).toBeNull()
   })
 
-  it('別のタブで並び順を変えたら、その順に並べ直す', () => {
+  it('別のタブで並び順を変えたら、その順に並べ直す', async () => {
     own({ 4: 1, 5: 1 })
     bags()
     render(<LuckyBagPicker />)
@@ -307,6 +317,7 @@ describe('福袋選び: ほしいと並べ直し', () => {
         new StorageEvent('storage', { key: STORAGE_KEYS.LUCKY_BAG_SORT_MODE }),
       )
     })
+    await npFailed()
     expect(order()).toEqual(['B', 'A'])
     expect(resortButton()).toBeNull()
   })

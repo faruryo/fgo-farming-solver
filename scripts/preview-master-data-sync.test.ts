@@ -100,6 +100,7 @@ describe('planKeys', () => {
       { key: 'dashboard_meta', reason: 'unchanged' },
       { key: 'material_catalog_v1', reason: 'missing in production' },
       { key: 'rarity_ap_tables', reason: 'missing in production' },
+      { key: 'servant_np', reason: 'missing in production' },
       { key: 'servants_list', reason: 'missing in production' },
     ])
   })

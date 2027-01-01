@@ -5,7 +5,9 @@ import {
   groupByClass,
   isFirstMeetBag,
   isLuckyBag,
+  isQuietBag,
   luckyBagLabel,
+  npRisers,
   readHoldings,
   sortLuckyBags,
   type Holdings,
@@ -64,7 +66,7 @@ describe('countLuckyBag', () => {
   it('所持・宝具Lv・印ごとの騎数を数える', () => {
     const holdings = holdingsOf([[2, 5], [3, 1], [4, null]])
     expect(countLuckyBag(bag(1, [1, 2, 3, 4]), holdings, new Set([1, 2, 99]))).toEqual({
-      total: 4, wanted: 2, unowned: 1, stackable: 2, maxNp: 1,
+      total: 4, wanted: 2, unowned: 1, stackable: 2, maxNp: 1, up: 0, special: 0,
     })
   })
 
@@ -99,6 +101,44 @@ describe('sortLuckyBags', () => {
     const bags = [EMPTY, A]
     sortLuckyBags(bags, 'unowned', holdingsOf(), NONE)
     expect(bags).toEqual([EMPTY, A])
+  })
+})
+
+describe('宝具の判定があるときの並びと折りたたみ', () => {
+  const A = bag(1, [1, 2, 3])
+  const B = bag(2, [4, 5, 6])
+
+  it.each<[string, number[], number[], number[], [number, number | null][], number[]]>([
+    ['top3 が上がる騎の割合が高い福袋が先', [4, 5], [1, 2, 3], [], [], [2, 1]],
+    ['「ほしい」は top3 が上がる騎より先', [4, 5], [], [1], [], [1, 2]],
+    ['上がる騎が同じなら、特攻の騎の割合が高い福袋が先', [1, 4], [5], [], [], [2, 1]],
+    ['特攻も同じなら、未所持の割合が高い福袋が先', [], [], [], [[1, 1]], [2, 1]],
+    ['重ねられる数は使わない', [], [], [], [[1, 5], [2, 5], [3, 5], [4, 1], [5, 1], [6, 1]], [1, 2]],
+  ])('%s', (_, up, special, wanted, holdings, expected) => {
+    const risers = { up: new Set(up), special: new Set(special) }
+    expect(sortLuckyBags([A, B], 'np', holdingsOf(holdings), new Set(wanted), risers).map(b => b.id)).toEqual(expected)
+  })
+
+  it('未所持が多い順は、宝具の判定を使わない', () => {
+    const risers = { up: new Set([4]), special: new Set<number>() }
+    expect(sortLuckyBags([A, B], 'unowned', holdingsOf(), NONE, risers).map(b => b.id)).toEqual([1, 2])
+  })
+
+  it.each<[string, number[], number[], number[], number[], boolean]>([
+    ['ほしいも上がる騎もいなければ折りたたむ', [1, 2], [], [], [], true],
+    ['特攻だけの福袋も折りたたむ', [1, 2], [], [1], [], true],
+    ['上がる騎がいれば折りたたまない', [1, 2], [1], [], [], false],
+    ['ほしいがいれば折りたたまない', [1, 2], [], [], [2], false],
+    ['対象がまだ分からない福袋は折りたたまない', [], [], [], [], false],
+  ])('%s', (_, ids, up, special, wanted, quiet) => {
+    const count = countLuckyBag(bag(1, ids), holdingsOf(), new Set(wanted), { up: new Set(up), special: new Set(special) })
+    expect(isQuietBag(count)).toBe(quiet)
+  })
+
+  it('「重ねなくていい」の騎は、上がる数と特攻の数に入れない', () => {
+    const kinds = new Map([[1, 'up'], [2, 'up'], [3, 'special'], [4, 'special'], [5, 'low']])
+    const risers = npRisers([1, 2, 3, 4, 5], id => ({ kind: kinds.get(id) ?? '' }), new Set([2, 3]))
+    expect([[...risers.up], [...risers.special]]).toEqual([[1], [4]])
   })
 })
 

@@ -2,7 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { isCloudSyncKey, STORAGE_KEYS } from '../lib/constants/storage-keys'
-import { useGachaWanted } from './use-gacha-wanted'
+import { useGachaWanted, useNpSkip } from './use-gacha-wanted'
 
 const KEY = STORAGE_KEYS.GACHA_WANTED
 const stored = (): unknown => JSON.parse(localStorage.getItem(KEY) ?? 'null')
@@ -51,8 +51,25 @@ describe('useGachaWanted', () => {
     expect([...result.current.wanted]).toEqual(raw.includes('"2":true') ? [2] : [])
   })
 
+  it('「ほしい」と「重ねなくていい」は、片方を付けるともう片方を外す', async () => {
+    const result = renderHook(() => ({ ...useGachaWanted(), ...useNpSkip() })).result
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    const marks = () => [[...result.current.wanted], [...result.current.skipped]]
+    act(() => result.current.setWanted([1, 2], true))
+    expect(localStorage.getItem(STORAGE_KEYS.LUCKY_BAG_NP_SKIP)).toBeNull()
+    act(() => result.current.setSkipped([1], true))
+    expect(marks()).toEqual([[2], [1]])
+    act(() => result.current.setWanted([1], true))
+    expect(marks()).toEqual([[1, 2], []])
+    expect(stored()).toEqual({ 1: true, 2: true })
+    act(() => result.current.setSkipped([2], false))
+    expect(marks()).toEqual([[1, 2], []])
+  })
+
   it('印と並び順はクラウド同期の対象にしない', () => {
     expect(isCloudSyncKey(KEY)).toBe(false)
     expect(isCloudSyncKey(STORAGE_KEYS.LUCKY_BAG_SORT_MODE)).toBe(false)
+    expect(isCloudSyncKey(STORAGE_KEYS.LUCKY_BAG_NP_VIEW)).toBe(false)
+    expect(isCloudSyncKey(STORAGE_KEYS.LUCKY_BAG_NP_SKIP)).toBe(false)
   })
 })

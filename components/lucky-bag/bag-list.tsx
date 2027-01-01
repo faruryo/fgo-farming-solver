@@ -2,17 +2,21 @@
 
 import React, { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   luckyBagServants,
+  npRisers,
   type Holdings,
   type LuckyBagSortMode,
 } from '../../lib/lucky-bag'
 import type { DashboardGacha } from '../../lib/master-data/types'
 import { BagCard } from './bag-card'
 import { BottomBar } from './bottom-bar'
-import { Note } from './note'
+import { NpNote } from '../gacha/np-note'
+import { NpHead } from './np-head'
 import { ClearWantedButton, SortToggle } from './toolbar'
 import { useShownOrder, type useWantedMarks } from './use-board-state'
+import type { NpBoard } from './use-np'
 
 type BagListProps = {
   bags: DashboardGacha[]
@@ -21,22 +25,22 @@ type BagListProps = {
   marks: ReturnType<typeof useWantedMarks>
   sortMode: LuckyBagSortMode
   setSortMode: (mode: LuckyBagSortMode) => void
+  /** 宝具を重ねたい順でなければ null */
+  np: NpBoard | null
 }
 
 type ListHeaderProps = {
   title: string
-  headingRef: React.RefObject<HTMLHeadingElement | null>
+  headingRef?: React.RefObject<HTMLHeadingElement | null>
   children: React.ReactNode
 }
+
+const HEADING_CLASS = 'scroll-mt-2 text-[15px] font-bold text-[color:var(--navy)]'
 
 /** 印の有無でボタンが出入りしても下の一覧が動かないよう、行の高さを先に取る */
 const ListHeader = ({ title, headingRef, children }: ListHeaderProps) => (
   <div className="flex min-h-11 items-center justify-between gap-2">
-    <h3
-      ref={headingRef}
-      tabIndex={-1}
-      className="scroll-mt-2 text-[15px] font-bold text-[color:var(--navy)]"
-    >
+    <h3 ref={headingRef} tabIndex={-1} className={HEADING_CLASS}>
       {title}
     </h3>
     {children}
@@ -55,34 +59,59 @@ const BagGrid = ({ bags, ...props }: BagGridProps) => (
   </ul>
 )
 
-const UnenteredNpNote = ({
-  bags,
-  holdings,
-}: Pick<BagListProps, 'bags' | 'holdings'>) => {
+const GridSkeleton = () => {
   const { t } = useTranslation('luckyBag')
-  const servants = bags.flatMap(luckyBagServants)
-  if (!servants.some((s) => holdings.get(s.id) === null)) return null
   return (
-    <Note
-      text={t(
-        'np-unentered',
-        '宝具Lv が未入力の所持サーヴァントは、重ねられるものとして数えています。',
-      )}
-      linkLabel={t('np-unentered-link', '育成素材計算機で宝具Lv を入れる')}
-    />
+    <div role="status" aria-label={t('loading', '読み込み中')} className="flex flex-col gap-3">
+      <Skeleton className="h-40 w-full" />
+      <Skeleton className="h-40 w-full" />
+    </div>
   )
 }
 
-export const BagList = ({
-  bags,
-  holdings,
-  wanted,
-  marks,
-  sortMode,
-  setSortMode,
-}: BagListProps) => {
+/** 並びと折りたたみ。宝具の判定があれば、それで数える */
+const useBagOrder = ({ bags, sortMode, holdings, wanted, np }: Omit<BagListProps, 'marks' | 'setSortMode'>) => {
+  const targetIds = [...new Set(bags.flatMap(luckyBagServants).map((s) => s.id))]
+  const ready = np?.status === 'ready' ? np : null
+  const risers = ready ? npRisers(targetIds, ready.judge, ready.skipped) : undefined
+  const viewKey = ready
+    ? [ready.view.role, ready.view.berserker, ready.view.unentered].join()
+    : (np?.status ?? '')
+  const order = useShownOrder(bags, sortMode, holdings, wanted, { key: viewKey, risers })
+  return { order, targetIds, judged: ready && risers ? { board: ready, risers } : undefined }
+}
+
+type BagSectionsProps = Omit<BagGridProps, 'bags'> & {
+  order: ReturnType<typeof useShownOrder>
+  headingRef: React.RefObject<HTMLHeadingElement | null>
+}
+
+const BagSections = ({ order, headingRef, ...props }: BagSectionsProps) => {
   const { t } = useTranslation('luckyBag')
-  const order = useShownOrder(bags, sortMode, holdings, wanted)
+  return (
+    <>
+      {props.np && (
+        <h3 ref={headingRef} tabIndex={-1} className={HEADING_CLASS}>
+          {t('worth-title', '重ねる価値がありそうな福袋 {{n}}種', { n: order.shown.length })}
+        </h3>
+      )}
+      <BagGrid bags={order.shown} {...props} />
+      {order.quiet.length > 0 && (
+        <details>
+          <summary className="min-h-11 cursor-pointer content-center text-sm font-bold text-[color:var(--navy)]">
+            {t('quiet-title', 'top3 が上がる騎のいない福袋 {{n}}種', { n: order.quiet.length })}
+          </summary>
+          <BagGrid bags={order.quiet} {...props} />
+        </details>
+      )}
+    </>
+  )
+}
+
+export const BagList = ({ marks, setSortMode, ...input }: BagListProps) => {
+  const { bags, holdings, wanted, sortMode, np } = input
+  const { t } = useTranslation('luckyBag')
+  const { order, targetIds, judged } = useBagOrder(input)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const undoRef = useRef<HTMLButtonElement>(null)
   /** 押したボタンは消えるので、フォーカスを一覧の見出しへ移す */
@@ -92,27 +121,31 @@ export const BagList = ({
     <>
       <ListHeader
         title={t('list-title', '福袋の一覧 {{n}}種', { n: bags.length })}
-        headingRef={headingRef}
+        headingRef={judged ? undefined : headingRef}
       >
-        <ClearWantedButton
-          count={marks.count}
-          onClear={marks.clear}
-          undoRef={undoRef}
-        />
+        <ClearWantedButton count={marks.count} onClear={marks.clear} undoRef={undoRef} />
       </ListHeader>
       <SortToggle mode={sortMode} onChange={setSortMode} />
-      {sortMode === 'np' && <UnenteredNpNote bags={bags} holdings={holdings} />}
-      <BagGrid
-        bags={order.shown}
-        mode={sortMode}
-        holdings={holdings}
-        wanted={wanted}
-        onToggle={marks.toggle}
-      />
+      {np && <NpHead np={np} targetIds={targetIds} />}
+      {np?.status === 'loading' ? (
+        <GridSkeleton />
+      ) : (
+        <BagSections
+          order={order}
+          headingRef={headingRef}
+          np={judged}
+          mode={sortMode}
+          holdings={holdings}
+          wanted={wanted}
+          onToggle={marks.toggle}
+        />
+      )}
+      {judged && <NpNote />}
       <BottomBar
         canUndo={marks.canUndo}
         stale={order.stale}
         wantedCount={marks.count}
+        staleNotice={sortMode === 'np' && marks.count === 0}
         undoRef={undoRef}
         onUndo={() => {
           marks.undo()
@@ -121,10 +154,7 @@ export const BagList = ({
         onResort={() => {
           order.resort()
           focusHeading()
-          headingRef.current?.scrollIntoView({
-            behavior: 'instant',
-            block: 'start',
-          })
+          headingRef.current?.scrollIntoView({ behavior: 'instant', block: 'start' })
         }}
       />
     </>

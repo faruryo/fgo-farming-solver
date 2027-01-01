@@ -23,6 +23,23 @@ export type LuckyBagCount = {
   /** 所持していて、まだ宝具を重ねられる騎数（宝具Lv が未入力の騎を含む） */
   stackable: number
   maxNp: number
+  /** 重ねると手持ちの top3 が上がる騎数（宝具のデータが無ければ 0） */
+  up: number
+  /** 特攻の相手にだけ top3 が上がる騎数（宝具のデータが無ければ 0） */
+  special: number
+}
+
+/** 宝具の判定で数える騎。「重ねなくていい」の騎は入れない */
+export type NpRisers = { up: ReadonlySet<number>; special: ReadonlySet<number> }
+
+export const npRisers = (
+  ids: Iterable<number>,
+  judge: (id: number) => { kind: string },
+  skip: ReadonlySet<number>,
+): NpRisers => {
+  const counted = [...ids].filter(id => !skip.has(id))
+  const of = (kind: string) => new Set(counted.filter(id => judge(id).kind === kind))
+  return { up: of('up'), special: of('special') }
 }
 
 export const isLuckyBag = (name: string): boolean => name.includes('福袋')
@@ -53,6 +70,7 @@ export const countLuckyBag = (
   bag: DashboardGacha,
   holdings: Holdings,
   wanted: ReadonlySet<number>,
+  risers?: NpRisers,
 ): LuckyBagCount => {
   const servants = luckyBagServants(bag)
   const owned = servants.filter(s => holdings.has(s.id)).length
@@ -63,8 +81,13 @@ export const countLuckyBag = (
     unowned: servants.length - owned,
     stackable: owned - maxNp,
     maxNp,
+    up: servants.filter(s => risers?.up.has(s.id)).length,
+    special: servants.filter(s => risers?.special.has(s.id)).length,
   }
 }
+
+/** 「ほしい」も top3 が上がる騎もいない福袋か。対象がまだ分からない福袋は含めない */
+export const isQuietBag = (count: LuckyBagCount): boolean => count.total > 0 && count.wanted === 0 && count.up === 0
 
 type RatioKey = Exclude<keyof LuckyBagCount, 'total'>
 
@@ -72,9 +95,16 @@ type RatioKey = Exclude<keyof LuckyBagCount, 'total'>
 const byHigherRatio = (key: RatioKey) => (a: LuckyBagCount, b: LuckyBagCount): number =>
   Reflect.get(b, key) * a.total - Reflect.get(a, key) * b.total
 
-const COMPARATORS: Record<LuckyBagSortMode, ((a: LuckyBagCount, b: LuckyBagCount) => number)[]> = {
-  unowned: [byHigherRatio('wanted'), byHigherRatio('unowned'), (a, b) => byHigherRatio('maxNp')(b, a)],
-  np: [byHigherRatio('wanted'), byHigherRatio('stackable'), byHigherRatio('unowned')],
+type Comparator = (a: LuckyBagCount, b: LuckyBagCount) => number
+
+const UNOWNED_ORDER: Comparator[] = [byHigherRatio('wanted'), byHigherRatio('unowned'), (a, b) => byHigherRatio('maxNp')(b, a)]
+const NP_ORDER: Comparator[] = [byHigherRatio('wanted'), byHigherRatio('up'), byHigherRatio('special'), byHigherRatio('unowned')]
+/** 宝具のデータが無いときの、宝具を重ねたい順 */
+const STACKABLE_ORDER: Comparator[] = [byHigherRatio('wanted'), byHigherRatio('stackable'), byHigherRatio('unowned')]
+
+const comparatorsFor = (mode: LuckyBagSortMode, risers: NpRisers | undefined): Comparator[] => {
+  if (mode !== 'np') return UNOWNED_ORDER
+  return risers ? NP_ORDER : STACKABLE_ORDER
 }
 
 /** 福袋を並べる。同じ順位は元の順のまま、対象がまだ分からない福袋は最後に置く。 */
@@ -83,10 +113,11 @@ export const sortLuckyBags = (
   mode: LuckyBagSortMode,
   holdings: Holdings,
   wanted: ReadonlySet<number>,
+  risers?: NpRisers,
 ): DashboardGacha[] => {
-  const comparators = mode === 'np' ? COMPARATORS.np : COMPARATORS.unowned
+  const comparators = comparatorsFor(mode, risers)
   return bags
-    .map(bag => ({ bag, count: countLuckyBag(bag, holdings, wanted) }))
+    .map(bag => ({ bag, count: countLuckyBag(bag, holdings, wanted, risers) }))
     .sort((a, b) => {
       const empty = Number(a.count.total === 0) - Number(b.count.total === 0)
       if (empty !== 0) return empty

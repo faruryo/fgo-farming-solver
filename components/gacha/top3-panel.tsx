@@ -1,0 +1,93 @@
+'use client'
+
+import React, { useState } from 'react'
+import Image from 'next/image'
+import { useTranslation } from 'react-i18next'
+import { region, staticOrigin } from '../../constants/atlasacademy'
+import { NP_ENEMIES, NP_ROLES, type NpEnemy, type NpRanking, type NpRole, type NpView } from '../../lib/np-top3'
+import { EnemyMark, useClassName, useEnemyName, useRoleName } from './np-labels'
+
+type Top3PanelProps = {
+  ranking: NpRanking
+  view: NpView
+  /** 重ねると top3 に上がる騎を数える対象（「重ねなくていい」は除いて渡す） */
+  candidateIds: readonly number[]
+}
+
+const faceUrl = (id: number): string => `${staticOrigin}/${region}/Faces/f_${id * 10}.png`
+
+type RoleColumnProps = Omit<Top3PanelProps, 'view'> & { role: NpRole; enemy: NpEnemy }
+
+const RoleColumn = ({ ranking, role, enemy, candidateIds }: RoleColumnProps) => {
+  const { t } = useTranslation('gacha')
+  const roleName = useRoleName()
+  const className = useClassName()
+  const top = ranking.top(role, enemy)
+  const strongest = top.at(0)?.power ?? 1
+  const risers = ranking.countRisers(candidateIds, role, enemy)
+  return (
+    <div>
+      <h4 className="mb-1 border-b border-[color:var(--border)] pb-1 text-xs font-bold text-[color:var(--text2)]">
+        {role === 'mid' ? t('role-mid-by-power', '道中担当（威力の順）') : roleName(role)}
+      </h4>
+      {top.length === 0 && <p className="text-xs">{t('top-none', '手持ちにいません')}</p>}
+      <ol>
+        {top.map(({ id, servant, npLv, assumed, power }, index) => (
+          <li key={id} className="grid grid-cols-[18px_32px_minmax(0,1fr)] items-center gap-2 py-0.5 text-xs">
+            <b className="text-center text-[color:var(--gold)]">{index + 1}</b>
+            <Image src={faceUrl(id)} alt="" width={32} height={32} unoptimized className="size-8 rounded-full border border-[color:var(--gold2)] object-cover" />
+            <span className="[overflow-wrap:anywhere]">
+              {servant.name}{' '}
+              <span className="text-[11px] text-[color:var(--text2)]">
+                {className(servant.className)}・
+                {assumed ? t('np-unknown', '宝具Lv未入力') : t('np-lv', '宝具{{lv}}', { lv: npLv })}
+              </span>
+              <span aria-hidden className="mt-0.5 block h-1 rounded bg-[color:var(--gold2)]" style={{ width: `${(power / strongest) * 100}%` }} />
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className={`mt-1 text-xs ${risers > 0 ? 'font-bold text-[color:var(--green)]' : 'text-[color:var(--text3)]'}`}>
+        {risers > 0
+          ? t('top-risers', '重ねると上がる対象：{{n}}騎', { n: risers })
+          : t('top-no-risers', '重ねて上がる対象はいません')}
+      </p>
+    </div>
+  )
+}
+
+/** 相手を選んで、役割ごとの手持ちの上位3騎を見る */
+export const Top3Panel = ({ ranking, view, candidateIds }: Top3PanelProps) => {
+  const { t } = useTranslation('gacha')
+  const enemyName = useEnemyName()
+  const [enemy, setEnemy] = useState<NpEnemy>('mix')
+  const roles = view.role === 'every' ? NP_ROLES : [view.role]
+  const title = t('top-title', '手持ちの top3')
+  return (
+    <section aria-label={title} className="rounded-xl border border-[color:var(--gold-dim)] bg-[color:var(--panel2)] p-3">
+      <h3 className="text-sm font-bold text-[color:var(--navy)]">{title}</h3>
+      <p className="text-xs text-[color:var(--text2)]">
+        {t('top-lead', '戦う相手を選ぶと、役割ごとの上位3騎が出ます。「混成」は、七騎士のクラスが混ざるクエストです。')}
+      </p>
+      <div role="group" aria-label={t('enemy-label', '相手のクラス')} className="my-2 flex flex-wrap gap-1">
+        {NP_ENEMIES.map((e) => (
+          <button
+            key={e}
+            type="button"
+            aria-pressed={e === enemy}
+            aria-label={e === 'mix' ? t('enemy-mix-label', '七騎士が混ざる敵') : t('enemy-button', '{{name}}の敵', { name: enemyName(e) })}
+            onClick={() => setEnemy(e)}
+            className="flex size-11 cursor-pointer items-center justify-center rounded-lg border border-transparent aria-pressed:border-[color:var(--navy)] aria-pressed:bg-[#e3e8f4]"
+          >
+            <EnemyMark enemy={e} alt="" size={28} />
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(250px,100%),1fr))] gap-x-5 gap-y-3">
+        {roles.map((role) => (
+          <RoleColumn key={role} ranking={ranking} role={role} enemy={enemy} candidateIds={candidateIds} />
+        ))}
+      </div>
+    </section>
+  )
+}

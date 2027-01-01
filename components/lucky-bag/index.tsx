@@ -4,53 +4,10 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDashboardMeta } from '../../hooks/use-dashboard-meta'
-import { useGachaWanted } from '../../hooks/use-gacha-wanted'
-import { recordOrEmpty, useLocalStorage } from '../../hooks/use-local-storage'
-import { useServantLevels } from '../../hooks/use-servant-levels'
-import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
-import {
-  isLuckyBag,
-  LUCKY_BAG_SORT_MODES,
-  readHoldings,
-  type LuckyBagSortMode,
-} from '../../lib/lucky-bag'
+import { isLuckyBag } from '../../lib/lucky-bag'
 import { LuckyBagBoard } from './board'
-
-const EMPTY: Record<string, unknown> = {}
-
-const toSortMode = (v: unknown): LuckyBagSortMode =>
-  LUCKY_BAG_SORT_MODES.find((m) => m === v) ?? 'unowned'
-
-/** 端末の保存値。所持は読むだけで、印と並び順も操作するまで書かない。 */
-const useLuckyBagStore = () => {
-  const [material, , materialLoaded] = useLocalStorage<Record<string, unknown>>(
-    STORAGE_KEYS.MATERIAL,
-    EMPTY,
-    {
-      lazyWrite: true,
-      onGet: recordOrEmpty,
-    },
-  )
-  const { levels, loaded: levelsLoaded } = useServantLevels()
-  const { wanted, setWanted, loaded: wantedLoaded } = useGachaWanted()
-  const [sortMode, setSortMode, sortLoaded] = useLocalStorage<LuckyBagSortMode>(
-    STORAGE_KEYS.LUCKY_BAG_SORT_MODE,
-    'unowned',
-    { lazyWrite: true, onGet: toSortMode },
-  )
-  const holdings = useMemo(
-    () => readHoldings(material, levels),
-    [material, levels],
-  )
-  return {
-    loaded: materialLoaded && levelsLoaded && wantedLoaded && sortLoaded,
-    holdings,
-    wanted,
-    setWanted,
-    sortMode,
-    setSortMode,
-  }
-}
+import { useLuckyBagStore } from './use-lucky-bag-store'
+import { useNpBoard } from './use-np'
 
 const Loading = () => {
   const { t } = useTranslation('luckyBag')
@@ -71,7 +28,15 @@ const Loading = () => {
 export const LuckyBagPicker = () => {
   const { t } = useTranslation('luckyBag')
   const { data, isLoading, error } = useDashboardMeta()
-  const { loaded, ...store } = useLuckyBagStore()
+  const { loaded, levels, npView, setNpView, skipped, toggleSkip, ...store } = useLuckyBagStore()
+  const np = useNpBoard(loaded && store.sortMode === 'np', {
+    holdings: store.holdings,
+    levels,
+    view: npView,
+    setView: setNpView,
+    skipped,
+    toggleSkip,
+  })
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000)
@@ -98,5 +63,5 @@ export const LuckyBagPicker = () => {
     )
   }
   if (bags.length === 0) return <p>{t('none', '開催中の福袋はありません。')}</p>
-  return <LuckyBagBoard bags={bags} {...store} />
+  return <LuckyBagBoard bags={bags} {...store} np={np} />
 }

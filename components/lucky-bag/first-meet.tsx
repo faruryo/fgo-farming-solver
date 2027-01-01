@@ -13,7 +13,8 @@ import {
   type Holdings,
 } from '../../lib/lucky-bag'
 import type { DashboardGacha } from '../../lib/master-data/types'
-import { classNameJa, ServantButton } from './servant-button'
+import { classNameJa } from '../gacha/np-labels'
+import { ServantButton } from './servant-button'
 
 type PickProps = {
   rest: GachaServant[]

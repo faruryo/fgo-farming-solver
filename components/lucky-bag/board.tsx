@@ -12,6 +12,7 @@ import { BagList } from './bag-list'
 import { FirstMeetSection } from './first-meet'
 import { Note } from './note'
 import { useWantedMarks } from './use-board-state'
+import type { NpBoard } from './use-np'
 
 type BoardProps = {
   bags: DashboardGacha[]
@@ -20,6 +21,7 @@ type BoardProps = {
   setWanted: (ids: Iterable<number>, on: boolean) => void
   sortMode: LuckyBagSortMode
   setSortMode: (mode: LuckyBagSortMode) => void
+  np: NpBoard | null
 }
 
 const formatEnd = (closedAt: number): string =>
@@ -31,6 +33,31 @@ const formatEnd = (closedAt: number): string =>
     minute: '2-digit',
   }).format(closedAt * 1000)
 
+/** 判定を出すときは、顔を押す代わりに何が分かるかを書く */
+const Lead = ({ count, end, judging }: { count: number; end: string; judging: boolean }) => {
+  const { t } = useTranslation('luckyBag')
+  return (
+    <p className="text-[13px] text-[color:var(--text2)]">
+      {judging
+        ? t('lead-np', '開催中の福袋 {{n}}種（{{end}} まで）。重ねると、手持ちの中の top3 が上がる騎を探します。', { n: count, end })
+        : t(
+            'lead',
+            '開催中の福袋 {{n}}種（{{end}} まで）。ほしいサーヴァントの顔を押して、どれを引くか見比べます。',
+            { n: count, end },
+          )}
+    </p>
+  )
+}
+
+/** 「重ねなくていい」を切り替える前に before を呼ぶ */
+const withSkipHook = (np: NpBoard, before: () => void): NpBoard => ({
+  ...np,
+  toggleSkip: (id) => {
+    before()
+    np.toggleSkip(id)
+  },
+})
+
 export const LuckyBagBoard = ({
   bags,
   holdings,
@@ -38,6 +65,7 @@ export const LuckyBagBoard = ({
   setWanted,
   sortMode,
   setSortMode,
+  np,
 }: BoardProps) => {
   const { t } = useTranslation('luckyBag')
   const firstBags = bags.filter((b) => isFirstMeetBag(b.name))
@@ -53,13 +81,7 @@ export const LuckyBagBoard = ({
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-[13px] text-[color:var(--text2)]">
-        {t(
-          'lead',
-          '開催中の福袋 {{n}}種（{{end}} まで）。ほしいサーヴァントの顔を押して、どれを引くか見比べます。',
-          { n: bags.length, end },
-        )}
-      </p>
+      <Lead count={bags.length} end={end} judging={np !== null && np.status !== 'failed'} />
       {holdings.size === 0 && (
         <Note
           text={t(
@@ -85,6 +107,7 @@ export const LuckyBagBoard = ({
         marks={marks}
         sortMode={sortMode}
         setSortMode={setSortMode}
+        np={np && withSkipHook(np, marks.forgetCleared)}
       />
     </div>
   )

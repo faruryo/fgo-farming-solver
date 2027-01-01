@@ -2,31 +2,56 @@
 
 import { useState } from 'react'
 import {
+  countLuckyBag,
   firstMeetRest,
+  isQuietBag,
   luckyBagServants,
   sortLuckyBags,
   type Holdings,
   type LuckyBagSortMode,
+  type NpRisers,
 } from '../../lib/lucky-bag'
 import type { DashboardGacha } from '../../lib/master-data/types'
 
-/** 表示中の順は、開いたとき・並び順が変わったとき・`resort` を呼んだときだけ計算し直す。 */
+type Entry = { id: number; quiet: boolean }
+
+const signature = (entries: readonly Entry[]) => entries.map((e) => `${e.id}${e.quiet ? '-' : ''}`).join()
+
+type OrderNp = {
+  /** 比べ方が変わると変わる文字列。変わったら並べ直す */
+  key: string
+  /** 宝具の判定があるときだけ渡す */
+  risers?: NpRisers
+}
+
+/**
+ * 表示中の順と折りたたみの中身は、開いたとき・並び順か比べ方が変わったとき・`resort` を呼んだときだけ計算し直す。
+ */
 export const useShownOrder = (
   bags: readonly DashboardGacha[],
   mode: LuckyBagSortMode,
   holdings: Holdings,
   wanted: ReadonlySet<number>,
+  { key: npKey, risers }: OrderNp,
 ) => {
-  const sortedIds = sortLuckyBags(bags, mode, holdings, wanted).map((b) => b.id)
-  const [shown, setShown] = useState({ mode, ids: sortedIds })
-  if (shown.mode !== mode) setShown({ mode, ids: sortedIds })
+  const current = sortLuckyBags(bags, mode, holdings, wanted, risers).map((bag) => ({
+    id: bag.id,
+    quiet: risers !== undefined && isQuietBag(countLuckyBag(bag, holdings, wanted, risers)),
+  }))
+  const key = `${mode} ${npKey}`
+  const [shown, setShown] = useState({ key, entries: current })
+  if (shown.key !== key) setShown({ key, entries: current })
   const byId = new Map(bags.map((b) => [b.id, b]))
-  const shownBags = shown.ids.flatMap((id) => byId.get(id) ?? [])
+  const present = shown.entries.flatMap((entry) => {
+    const bag = byId.get(entry.id)
+    return bag ? [{ ...entry, bag }] : []
+  })
   return {
-    shown: shownBags,
+    shown: present.filter((e) => !e.quiet).map((e) => e.bag),
+    quiet: present.filter((e) => e.quiet).map((e) => e.bag),
     // 終了して消えた福袋の分だけ違うときは、並びは変わっていない
-    stale: sortedIds.join() !== shownBags.map((b) => b.id).join(),
-    resort: () => setShown({ mode, ids: sortedIds }),
+    stale: signature(current) !== signature(present),
+    resort: () => setShown({ key, entries: current }),
   }
 }
 
@@ -57,6 +82,8 @@ export const useWantedMarks = ({
   return {
     count: marked.length,
     canUndo: cleared !== null,
+    /** 「すべて外す」の後に別の印を付けたら、「元に戻す」でその印を消さないように、戻せなくする */
+    forgetCleared: () => setCleared(null),
     toggle: (id: number) => {
       setCleared(null)
       setWanted([id], !wanted.has(id))
