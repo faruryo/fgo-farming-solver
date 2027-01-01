@@ -1,24 +1,18 @@
 'use client'
 
-import { useCallback, useMemo } from 'react'
+import { useCallback } from 'react'
 import { useGachaWanted, useNpSkip } from '../../hooks/use-gacha-wanted'
-import { recordOrEmpty, useLocalStorage } from '../../hooks/use-local-storage'
+import { useHoldings } from '../../hooks/use-holdings'
+import { useLocalStorage } from '../../hooks/use-local-storage'
 import { useNpView } from '../../hooks/use-np-view'
-import { useServantLevels } from '../../hooks/use-servant-levels'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
-import { LUCKY_BAG_SORT_MODES, readHoldings, type LuckyBagSortMode } from '../../lib/lucky-bag'
-
-const EMPTY: Record<string, unknown> = {}
+import { LUCKY_BAG_SORT_MODES, type LuckyBagSortMode } from '../../lib/lucky-bag'
 
 const toSortMode = (v: unknown): LuckyBagSortMode => LUCKY_BAG_SORT_MODES.find((m) => m === v) ?? 'unowned'
 
 /** 端末の保存値。所持は読むだけで、印・並び順・比べ方も操作するまで書かない。 */
 export const useLuckyBagStore = () => {
-  const [material, , materialLoaded] = useLocalStorage<Record<string, unknown>>(STORAGE_KEYS.MATERIAL, EMPTY, {
-    lazyWrite: true,
-    onGet: recordOrEmpty,
-  })
-  const { levels, loaded: levelsLoaded } = useServantLevels()
+  const { holdings, levels, loaded: holdingsLoaded } = useHoldings()
   const { wanted, setWanted, loaded: wantedLoaded } = useGachaWanted()
   const { skipped, setSkipped, loaded: skipLoaded } = useNpSkip()
   const { view: npView, setView: setNpView, loaded: viewLoaded } = useNpView()
@@ -28,9 +22,8 @@ export const useLuckyBagStore = () => {
     { lazyWrite: true, onGet: toSortMode },
   )
   const toggleSkip = useCallback((id: number) => setSkipped([id], !skipped.has(id)), [skipped, setSkipped])
-  const holdings = useMemo(() => readHoldings(material, levels), [material, levels])
   return {
-    loaded: materialLoaded && levelsLoaded && wantedLoaded && skipLoaded && viewLoaded && sortLoaded,
+    loaded: holdingsLoaded && wantedLoaded && skipLoaded && viewLoaded && sortLoaded,
     holdings,
     levels,
     wanted,

@@ -42,12 +42,12 @@ describe('GachaSection', () => {
     expect(screen.getByText('福袋召喚 2種')).toBeTruthy()
     expect(screen.getByText('あと 10日 0時間')).toBeTruthy()
     expect(screen.queryByText('あと 14日 0時間')).toBeNull()
-    expect(hrefs()).toEqual(['/gacha', '/material#svt-10'])
+    expect(hrefs()).toEqual(['/gacha', '/gacha', '/material#svt-10'])
   })
 
   it('福袋だけのときは1枚だけ出す', () => {
     render(<GachaSection gachas={[BAG_A, BAG_B]} />)
-    expect(hrefs()).toEqual(['/gacha'])
+    expect(hrefs()).toEqual(['/gacha', '/gacha'])
   })
 
   it('終了した福袋は数えず、ほかに召喚が無ければ何も出さない', () => {
@@ -69,8 +69,13 @@ describe('GachaSection', () => {
     expect(screen.getByText('福袋召喚 1種')).toBeTruthy()
   })
 
+  it('福袋が無い時期も、ガチャおすすめへ進むリンクを出す', () => {
+    render(<GachaSection gachas={[PICKUP]} />)
+    expect(screen.getByRole('link', { name: 'ガチャおすすめで比べる' }).getAttribute('href')).toBe('/gacha')
+  })
+
   it('福袋が無ければ、まとめたカードを出さない', () => {
     render(<GachaSection gachas={[PICKUP]} />)
-    expect(hrefs()).toEqual(['/material#svt-10'])
+    expect(hrefs()).toEqual(['/gacha', '/material#svt-10'])
   })
 })

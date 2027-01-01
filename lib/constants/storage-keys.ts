@@ -58,6 +58,8 @@ export const STORAGE_KEYS = {
   EVENTS_SHOP_INPUTS_PREFIX: 'events/shopInputs/',
   /** 箱計画の入力。イベント ID をキーにした object で持つ。端末だけに置き、クラウド同期しない（同期はキーの値を丸ごと置き換えるため、別の端末の別イベントの入力を消してしまう）。 */
   EVENTS_BOX_PLAN: 'events/boxPlan',
+  /** ガチャおすすめで選んでいる区画（ピックアップ召喚か福袋）。端末ごとの見え方なのでクラウド同期しない。 */
+  GACHA_TAB: 'gacha/tab',
   /** 召喚で「ほしい」と印を付けたサーヴァント（ID → true）。召喚の期間だけ使う入力なので、端末だけに置く。 */
   GACHA_WANTED: 'gacha/wanted',
   LUCKY_BAG_SORT_MODE: 'luckyBag/sortMode',

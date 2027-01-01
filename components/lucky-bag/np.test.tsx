@@ -5,7 +5,8 @@ import '../../lib/i18n'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 import type { DashboardGacha } from '../../lib/master-data/types'
 import type { ServantNp } from '../../lib/servant-np/types'
-import { LuckyBagPicker } from '.'
+// 召喚のデータを読むのはページ側なので、ページごと描く
+import LuckyBagPicker from '../../app/gacha/page'
 
 const NOW = Date.parse('2027-01-01T00:00:00+09:00') / 1000
 const meta = vi.hoisted((): { value: unknown } => ({ value: null }))
@@ -197,7 +198,8 @@ describe('宝具を重ねたい順: 判定の表示', () => {
     expect(row(4)).toHaveTextContent('補助の宝具。宝具1でも使えます。重ねると NP獲得量 25→28%')
     expect(row(5)).toHaveTextContent('宝具5。重ねても威力は上がりません。')
     expect(within(row(5)).queryByRole('button', { name: /重ねなくていい/ })).toBeNull()
-    expect(row(6)).toHaveTextContent('未所持。引けば新しく加わります。')
+    expect(row(6)).toHaveTextContent(/引いて宝具1でも、いちばん良い相手で\d+位。上：鯖11/)
+    expect(row(6)).not.toHaveTextContent('Infinity')
     expect(row(7)).toHaveTextContent('宝具のデータがまだありません。')
     expect(row(9)).toHaveTextContent('補助の宝具。宝具1でも使えます。')
     expect(row(9)).not.toHaveTextContent('重ねると')
@@ -279,6 +281,21 @@ describe('宝具を重ねたい順: 判定の表示', () => {
     press('並べ直す')
     expect(shown()).toEqual(['B', 'A', 'C'])
     expect(fold()).toBeNull()
+  })
+})
+
+describe('宝具を重ねたい順: 未所持の騎', () => {
+  it('引いて top3 に入る文を出し、福袋の「top3 が上がる」数と折りたたみには入れない', async () => {
+    const [, strong] = svt(6, 500, 'all')
+    fetchMock.mockImplementation(async () => Response.json({ ...DATA, servants: { ...DATA.servants, 6: strong } }))
+    own(OWNED)
+    serveAll()
+    await open()
+    expect(row(6)).toHaveTextContent('引いて宝具1なら最終・全体')
+    expect(row(6)).toHaveTextContent('1位に')
+    expect(card('B')).toHaveTextContent('top3 が上がる 0 / 3騎')
+    expect(folded()).toEqual(['B'])
+    expect(column('最終・全体')).toHaveTextContent('重ねて上がる対象はいません')
   })
 })
 

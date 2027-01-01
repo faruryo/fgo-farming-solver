@@ -71,7 +71,7 @@ const SpecialLines = ({ specials }: { specials: NpSpecialRise[] }) => {
 }
 
 /** 上がらないときの文 */
-const LowLine = ({ best }: { best: Attack['best'] }) => {
+const LowLine = ({ best, drawn }: { best: Attack['best']; drawn?: boolean }) => {
   const { t } = useTranslation('gacha')
   const roleName = useRoleName()
   const className = useClassName()
@@ -95,7 +95,9 @@ const LowLine = ({ best }: { best: Attack['best'] }) => {
   )
   return (
     <VerdictLine>
-      {t('verdict-low', '重ねても、いちばん良い相手で{{rank}}位。', { rank: best.after })}
+      {drawn
+        ? t('verdict-drawn-low', '引いて宝具1でも、いちばん良い相手で{{rank}}位。', { rank: best.after })
+        : t('verdict-low', '重ねても、いちばん良い相手で{{rank}}位。', { rank: best.after })}
       <br />
       {t('verdict-above', '上：')}
       {names.join('、')}
@@ -134,21 +136,35 @@ const SupportLine = ({ effects }: { effects: Support['effects'] }) => {
   )
 }
 
-const AttackVerdict = ({ judgement }: { judgement: Attack }) => (
+const AttackVerdict = ({ judgement, drawn }: { judgement: Attack; drawn?: boolean }) => (
   <>
     {judgement.rises.map((rise) => (
       <RiseLine key={rise.role} rise={rise} />
     ))}
     <SpecialLines specials={judgement.specials} />
-    {judgement.kind === 'low' && <LowLine best={judgement.best} />}
+    {judgement.kind === 'low' && <LowLine best={judgement.best} drawn={drawn} />}
     {judgement.party && <PartyLine party={judgement.party} />}
   </>
 )
 
-export const NpVerdict = ({ judgement }: { judgement: NpJudgement }) => {
+/** 未所持の騎を引いたとき。low は文そのものが「引いて」で始まり、判定の無いものには前置きを付けない */
+const DrawnVerdict = ({ judgement }: { judgement: NpJudgement }) => {
+  const { t } = useTranslation('gacha')
+  return (
+    <>
+      {['up', 'special', 'support'].includes(judgement.kind) && (
+        <p className="mt-1 text-xs font-bold">{t('verdict-drawn-lead', '引いて宝具1なら')}</p>
+      )}
+      <NpVerdict judgement={judgement} drawn />
+    </>
+  )
+}
+
+export const NpVerdict = ({ judgement, drawn }: { judgement: NpJudgement; drawn?: boolean }) => {
   const { t } = useTranslation('gacha')
   switch (judgement.kind) {
     case 'unowned':
+      if (judgement.drawn) return <DrawnVerdict judgement={judgement.drawn} />
       return <VerdictLine>{t('verdict-unowned', '未所持。引けば新しく加わります。')}</VerdictLine>
     case 'noData':
       return <VerdictLine>{t('verdict-no-data', '宝具のデータがまだありません。')}</VerdictLine>
@@ -159,6 +175,6 @@ export const NpVerdict = ({ judgement }: { judgement: NpJudgement }) => {
     case 'support':
       return <SupportLine effects={judgement.effects} />
     default:
-      return <AttackVerdict judgement={judgement} />
+      return <AttackVerdict judgement={judgement} drawn={drawn} />
   }
 }

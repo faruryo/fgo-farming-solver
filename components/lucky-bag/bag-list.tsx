@@ -15,7 +15,7 @@ import { BottomBar } from './bottom-bar'
 import { NpNote } from '../gacha/np-note'
 import { NpHead } from './np-head'
 import { ClearWantedButton, SortToggle } from './toolbar'
-import { useShownOrder, type useWantedMarks } from './use-board-state'
+import { useShownBags, type useWantedMarks } from './use-board-state'
 import type { NpBoard } from './use-np'
 
 type BagListProps = {
@@ -77,12 +77,12 @@ const useBagOrder = ({ bags, sortMode, holdings, wanted, np }: Omit<BagListProps
   const viewKey = ready
     ? [ready.view.role, ready.view.berserker, ready.view.unentered].join()
     : (np?.status ?? '')
-  const order = useShownOrder(bags, sortMode, holdings, wanted, { key: viewKey, risers })
+  const order = useShownBags(bags, sortMode, holdings, wanted, { key: viewKey, risers })
   return { order, targetIds, judged: ready && risers ? { board: ready, risers } : undefined }
 }
 
 type BagSectionsProps = Omit<BagGridProps, 'bags'> & {
-  order: ReturnType<typeof useShownOrder>
+  order: ReturnType<typeof useShownBags>
   headingRef: React.RefObject<HTMLHeadingElement | null>
 }
 
