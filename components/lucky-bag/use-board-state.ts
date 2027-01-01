@@ -82,6 +82,8 @@ export const useWantedMarks = ({
   return {
     count: marked.length,
     canUndo: cleared !== null,
+    /** 「すべて外す」の後に別の印を付けたら、「元に戻す」でその印を消さないように、戻せなくする */
+    forgetCleared: () => setCleared(null),
     toggle: (id: number) => {
       setCleared(null)
       setWanted([id], !wanted.has(id))

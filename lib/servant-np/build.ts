@@ -13,11 +13,14 @@ type Sval = {
   TargetList?: number[]
 }
 
+/** `negative` は、その特性を持たないこと */
+export type TraitRef = { id: number; negative?: boolean }
+
 type Buff = {
   name?: string
   type: string
   ckSelfIndv?: { name?: string }[]
-  ckOpIndv?: { id: number }[]
+  ckOpIndv?: TraitRef[]
   script?: object
 }
 
@@ -26,6 +29,10 @@ export type NpSourceFunction = {
   funcTargetType: string
   funcPopupText?: string
   funcquestTvals?: unknown[]
+  /** いずれかの特性を持つ相手に効く */
+  functvals?: TraitRef[]
+  /** 内側のすべてを持つ相手に効き、外側はいずれか。空でなければ functvals より優先する */
+  overWriteTvalsList?: TraitRef[][]
   buffs?: Buff[]
   svals: Sval[]
 }
@@ -43,6 +50,7 @@ export type NpSourceServant = {
   type?: string
   className: ClassName
   rarity: number
+  traits: { id: number }[]
   atkGrowth: number[]
   skills: NpSourceSkill[]
   classPassive: NpSourceSkill[]
@@ -62,6 +70,12 @@ const CARD_TRAITS = new Map<string, NpCard>([['cardBuster', 'buster'], ['cardArt
 const SELF_TARGETS = new Set(['self', 'ptAll', 'ptOne'])
 const ALLY_TARGETS = new Set(['ptAll', 'ptOne', 'ptOther', 'ptOneOther'])
 const CONDITION_SCRIPTS = ['INDIVIDUALITIE', 'INDIVIDUALITIE_OR', 'HP_LOWER']
+// 出目、スターの数、直前の効果の成否、満腹度、敵の数
+const CONDITION_SVALS = ['ActSet', 'StarHigher', 'TriggeredFuncPosition', 'TriggeredTargetBattlePointRateRange', 'TriggeredFieldCountTarget']
+/** buff の script の checkIndvType。この値なら、並んだ特性をすべて持つ相手だけに効く */
+const CHECK_EVERY_TRAIT = 1
+const SERVANT_TRAIT = 1000
+const SHADOW_SERVANT_TRAIT = 1122
 const SPECIAL_BUFFS = new Set(['upDamage', 'upDamageIndividualityActiveonly', 'upDamageIndividuality'])
 const CORRECTION_NPS = new Set(['damageNpIndividual', 'damageNpStateIndividualFix', 'damageNpIndividualSum'])
 // 値がスターの個数・HP・ダメージ量で、% にできない
@@ -80,11 +94,11 @@ const CLASS_TRAITS = new Map<number, EnemyClass>([
 const TRAIT_NAMES = new Map<number, string>([
   [1, '男性'], [2, '女性'], [201, '地の力'], [202, '人の力'], [200, '天の力'], [300, '秩序'], [301, '混沌'],
   [302, '中立'], [303, '善'], [304, '悪'], [305, '中庸'], [1000, 'サーヴァント'], [1001, '人間'], [1002, '死霊'],
-  [1132, '鬼'], [1172, '人類の脅威'], [2000, '神性'], [2002, '竜'], [2004, 'ローマ'], [2005, '猛獣'],
+  [204, '獣の力'], [1132, '鬼'], [1172, '人類の脅威'], [1177, '妖精'], [2000, '神性'], [2002, '竜'], [2004, 'ローマ'], [2005, '猛獣'],
   [2007, 'アルトリア顔'], [2009, '騎乗スキル持ち'], [2010, 'アーサー'], [2011, '天または地の力のサーヴァント'],
   [2012, '愛する者'], [2019, '魔性'], [2075, 'セイバークラスのサーヴァント'], [2076, '超巨大'], [2113, '王'],
   [2114, 'ギリシャ神話系男性'], [2666, '巨人'], [2735, '源氏'], [2781, '機械'], [2801, '愛炎状態'],
-  [2858, '七騎士のサーヴァント'], [3005, '弱体状態'], [3010, '精神異常状態'], [3011, '毒状態'], [3012, '魅了状態'],
+  [2632, '魔獣型サーヴァント'], [2654, '今を生きる人類'], [2795, '円卓の騎士'], [2858, '七騎士のサーヴァント'], [3005, '弱体状態'], [3010, '精神異常状態'], [3011, '毒状態'], [3012, '魅了状態'],
   [3015, 'やけど状態'], [3026, '呪い状態'], [3045, '行動不能状態'], [3049, '恐怖状態'], [10039, '過去改竄状態'],
   [10052, '電蝕状態'], [107, 'シールダー'], [135, 'ビースト'], [203, '星の力'], [1110, '蛇・竜'], [1119, '悪魔'],
   [1122, 'シャドウサーヴァント'], [2001, '人型'], [2008, 'サーヴァント（一部を除く）'],
@@ -114,33 +128,65 @@ const skillsOf = (servant: NpSourceServant): NpSourceSkill[] => strongest(servan
 
 const isDamage = (f: NpSourceFunction): boolean => f.funcType.startsWith('damageNp')
 
-const isGated = (f: NpSourceFunction, sval: Sval): boolean =>
-  (f.funcquestTvals?.length ?? 0) > 0 || (sval.Rate ?? 1000) < 1000 || Boolean(sval.ActSet)
+type Traits = ReadonlySet<number>
+const traitsOf = (servant: NpSourceServant): Traits => new Set(servant.traits.map(t => t.id))
+/** 味方への強化は、どの味方にも効くものだけを数える */
+const ANY_ALLY: Traits = new Set()
 
-const isConditional = (buff: Buff): boolean =>
-  (buff.ckOpIndv?.length ?? 0) > 0 || CONDITION_SCRIPTS.some(key => key in (buff.script ?? {}))
+/** 強化を受ける側が、関数の求める特性を満たすか */
+const isReached = ({ functvals = [], overWriteTvalsList = [] }: NpSourceFunction, traits: Traits): boolean => {
+  const meets = (trait: TraitRef) => traits.has(trait.id) !== Boolean(trait.negative)
+  if (overWriteTvalsList.length > 0) return overWriteTvalsList.some(list => list.every(t => meets(t)))
+  const wanted = functvals.filter(t => !t.negative)
+  return functvals.filter(t => t.negative).every(t => meets(t)) && (wanted.length === 0 || wanted.some(t => meets(t)))
+}
+
+const isGated = (f: NpSourceFunction, sval: Sval, traits: Traits): boolean =>
+  (f.funcquestTvals?.length ?? 0) > 0 ||
+  (sval.Rate ?? 1000) < 1000 ||
+  CONDITION_SVALS.some(key => Boolean(Reflect.get(sval, key))) ||
+  !isReached(f, traits)
+
+const hasConditionScript = (buff: Buff): boolean => CONDITION_SCRIPTS.some(key => key in (buff.script ?? {}))
+
+const isConditional = (buff: Buff): boolean => (buff.ckOpIndv?.length ?? 0) > 0 || hasConditionScript(buff)
 
 const cardsOf = (buff: Buff): NpCard[] =>
   (buff.ckSelfIndv ?? []).flatMap(trait => CARD_TRAITS.get(trait.name ?? '') ?? [])
 
-const selfBoost = (servant: NpSourceServant, phantasm: NpSourcePhantasm, card: NpCard): number => {
-  let attack = 0
-  let cardPower = 0
-  let npPower = 0
-  const add = (f: NpSourceFunction, sval: Sval | undefined) => {
-    const buff = f.buffs?.[0]
-    if (!buff || !sval || !SELF_TARGETS.has(f.funcTargetType) || isGated(f, sval) || isConditional(buff)) return
-    const value = (sval.Value ?? 0) / 1000
-    const selfLimited = (buff.ckSelfIndv?.length ?? 0) > 0
-    if (buff.type === 'upAtk' && !selfLimited) attack += value
-    else if (buff.type === 'upNpdamage' && !selfLimited) npPower += value
-    else if (buff.type === 'upCommandall' && cardsOf(buff).includes(card)) cardPower += value
-  }
-  for (const skill of skillsOf(servant)) for (const f of skill.functions) add(f, f.svals.at(-1))
-  for (const skill of servant.classPassive) for (const f of skill.functions) add(f, f.svals.at(0))
+type SelfEffect = { sval: Sval; buff: Buff }
+
+/** 自分に掛かる無条件の効果。スキルは Lv10、宝具は攻撃の前に掛かるもの */
+const selfEffects = (servant: NpSourceServant, phantasm: NpSourcePhantasm): SelfEffect[] => {
+  const traits = traitsOf(servant)
   const damageAt = phantasm.functions.findIndex(f => isDamage(f))
-  for (const f of phantasm.functions.slice(0, damageAt)) add(f, f.svals.at(0))
-  return (1 + attack) * (1 + cardPower) * (1 + npPower)
+  const all = [
+    ...skillsOf(servant).flatMap(s => s.functions).map(f => ({ f, sval: f.svals.at(-1) })),
+    ...servant.classPassive.flatMap(s => s.functions).map(f => ({ f, sval: f.svals.at(0) })),
+    ...phantasm.functions.slice(0, damageAt).map(f => ({ f, sval: f.svals.at(0) })),
+  ]
+  return all.flatMap(({ f, sval }) => {
+    const buff = f.buffs?.[0]
+    if (!buff || !sval || !SELF_TARGETS.has(f.funcTargetType) || isGated(f, sval, traits)) return []
+    return [{ sval, buff }]
+  })
+}
+
+/** 条件の無い強化だけを、種類ごとに足す */
+const sumBuffs = (effects: readonly SelfEffect[], type: string, limit: (buff: Buff) => boolean): number =>
+  effects
+    .filter(({ buff }) => buff.type === type && !isConditional(buff) && limit(buff))
+    .reduce((sum, { sval }) => sum + (sval.Value ?? 0) / 1000, 0)
+
+const isUnlimited = (buff: Buff): boolean => (buff.ckSelfIndv?.length ?? 0) === 0
+
+const npPowerOf = (effects: readonly SelfEffect[]): number => sumBuffs(effects, 'upNpdamage', isUnlimited)
+
+const selfBoost = (servant: NpSourceServant, phantasm: NpSourcePhantasm, card: NpCard): number => {
+  const effects = selfEffects(servant, phantasm)
+  const attack = sumBuffs(effects, 'upAtk', isUnlimited)
+  const cardPower = sumBuffs(effects, 'upCommandall', buff => cardsOf(buff).includes(card))
+  return (1 + attack) * (1 + cardPower) * (1 + npPowerOf(effects))
 }
 
 const attacksOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantasm[], classRate: number): ServantNp['attacks'] =>
@@ -166,7 +212,7 @@ const partyOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantasm[
   let charge = 0
   const cards = new Map<NpCard, number>()
   const add = (f: NpSourceFunction, sval: Sval | undefined) => {
-    if (!sval || !ALLY_TARGETS.has(f.funcTargetType) || isGated(f, sval)) return
+    if (!sval || !ALLY_TARGETS.has(f.funcTargetType) || isGated(f, sval, ANY_ALLY)) return
     if (f.funcType === 'gainNp') {
       charge += (sval.Value ?? 0) / 100
       return
@@ -189,17 +235,25 @@ const partyOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantasm[
   }
 }
 
-const skillSpecials = (servant: NpSourceServant): Map<number, number> => {
-  const totals = new Map<number, number>()
-  const functions = skillsOf(servant).flatMap(s => s.functions)
-  for (const f of functions) {
-    const buff = f.buffs?.[0]
-    const sval = f.svals.at(-1)
-    if (!buff || !sval || !SPECIAL_BUFFS.has(buff.type) || !SELF_TARGETS.has(f.funcTargetType)) continue
-    if ((f.funcquestTvals?.length ?? 0) > 0 || (sval.Rate ?? 1000) < 1000) continue
-    for (const { id } of buff.ckOpIndv ?? []) totals.set(id, (totals.get(id) ?? 0) + (sval.Value ?? 0) / 1000)
+/** 特攻の相手を表すキー。「2002」は竜、「300&303」は秩序かつ善、「!2076」は超巨大以外 */
+const targetKeysOf = ({ ckOpIndv = [], script }: Buff): string[] => {
+  const keys = ckOpIndv.toSorted((a, b) => a.id - b.id).map(t => `${t.negative ? '!' : ''}${t.id}`)
+  if (Reflect.get(script ?? {}, 'checkIndvType') !== CHECK_EVERY_TRAIT) return keys
+  // シャドウサーヴァントはどれもサーヴァントなので、並べて書かない
+  const shadow = ckOpIndv.some(t => t.id === SHADOW_SERVANT_TRAIT)
+  return [keys.filter(k => !shadow || k !== String(SERVANT_TRAIT)).join('&')]
+}
+
+/** スキルと、宝具の攻撃の前に付く特攻。特攻は宝具の威力の強化に足して掛かるので、その分だけの倍率にする */
+const buffSpecials = (servant: NpSourceServant, phantasm: NpSourcePhantasm): Map<string, number> => {
+  const totals = new Map<string, number>()
+  const effects = selfEffects(servant, phantasm)
+  for (const { sval, buff } of effects) {
+    if (!SPECIAL_BUFFS.has(buff.type) || hasConditionScript(buff)) continue
+    for (const key of targetKeysOf(buff)) totals.set(key, (totals.get(key) ?? 0) + (sval.Value ?? 0) / 1000)
   }
-  return totals
+  const base = 1 + npPowerOf(effects)
+  return new Map([...totals].map(([key, value]) => [key, (base + value) / base]))
 }
 
 const targetsOf = (sval: Sval): number[] => {
@@ -207,26 +261,44 @@ const targetsOf = (sval: Sval): number[] => {
   return sval.Target ? [sval.Target] : []
 }
 
-const phantasmSpecials = (functions: readonly NpSourceFunction[]): Map<number, number> => {
-  const best = new Map<number, number>()
+const phantasmSpecials = (functions: readonly NpSourceFunction[]): Map<string, number> => {
+  const best = new Map<string, number>()
   for (const f of functions) {
     const sval = f.svals.at(0)
     if (!sval?.Correction || !CORRECTION_NPS.has(f.funcType)) continue
     const base = f.funcType === 'damageNpIndividualSum' ? (sval.Value2 ?? 1000) / 1000 : 0
     const rate = base + sval.Correction / 1000
-    for (const id of targetsOf(sval)) best.set(id, Math.max(rate, best.get(id) ?? 0))
+    for (const key of targetsOf(sval).map(String)) best.set(key, Math.max(rate, best.get(key) ?? 0))
   }
   return best
 }
 
-const growingCorrections = (functions: readonly NpSourceFunction[], trait: number): number[] | undefined =>
+const growingCorrections = (functions: readonly NpSourceFunction[], key: string): number[] | undefined =>
   functions
     .find(f =>
       f.funcType === 'damageNpIndividual' &&
-      f.svals.at(0)?.Target === trait &&
+      String(f.svals.at(0)?.Target) === key &&
       new Set(f.svals.map(s => s.Correction)).size > 1,
     )
     ?.svals.map(s => (s.Correction ?? 0) / 1000)
+
+/** 名前を付けていない特性が混ざるときは undefined */
+const targetName = (key: string, unknownTraits: Set<number>): string | undefined => {
+  const names = key.split('&').map(part => {
+    const id = Number(part.replace('!', ''))
+    const name = TRAIT_NAMES.get(id)
+    if (name === undefined) unknownTraits.add(id)
+    return name !== undefined && part.startsWith('!') ? `${name}以外` : name
+  })
+  return names.includes(undefined) ? undefined : names.join('かつ')
+}
+
+/** 宝具が複数あるときは、相手ごとにいちばん高い倍率を使う */
+const highest = (maps: readonly Map<string, number>[]): Map<string, number> => {
+  const best = new Map<string, number>()
+  for (const [key, rate] of maps.flatMap(m => [...m])) best.set(key, Math.max(rate, best.get(key) ?? 0))
+  return best
+}
 
 const specialsOf = (
   servant: NpSourceServant,
@@ -234,21 +306,21 @@ const specialsOf = (
   unknownTraits: Set<number>,
 ): ServantNp['specials'] => {
   const functions = phantasms.flatMap(n => n.functions)
-  const bySkill = skillSpecials(servant)
+  const byBuff = highest(
+    phantasms.filter(n => n.functions.some(f => isDamage(f))).map(n => buffSpecials(servant, n)),
+  )
   const byPhantasm = phantasmSpecials(functions)
-  const traits = [...new Set([...bySkill.keys(), ...byPhantasm.keys()])].sort((a, b) => a - b)
-  return traits.flatMap(trait => {
-    const skill = 1 + (bySkill.get(trait) ?? 0)
-    const rate = (byPhantasm.get(trait) ?? 1) * skill
+  const keys = [...new Set([...byBuff.keys(), ...byPhantasm.keys()])].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+  return keys.flatMap(key => {
+    const buffRate = byBuff.get(key) ?? 1
+    // 両方の特性が要る相手には、片方への宝具の特攻も乗る
+    const rate = Math.max(1, ...key.split('&').map(part => byPhantasm.get(part) ?? 1)) * buffRate
     if (rate <= 1) return []
-    const enemyClass = CLASS_TRAITS.get(trait)
-    const target = enemyClass ?? TRAIT_NAMES.get(trait)
-    if (target === undefined) {
-      unknownTraits.add(trait)
-      return []
-    }
-    const growing = growingCorrections(functions, trait)
-    const rates = growing ? growing.map(c => round(c * skill, 2)) : Array.from({ length: 5 }, () => round(rate, 2))
+    const enemyClass = CLASS_TRAITS.get(Number(key))
+    const target = enemyClass ?? targetName(key, unknownTraits)
+    if (target === undefined) return []
+    const growing = growingCorrections(functions, key)
+    const rates = growing ? growing.map(c => round(c * buffRate, 2)) : Array.from({ length: 5 }, () => round(rate, 2))
     return [enemyClass ? { target, rates, enemyClass } : { target, rates }]
   })
 }

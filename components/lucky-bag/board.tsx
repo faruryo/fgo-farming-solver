@@ -49,6 +49,15 @@ const Lead = ({ count, end, judging }: { count: number; end: string; judging: bo
   )
 }
 
+/** 「重ねなくていい」を切り替える前に before を呼ぶ */
+const withSkipHook = (np: NpBoard, before: () => void): NpBoard => ({
+  ...np,
+  toggleSkip: (id) => {
+    before()
+    np.toggleSkip(id)
+  },
+})
+
 export const LuckyBagBoard = ({
   bags,
   holdings,
@@ -98,7 +107,7 @@ export const LuckyBagBoard = ({
         marks={marks}
         sortMode={sortMode}
         setSortMode={setSortMode}
-        np={np}
+        np={np && withSkipHook(np, marks.forgetCleared)}
       />
     </div>
   )

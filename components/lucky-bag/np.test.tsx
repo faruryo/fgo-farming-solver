@@ -263,6 +263,16 @@ describe('宝具を重ねたい順: 判定の表示', () => {
     expect(screen.getByRole('button', { name: '鯖1（セイバー）がほしい' })).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('すべて外した後に「重ねなくていい」を付けると、その印を消す「元に戻す」は出さない', () => {
+    press('鯖1（セイバー）がほしい')
+    press('ほしいをすべて外す')
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'すべて外す' }))
+    expect(screen.getByRole('button', { name: '元に戻す' })).toBeInTheDocument()
+    press('鯖1（セイバー）は重ねなくていい')
+    expect(screen.queryByRole('button', { name: '元に戻す' })).toBeNull()
+    expect(stored(STORAGE_KEYS.LUCKY_BAG_NP_SKIP)).toEqual({ 1: true })
+  })
+
   it('折りたたみの中で「ほしい」を付けても動かさず、並べ直すと一覧に出る', () => {
     press('鯖6（セイバー）がほしい')
     expect(folded()).toEqual(['B'])

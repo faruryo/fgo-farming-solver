@@ -92,8 +92,10 @@ const atNpLv = (values: readonly number[], npLv: number): number => values.at(np
 /** 上限 Lv に届いていなければ、上限 Lv まで育てたときの攻撃力で比べる */
 const LV_CAPS = new Map([[5, 90], [4, 80], [3, 70], [2, 65], [1, 60], [0, 65]])
 export const servantLvCap = (rarity: number): number => LV_CAPS.get(rarity) ?? 90
+/** フォウくんで上げた攻撃力。1騎ずつの値を持っていないので、全員が +1000 とみなす */
+export const FOU_ATK = 1000
 const atkAt = (servant: ServantNp, lv: number | undefined): number =>
-  servant.atk.at(Math.min(Math.max((lv ?? 0) - servantLvCap(servant.rarity), 0), servant.atk.length - 1)) ?? 0
+  (servant.atk.at(Math.min(Math.max((lv ?? 0) - servantLvCap(servant.rarity), 0), servant.atk.length - 1)) ?? 0) + FOU_ATK
 
 const roleRate = (servant: ServantNp, npLv: number, role: NpRole): number => {
   if (role === 'mid' && !isMidRole(servant)) return 0

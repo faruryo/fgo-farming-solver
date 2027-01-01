@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createNpRanking,
   DEFAULT_NP_VIEW,
+  FOU_ATK,
   isMidRole,
   readNpView,
   type NpView,
@@ -15,7 +16,8 @@ const svt = (base: number, extra: Partial<ServantNp> = {}, range: 'all' | 'one' 
   name: `鯖${base}`,
   className: 'saber',
   rarity: 5,
-  atk: [1],
+  // フォウくんの分を足して 1 になる値
+  atk: [1 - FOU_ATK],
   attacks: [{ range, power: rates(base) }],
   specials: [],
   party: { boost: 1, charge: 0, card: null },
@@ -96,17 +98,18 @@ describe('重ねると top3 が上がるか', () => {
 
 describe('比べる威力', () => {
   const pair = (lv: number | undefined, rarity: number) => {
+    // 比べる値には、フォウくんの +1000 が入る
     const target = svt(100, { atk: [1000, 1100, 1200], rarity })
     const levels: ServantLevels = lv === undefined ? {} : { 1: { lv } }
     return ranking({ servants: { 1: target }, own: { 1: 1 }, levels }).top('finalAll', 'mix')[0]?.power
   }
 
   it.each<[string, number | undefined, number, number]>([
-    ['★5の Lv 50 は Lv 90 の攻撃力', 50, 5, 100_000],
-    ['Lv 未入力も上限の攻撃力', undefined, 5, 100_000],
-    ['上限を超えていれば今の Lv', 91, 5, 110_000],
-    ['★4の上限は Lv 80', 81, 4, 110_000],
-    ['表の外の Lv は最後の値', 120, 5, 120_000],
+    ['★5の Lv 50 は Lv 90 の攻撃力', 50, 5, 200_000],
+    ['Lv 未入力も上限の攻撃力', undefined, 5, 200_000],
+    ['上限を超えていれば今の Lv', 91, 5, 210_000],
+    ['★4の上限は Lv 80', 81, 4, 210_000],
+    ['表の外の Lv は最後の値', 120, 5, 220_000],
   ])('%s', (_, lv, rarity, power) => {
     expect(pair(lv, rarity)).toBeCloseTo(power)
   })

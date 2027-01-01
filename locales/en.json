@@ -1242,6 +1242,7 @@
     "method-mix": "“Mixed” uses the average affinity against the seven knight classes.",
     "method-party": "Ally buffs, NP gain, survivability and event bonuses are not included.",
     "method-lv": "Servants below the level cap are compared as if fully leveled.",
+    "method-fou": "Every servant is assumed to have +1000 ATK from Fou-kun.",
     "method-mid": "Waves: servants with an AoE NP that raise ally NP damage by 20% or more, or charge ally NP by 20% or more."
   },
   "luckyBag": {

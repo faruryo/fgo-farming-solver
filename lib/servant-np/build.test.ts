@@ -5,6 +5,7 @@ import {
   type NpSourcePhantasm,
   type NpSourceServant,
   type NpSourceSkill,
+  type TraitRef,
 } from './build'
 
 const levels = (...values: number[]) => values.map(Value => ({ Value }))
@@ -20,10 +21,11 @@ const damage = (overrides: Partial<NpSourceFunction> = {}): NpSourceFunction => 
 const buff = (
   type: string,
   value: number,
-  { target = 'self', sval = {}, ...rest }: { target?: string; sval?: object; ckOpIndv?: { id: number }[]; script?: object; ckSelfIndv?: { name: string }[] } = {},
+  { target = 'self', sval = {}, functvals, ...rest }: { target?: string; sval?: object; functvals?: TraitRef[]; ckOpIndv?: TraitRef[]; script?: object; ckSelfIndv?: { name: string }[] } = {},
 ): NpSourceFunction => ({
   funcType: 'addStateShort',
   funcTargetType: target,
+  functvals,
   buffs: [{ name: type, type, ...rest }],
   svals: [{ Value: value, ...sval }],
 })
@@ -50,6 +52,7 @@ const servant = (overrides: Partial<NpSourceServant> = {}): NpSourceServant => (
   type: 'normal',
   className: 'saber',
   rarity: 5,
+  traits: [],
   atkGrowth: Array.from({ length: 120 }, (_, i) => i + 1),
   skills: [],
   classPassive: [],
@@ -104,10 +107,84 @@ describe('buildServantNpData', () => {
     ['field', buff('upAtk', 200, { script: { INDIVIDUALITIE: {} } })],
     ['enemy trait', buff('upNpdamage', 200, { ckOpIndv: [{ id: 300 }] })],
     ['quest', { ...buff('upAtk', 200), funcquestTvals: [94000000] }],
+    ['stars', buff('upAtk', 200, { sval: { StarHigher: 10 } })],
+    ['the success of an earlier effect', buff('upAtk', 200, { sval: { TriggeredFuncPosition: 2 } })],
+    ['the number of enemies', buff('upNpdamage', 200, { sval: { TriggeredFieldCountTarget: 1 } })],
+    ['a trait the servant does not have', buff('upAtk', 200, { target: 'ptAll', functvals: [{ id: 2002 }] })],
   ])('does not count a self buff limited by %s', (_, limited) => {
     const result = one({ skills: [skill([limited])] })
 
     expect(result.attacks[0].power[0]).toBe(4.5)
+  })
+
+  it('counts a buff for allies with a trait only when the servant has that trait', () => {
+    const limited = skill([buff('upAtk', 200, { target: 'ptAll', functvals: [{ id: 2002 }, { id: 2000 }] })])
+    const result = one({ traits: [{ id: 2000 }], skills: [limited] })
+
+    expect(result.attacks[0].power[0]).toBeCloseTo(5.4)
+    expect(result.party.boost).toBe(1)
+  })
+
+  it('reads a buff whose every listed trait is required, and one that excludes a trait', () => {
+    const every = { ...buff('upAtk', 200, { target: 'ptAll' }), overWriteTvalsList: [[{ id: 1000 }, { id: 200 }]] }
+    const without = buff('upAtk', 100, { target: 'ptAll', functvals: [{ id: 10009, negative: true }] })
+    const result = one({ traits: [{ id: 1000 }, { id: 10009 }], skills: [skill([every, without])] })
+
+    expect(result.attacks[0].power[0]).toBeCloseTo(4.5)
+    expect(result.party.boost).toBeCloseTo(1.1)
+  })
+
+  it('adds a special attack gained just before the damage', () => {
+    const before = buff('upDamage', 500, { ckOpIndv: [{ id: 2795 }, { id: 1177 }] })
+    const after = buff('upDamage', 500, { ckOpIndv: [{ id: 2002 }] })
+    const result = one({ noblePhantasms: [phantasm([before, damage(), after])] })
+
+    expect(result.specials).toEqual([
+      { target: '妖精', rates: [1.5, 1.5, 1.5, 1.5, 1.5] },
+      { target: '円卓の騎士', rates: [1.5, 1.5, 1.5, 1.5, 1.5] },
+    ])
+  })
+
+  it('adds the special attack to the noble phantasm damage buff instead of multiplying them', () => {
+    const result = one({
+      skills: [skill([buff('upNpdamage', 250), buff('upDamage', 500, { ckOpIndv: [{ id: 2002 }] })])],
+    })
+
+    expect(result.specials).toEqual([{ target: '竜', rates: [1.4, 1.4, 1.4, 1.4, 1.4] }])
+  })
+
+  it('keeps a special attack that needs both traits or excludes one apart from a plain one', () => {
+    const rates = [1.5, 1.5, 1.5, 1.5, 1.5]
+    const special = (ckOpIndv: TraitRef[], checkIndvType: number) =>
+      one({ skills: [skill([buff('upDamage', 500, { ckOpIndv, script: { checkIndvType } })])] }).specials
+
+    expect(special([{ id: 303 }, { id: 300 }], 1)).toEqual([{ target: '秩序かつ善', rates }])
+    expect(special([{ id: 1122 }, { id: 1000 }], 1)).toEqual([{ target: 'シャドウサーヴァント', rates }])
+    expect(special([{ id: 2076, negative: true }], 2)).toEqual([{ target: '超巨大以外', rates }])
+  })
+
+  it('multiplies a special attack that needs both traits by the one the noble phantasm has for either', () => {
+    const result = one({
+      noblePhantasms: [
+        phantasm([damage({ funcType: 'damageNpIndividual', svals: flat(3000).map(v => ({ ...v, Target: 201, Correction: 1500 })) })]),
+      ],
+      skills: [skill([buff('upDamage', 200, { ckOpIndv: [{ id: 1000 }, { id: 201 }], script: { checkIndvType: 1 } })])],
+    })
+
+    expect(result.specials).toEqual([
+      { target: '地の力', rates: [1.5, 1.5, 1.5, 1.5, 1.5] },
+      { target: '地の力かつサーヴァント', rates: [1.8, 1.8, 1.8, 1.8, 1.8] },
+    ])
+  })
+
+  it.each([
+    ['dice', { sval: { ActSet: 1 } }],
+    ['HP', { script: { HP_LOWER: 500 } }],
+    ['a trait the servant does not have', { functvals: [{ id: 2000 }] }],
+  ])('does not count a special attack limited by %s', (_, limit) => {
+    const result = one({ skills: [skill([buff('upDamage', 500, { ckOpIndv: [{ id: 103 }], ...limit })])] })
+
+    expect(result.specials).toEqual([])
   })
 
   it('lists a special attack that grows with the noble phantasm level, and repeats one that does not', () => {
@@ -145,6 +222,7 @@ describe('buildServantNpData', () => {
           buff('upCommandall', 200, { target: 'ptOne', ckSelfIndv: [{ name: 'cardArts' }] }),
           { funcType: 'gainNp', funcTargetType: 'ptOther', svals: [{ Value: 2000 }] },
           buff('upAtk', 900, { target: 'ptAll', ckOpIndv: [{ id: 300 }] }),
+          { funcType: 'gainNp', funcTargetType: 'ptAll', functvals: [{ id: 2002 }], svals: [{ Value: 5000 }] },
         ]),
       ],
     })
