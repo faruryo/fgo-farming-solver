@@ -373,7 +373,7 @@ describe('福袋選び: はじめまして福袋', () => {
     )
     expect(
       within(firstSection())
-        .getAllByRole('heading', { level: 3 })
+        .getAllByRole('heading', { level: 4 })
         .map((h) => h.textContent),
     ).toEqual(['セイバー 2騎', 'アーチャー 1騎'])
     expect(firstSection().querySelector('details')).not.toHaveAttribute('open')
@@ -398,7 +398,7 @@ describe('福袋選び: はじめまして福袋', () => {
     serve([old(firstMeet([1])), old(bag(1, 'A', [1]))])
     render(<LuckyBagPicker />)
     expect(
-      within(firstSection()).getByRole('heading', { level: 3 }),
+      within(firstSection()).getByRole('heading', { level: 4 }),
     ).toHaveTextContent(/^その他 1騎$/)
     for (const scope of [firstSection(), card('A')]) {
       const button = within(scope).getByRole('button', {

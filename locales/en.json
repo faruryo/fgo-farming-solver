@@ -1177,8 +1177,11 @@
     "unconfirmed-class": "* class restriction unconfirmed",
     "use-apples": "Use apples / Saint Quartz"
   },
-  "luckyBag": {
+  "gacha": {
     "back-to-dashboard": "Back to Dashboard",
+    "title": "Gacha Advisor"
+  },
+  "luckyBag": {
     "title": "Lucky Bag Picker",
     "loading": "Loading",
     "load-error": "Could not load the current summons. Please reload later.",

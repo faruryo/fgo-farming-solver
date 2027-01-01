@@ -27,7 +27,7 @@ import {
   ListChecks,
   Target,
   HeartHandshake,
-  ShoppingBag,
+  Dices,
   type LucideIcon,
 } from 'lucide-react'
 import NextLink from 'next/link'
@@ -118,9 +118,9 @@ export const menuGroups: MenuGroup[] = [
         label: { ja: 'イベント', en: 'Events' },
       },
       {
-        href: '/lucky-bag',
-        icon: ShoppingBag,
-        label: { ja: '福袋選び', en: 'Lucky Bag Picker' },
+        href: '/gacha',
+        icon: Dices,
+        label: { ja: 'ガチャおすすめ', en: 'Gacha Advisor' },
       },
       {
         href: '/farming/history',

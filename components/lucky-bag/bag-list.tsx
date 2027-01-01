@@ -32,13 +32,13 @@ type ListHeaderProps = {
 /** 印の有無でボタンが出入りしても下の一覧が動かないよう、行の高さを先に取る */
 const ListHeader = ({ title, headingRef, children }: ListHeaderProps) => (
   <div className="flex min-h-11 items-center justify-between gap-2">
-    <h2
+    <h3
       ref={headingRef}
       tabIndex={-1}
       className="scroll-mt-2 text-[15px] font-bold text-[color:var(--navy)]"
     >
       {title}
-    </h2>
+    </h3>
     {children}
   </div>
 )

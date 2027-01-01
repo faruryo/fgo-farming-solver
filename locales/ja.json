@@ -1100,8 +1100,11 @@
     "unconfirmed-class": "※対象クラス未確認",
     "use-apples": "りんご・石を使う"
   },
-  "luckyBag": {
+  "gacha": {
     "back-to-dashboard": "ダッシュボードへ戻る",
+    "title": "ガチャおすすめ"
+  },
+  "luckyBag": {
     "title": "福袋選び",
     "loading": "読み込み中",
     "load-error": "開催中の召喚を読み込めませんでした。時間をおいて再読み込みしてください。",

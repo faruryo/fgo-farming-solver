@@ -62,7 +62,7 @@ const LuckyBagCard: React.FC<{ bags: DashboardGacha[] }> = ({ bags }) => {
   const { t } = useTranslation(['dashboard'])
   return (
     <Link
-      href="/lucky-bag"
+      href="/gacha"
       className="u-fgo-card rounded-md overflow-hidden flex flex-col"
       style={{ background: 'var(--panel2)' }}
     >

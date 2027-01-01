@@ -48,9 +48,9 @@ export const BagCard = ({
     <li
       className={`flex flex-col gap-2 rounded-xl border bg-[color:var(--panel2)] p-3 ${highlight}`}
     >
-      <h3 className="text-sm font-bold text-[color:var(--navy)] [overflow-wrap:anywhere]">
+      <h4 className="text-sm font-bold text-[color:var(--navy)] [overflow-wrap:anywhere]">
         {luckyBagLabel(bag.name)}
-      </h3>
+      </h4>
       {count.total === 0 ? (
         <p className="text-xs text-[color:var(--text2)]">
           {t('no-data', '対象のデータがまだありません。')}

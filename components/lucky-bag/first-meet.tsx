@@ -28,7 +28,7 @@ const ClassGroups = ({ rest, wanted, onToggle }: PickProps) => {
     const name = classNameJa(className) ?? t('class-other', 'その他')
     return (
       <div key={className ?? 'other'} className="mb-4">
-        <h3 className="mb-2 flex items-center gap-2 border-b border-[color:var(--border)] pb-1 text-xs font-bold text-[color:var(--text2)]">
+        <h4 className="mb-2 flex items-center gap-2 border-b border-[color:var(--border)] pb-1 text-xs font-bold text-[color:var(--text2)]">
           {icon && (
             <Image
               src={icon}
@@ -40,7 +40,7 @@ const ClassGroups = ({ rest, wanted, onToggle }: PickProps) => {
             />
           )}
           {t('class-count', '{{name}} {{n}}騎', { name, n: servants.length })}
-        </h3>
+        </h4>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-2">
           {servants.map((servant) => (
             <ServantButton
@@ -89,9 +89,9 @@ export const FirstMeetSection = ({
       aria-label={luckyBagLabel(bag.name)}
       className="rounded-xl border border-[color:var(--gold2)] bg-[color:var(--panel2)] p-3"
     >
-      <h2 className="text-[15px] font-bold text-[color:var(--navy)] [overflow-wrap:anywhere]">
+      <h3 className="text-[15px] font-bold text-[color:var(--navy)] [overflow-wrap:anywhere]">
         {luckyBagLabel(bag.name)}
-      </h2>
+      </h3>
       <p className="my-1 text-sm font-bold">{summary}</p>
       {rest.length > 0 && (
         <>
