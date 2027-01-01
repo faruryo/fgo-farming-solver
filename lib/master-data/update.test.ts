@@ -109,6 +109,19 @@ describe('fetchDashboardMeta', () => {
     expect(result.gachas.map(g => g.id)).toEqual([1, 2])
   })
 
+  it('adds the class to pickup servants and keeps servants missing from the list', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({ json: () => Promise.resolve([{ ...makeGacha(1, 'chargeStone'), featuredSvtIds: [100100, 999999] }]) } as Response)
+      .mockResolvedValueOnce({ json: () => Promise.resolve([{ ...makeServant(100100), className: 'caster' }]) } as Response)
+
+    const result = await fetchDashboardMeta(undefined, { events: [] })
+
+    expect(result.gachas[0].pickupServants.map(s => [s.id, s.className])).toEqual([
+      [100100, 'caster'],
+      [999999, undefined],
+    ])
+  })
+
   it('generates correct SummonBanners URL for every gacha', async () => {
     const gachas = [makeGacha(10, 'stone'), makeGacha(20, 'chargeStone')]
     vi.mocked(fetch)

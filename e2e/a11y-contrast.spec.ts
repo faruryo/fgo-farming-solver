@@ -15,6 +15,7 @@ const ROUTES = [
   '/farming/manual',
   '/items',
   '/items/00',
+  '/gacha',
   '/material',
   '/material/saber',
   '/material/class-score',

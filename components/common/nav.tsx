@@ -27,6 +27,7 @@ import {
   ListChecks,
   Target,
   HeartHandshake,
+  Dices,
   type LucideIcon,
 } from 'lucide-react'
 import NextLink from 'next/link'
@@ -115,6 +116,11 @@ export const menuGroups: MenuGroup[] = [
         href: '/events',
         icon: Gift,
         label: { ja: 'イベント', en: 'Events' },
+      },
+      {
+        href: '/gacha',
+        icon: Dices,
+        label: { ja: 'ガチャおすすめ', en: 'Gacha Advisor' },
       },
       {
         href: '/farming/history',
