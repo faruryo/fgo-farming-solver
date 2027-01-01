@@ -4,21 +4,27 @@
  */
 import { servantRequestHeaders } from '../servant-face-icons/phase'
 import { buildServantNpData, type ClassAttackRate, type ClassRelation, type NpSourceServant } from './build'
-import { SERVANT_NP_KEY, SERVANT_NP_VERSION, type ServantNpData } from './types'
+import { SERVANT_NP_KEY, SERVANT_NP_VERSION, type ServantNp, type ServantNpData } from './types'
 
 /** 前回の何割を下回ったら、壊れた応答とみなすか */
 const MIN_COUNT_RATIO = 0.9
 
+type Counts = { servants: number; attackers: number }
+const countsOf = (servants: Record<string, Partial<ServantNp>> = {}): Counts => {
+  const all = Object.values(servants)
+  return { servants: all.length, attackers: all.filter(s => s.attacks?.length).length }
+}
+
 /** `etag` は、同じ作り方で作った値のときだけ持つ（作り方を変えたら無条件で取り直す） */
-type Previous = { count: number; etag: string | null }
+type Previous = Counts & { etag: string | null }
 
 const readPrevious = (raw: string | null): Previous | null => {
   try {
     const data = JSON.parse(raw ?? 'null') as Partial<ServantNpData> | null
-    const count = Object.keys(data?.servants ?? {}).length
-    if (count === 0) return null
+    const counts = countsOf(data?.servants)
+    if (counts.servants === 0) return null
     const current = data?.version === SERVANT_NP_VERSION && Boolean(data.affinity)
-    return { count, etag: current ? (data?.etag ?? null) : null }
+    return { ...counts, etag: current ? (data?.etag ?? null) : null }
   } catch {
     return null
   }
@@ -52,6 +58,7 @@ export const runServantNpPhase = async ({
   try {
     const previous = readPrevious(await get(SERVANT_NP_KEY))
     const response = await fetchSource(servantUrl, { headers: servantRequestHeaders(previous?.etag) })
+    // shortcut: 相性とクラス補正の表だけが変わっても作り直さない。新しいクラスはサーヴァントと一緒に増える。表だけが直されたら SERVANT_NP_VERSION を上げる
     if (response.status === 304) {
       logger.log('Servant NP data: nice_servant unchanged')
       return { failed: false }
@@ -62,9 +69,11 @@ export const runServantNpPhase = async ({
       await fetchJson<ClassRelation>(fetchSource, relationUrl),
       await fetchJson<ClassAttackRate>(fetchSource, attackRateUrl),
     )
-    const count = Object.keys(servants).length
-    if (count === 0 || count < (previous?.count ?? 0) * MIN_COUNT_RATIO) {
-      throw new Error(`servant count dropped: ${previous?.count ?? 0} -> ${count}`)
+    const before = previous ?? countsOf()
+    const after = countsOf(servants)
+    const dropped = (key: keyof Counts) => Reflect.get(after, key) < Reflect.get(before, key) * MIN_COUNT_RATIO
+    if (after.servants === 0 || dropped('servants') || dropped('attackers')) {
+      throw new Error(`servant data dropped: ${before.servants} (${before.attackers} attackers) -> ${after.servants} (${after.attackers})`)
     }
     if (unknownTraits.length > 0) logger.warn(`Servant NP data: unnamed special traits dropped: ${unknownTraits.join(', ')}`)
     const data: ServantNpData = {
@@ -75,7 +84,7 @@ export const runServantNpPhase = async ({
       updatedAt: new Date(now()).toISOString(),
     }
     await put(SERVANT_NP_KEY, JSON.stringify(data))
-    logger.log(`Servant NP data: ${count} servants`)
+    logger.log(`Servant NP data: ${after.servants} servants`)
     return { failed: false }
   } catch (error) {
     logger.error('Failed to update servant NP data:', error)

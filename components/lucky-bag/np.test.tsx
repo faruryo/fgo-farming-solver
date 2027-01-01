@@ -176,6 +176,7 @@ describe('宝具を重ねたい順: 判定の表示', () => {
     expect(shown()).toEqual(['A', 'C'])
     expect(folded()).toEqual(['B'])
     expect(fold()).not.toHaveAttribute('open')
+    expect(screen.queryByText(/当てはまる福袋はありません/)).toBeNull()
     expect(screen.getByText('top3 が上がる騎のいない福袋 1種')).toBeInTheDocument()
   })
 
@@ -190,7 +191,7 @@ describe('宝具を重ねたい順: 判定の表示', () => {
   })
 
   it('上がらない: 順位と、上にいる手持ちの名前・クラス・宝具Lv', () => {
-    expect(row(3)).toHaveTextContent('重ねても、いちばん良い相手で6位。')
+    expect(row(3)).toHaveTextContent('重ねても、最高で6位（最終・全体、相手は混成）。')
     expect(row(3)).toHaveTextContent('上：鯖11（セイバー・宝具1）、鯖12（セイバー・宝具1）、鯖13（セイバー・宝具1）')
   })
 
@@ -198,7 +199,7 @@ describe('宝具を重ねたい順: 判定の表示', () => {
     expect(row(4)).toHaveTextContent('補助の宝具。宝具1でも使えます。重ねると NP獲得量 25→28%')
     expect(row(5)).toHaveTextContent('宝具5。重ねても威力は上がりません。')
     expect(within(row(5)).queryByRole('button', { name: /重ねなくていい/ })).toBeNull()
-    expect(row(6)).toHaveTextContent(/引いて宝具1でも、いちばん良い相手で\d+位。上：鯖11/)
+    expect(row(6)).toHaveTextContent(/引いて宝具1でも、最高で\d+位（最終・全体、相手は混成）。上：鯖11/)
     expect(row(6)).not.toHaveTextContent('Infinity')
     expect(row(7)).toHaveTextContent('宝具のデータがまだありません。')
     expect(row(9)).toHaveTextContent('補助の宝具。宝具1でも使えます。')
@@ -212,6 +213,9 @@ describe('宝具を重ねたい順: 判定の表示', () => {
     })
     expect(folded()).toEqual(['A', 'B', 'C'])
     expect(resort()).toBeNull()
+    // 当てはまる福袋が無いときは、そう書いて折りたたみを開いておく
+    expect(screen.getByText(/当てはまる福袋はありません/)).toBeInTheDocument()
+    expect(fold()).toHaveAttribute('open')
   })
 
   it('手持ちの top3 は相手を選んで役割ごとに出し、上がる対象の数を添える', () => {
@@ -322,6 +326,13 @@ describe('宝具を重ねたい順: 宝具Lv が未入力', () => {
     await open()
     expect(toggle()).toBeNull()
     expect(row(1)).toHaveTextContent('宝具Lv が未入力なので、宝具1として計算しています。')
+    expect(screen.getByText('宝具Lv が未入力の所持サーヴァントは、宝具1とみなしています。')).toBeInTheDocument()
+  })
+
+  it('福袋の対象でない★5が未入力でも、比べる相手になるので注意を出す', async () => {
+    own({ 1: 1, 21: null })
+    serveAll()
+    await open()
     expect(screen.getByText('宝具Lv が未入力の所持サーヴァントは、宝具1とみなしています。')).toBeInTheDocument()
   })
 

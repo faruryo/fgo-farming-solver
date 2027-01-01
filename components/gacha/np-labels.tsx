@@ -46,6 +46,7 @@ export const EnemyMark = ({ enemy, alt, size }: { enemy: NpEnemy; alt: string; s
     <Image
       src={getClassIconUrl(enemy, 5)}
       alt={alt}
+      title={alt || undefined}
       width={size}
       height={size}
       unoptimized

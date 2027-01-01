@@ -66,7 +66,7 @@ export type NpRise = { role: NpRole; enemies: NpEnemy[]; top: number }
 /** 特攻の相手にだけ、重ねると top3 に上がる役割 */
 export type NpSpecialRise = { role: NpRole; target: string; top: number }
 /** いちばん良い相手での、重ねる前後の順位と、その上にいる手持ち（最大3騎） */
-export type NpBest = { role: NpRole; before: number; after: number; above: NpMember[] }
+export type NpBest = { role: NpRole; enemy: NpEnemy; before: number; after: number; above: NpMember[] }
 
 /** assumedNpLv は、宝具Lv が未入力でみなした値を使ったときだけ入る */
 export type NpJudgement = { assumedNpLv?: number } & (
@@ -234,7 +234,7 @@ const judgeAttack = (table: RankTable, member: NpMember, roles: readonly NpRole[
     assumed: member.assumed,
     rises,
     specials,
-    best: best ? { role: best.role, before: best.before, after: best.after, above: best.above.slice(0, TOP) } : null,
+    best: best ? { ...best, above: best.above.slice(0, TOP) } : null,
     party: roles.includes('mid') && isMidRole(member.servant) ? member.servant.party : null,
   }
 }

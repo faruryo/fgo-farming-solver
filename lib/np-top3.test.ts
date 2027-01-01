@@ -82,7 +82,7 @@ describe('重ねると top3 が上がるか', () => {
 
   it('もう3位以内で順位が変わらなければ、上がったと数えない', () => {
     const j = attack({ servants: { 1: svt(100), 2: svt(300) }, own: { 1: 1, 2: 1 } }, 1)
-    expect(j).toMatchObject({ kind: 'low', best: { before: 2, after: 2 } })
+    expect(j).toMatchObject({ kind: 'low', best: { enemy: 'mix', before: 2, after: 2 } })
   })
 
   it('未所持・データなし・宝具5・補助', () => {

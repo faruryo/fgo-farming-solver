@@ -6,7 +6,9 @@ const SERVANT_URL = 'https://example.test/nice_servant.json'
 const RELATION_URL = 'https://example.test/NiceClassRelation.json'
 const RATE_URL = 'https://example.test/NiceClassAttackRate.json'
 
-const servants = (count: number) =>
+const DAMAGE = { funcType: 'damageNp', funcTargetType: 'enemyAll', svals: [{ Value: 3000 }] }
+
+const servants = (count: number, attackers = count) =>
   Array.from({ length: count }, (_, i) => ({
     id: i + 1,
     collectionNo: i + 1,
@@ -14,10 +16,11 @@ const servants = (count: number) =>
     type: 'normal',
     className: 'saber',
     rarity: 5,
+    traits: [],
     atkGrowth: [],
     skills: [],
     classPassive: [],
-    noblePhantasms: [],
+    noblePhantasms: i < attackers ? [{ id: 1, card: '2', name: 'np', functions: [DAMAGE] }] : [],
   }))
 
 const atlas = (bodies: Record<string, Response>) =>
@@ -25,8 +28,8 @@ const atlas = (bodies: Record<string, Response>) =>
     Promise.resolve(new Map(Object.entries(bodies)).get(input as string) ?? new Response('not found', { status: 404 })),
   )
 
-const ok = (count: number) => ({
-  [SERVANT_URL]: new Response(JSON.stringify(servants(count)), { headers: { etag: '"v2"' } }),
+const ok = (count: number, attackers?: number) => ({
+  [SERVANT_URL]: new Response(JSON.stringify(servants(count, attackers)), { headers: { etag: '"v2"' } }),
   [RELATION_URL]: Response.json({ saber: {} }),
   [RATE_URL]: Response.json({ saber: 1000 }),
 })
@@ -34,7 +37,7 @@ const ok = (count: number) => ({
 const previous = (count: number, version = SERVANT_NP_VERSION) =>
   JSON.stringify({
     version,
-    servants: Object.fromEntries(Array.from({ length: count }, (_, i) => [i, {}])),
+    servants: Object.fromEntries(Array.from({ length: count }, (_, i) => [i, { attacks: [{}] }])),
     affinity: {},
     etag: 'W/"v1"',
   })
@@ -99,6 +102,7 @@ describe('runServantNpPhase', () => {
     ['nice_servant cannot be fetched', { [SERVANT_URL]: new Response('down', { status: 502 }) }],
     ['the class relation cannot be fetched', { ...ok(10), [RELATION_URL]: new Response('down', { status: 502 }) }],
     ['less than 90% of the servants are left', ok(8)],
+    ['less than 90% of the attacking noble phantasms are left', ok(10, 8)],
   ])('keeps the previous value and reports failure when %s', async (_, bodies) => {
     const { result, put } = await run(previous(10), bodies)
 

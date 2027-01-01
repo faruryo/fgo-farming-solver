@@ -80,18 +80,22 @@ export const Top3Panel = ({ ranking, view, candidateIds, drawn }: Top3PanelProps
         {t('top-lead', '戦う相手を選ぶと、役割ごとの上位3騎が出ます。「混成」は、七騎士のクラスが混ざるクエストです。')}
       </p>
       <div role="group" aria-label={t('enemy-label', '相手のクラス')} className="my-2 flex flex-wrap gap-1">
-        {NP_ENEMIES.map((e) => (
-          <button
-            key={e}
-            type="button"
-            aria-pressed={e === enemy}
-            aria-label={e === 'mix' ? t('enemy-mix-label', '七騎士が混ざる敵') : t('enemy-button', '{{name}}の敵', { name: enemyName(e) })}
-            onClick={() => setEnemy(e)}
-            className="flex size-11 cursor-pointer items-center justify-center rounded-lg border border-transparent aria-pressed:border-[color:var(--navy)] aria-pressed:bg-[#e3e8f4]"
-          >
-            <EnemyMark enemy={e} alt="" size={28} />
-          </button>
-        ))}
+        {NP_ENEMIES.map((e) => {
+          const label = e === 'mix' ? t('enemy-mix-label', '七騎士が混ざる敵') : t('enemy-button', '{{name}}の敵', { name: enemyName(e) })
+          return (
+            <button
+              key={e}
+              type="button"
+              aria-pressed={e === enemy}
+              title={label}
+              aria-label={label}
+              onClick={() => setEnemy(e)}
+              className="flex size-11 cursor-pointer items-center justify-center rounded-lg border border-transparent aria-pressed:border-[color:var(--navy)] aria-pressed:bg-[#e3e8f4]"
+            >
+              <EnemyMark enemy={e} alt="" size={28} />
+            </button>
+          )
+        })}
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(250px,100%),1fr))] gap-x-5 gap-y-3">
         {roles.map((role) => (

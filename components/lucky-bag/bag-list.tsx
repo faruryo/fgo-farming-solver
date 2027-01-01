@@ -88,6 +88,7 @@ type BagSectionsProps = Omit<BagGridProps, 'bags'> & {
 
 const BagSections = ({ order, headingRef, ...props }: BagSectionsProps) => {
   const { t } = useTranslation('luckyBag')
+  const none = order.shown.length === 0 && order.quiet.length > 0
   return (
     <>
       {props.np && (
@@ -95,9 +96,12 @@ const BagSections = ({ order, headingRef, ...props }: BagSectionsProps) => {
           {t('worth-title', '重ねる価値がありそうな福袋 {{n}}種', { n: order.shown.length })}
         </h3>
       )}
+      {none && (
+        <p className="text-[13px]">{t('worth-none', '当てはまる福袋はありません。比べ方を変えるか、下の一覧から選んでください。')}</p>
+      )}
       <BagGrid bags={order.shown} {...props} />
       {order.quiet.length > 0 && (
-        <details>
+        <details open={none}>
           <summary className="min-h-11 cursor-pointer content-center text-sm font-bold text-[color:var(--navy)]">
             {t('quiet-title', 'top3 が上がる騎のいない福袋 {{n}}種', { n: order.quiet.length })}
           </summary>

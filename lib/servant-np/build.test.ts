@@ -103,7 +103,8 @@ describe('buildServantNpData', () => {
   it.each([
     ['chance', buff('upAtk', 200, { sval: { Rate: 500 } })],
     ['dice', buff('upAtk', 200, { sval: { ActSet: 1 } })],
-    ['HP', buff('upAtk', 200, { script: { HP_LOWER: 500 } })],
+    ['low HP', buff('upAtk', 200, { script: { HP_LOWER: 500 } })],
+    ['high HP', buff('upAtk', 200, { script: { HP_HIGHER: 500 } })],
     ['field', buff('upAtk', 200, { script: { INDIVIDUALITIE: {} } })],
     ['enemy trait', buff('upNpdamage', 200, { ckOpIndv: [{ id: 300 }] })],
     ['quest', { ...buff('upAtk', 200), funcquestTvals: [94000000] }],
@@ -115,6 +116,28 @@ describe('buildServantNpData', () => {
     const result = one({ skills: [skill([limited])] })
 
     expect(result.attacks[0].power[0]).toBe(4.5)
+  })
+
+  it('counts the skill of a form only for the noble phantasm used in that form', () => {
+    const transform: NpSourceFunction = { funcType: 'transformServant', funcTargetType: 'self', svals: [{}] }
+    const phantasms = [
+      phantasm([damage({ funcTargetType: 'enemy' })], { id: 1, name: '前の姿' }),
+      phantasm([damage()], { id: 2, name: '後の姿' }),
+    ]
+    const powers = (first: NpSourceFunction[], second: NpSourceFunction[]) =>
+      one({
+        noblePhantasms: phantasms,
+        skills: [
+          skill([buff('upAtk', 1000)], { id: 9 }),
+          skill(second, { id: 32, num: 3, priority: 2 }),
+          skill(first, { id: 31, num: 3, priority: 1 }),
+        ],
+      }).attacks.map(a => [a.range, a.power[0]])
+
+    // 前の姿で使うと後の姿になり、後の姿で使っても姿は変わらない
+    expect(powers([transform], [buff('upNpdamage', 300)])).toEqual([['one', 9], ['all', 11.7]])
+    // どちらで使っても、もう片方の姿になる
+    expect(powers([transform, buff('upNpdamage', 300)], [transform])).toEqual([['one', 9], ['all', 11.7]])
   })
 
   it('counts a buff for allies with a trait only when the servant has that trait', () => {
@@ -129,8 +152,10 @@ describe('buildServantNpData', () => {
     const every = { ...buff('upAtk', 200, { target: 'ptAll' }), overWriteTvalsList: [[{ id: 1000 }, { id: 200 }]] }
     const without = buff('upAtk', 100, { target: 'ptAll', functvals: [{ id: 10009, negative: true }] })
     const result = one({ traits: [{ id: 1000 }, { id: 10009 }], skills: [skill([every, without])] })
+    const met = one({ traits: [{ id: 1000 }, { id: 200 }, { id: 10009 }], skills: [skill([every, without])] })
 
     expect(result.attacks[0].power[0]).toBeCloseTo(4.5)
+    expect(met.attacks[0].power[0]).toBeCloseTo(5.4)
     expect(result.party.boost).toBeCloseTo(1.1)
   })
 
@@ -206,6 +231,15 @@ describe('buildServantNpData', () => {
     expect(result.servants['2'].specials).toEqual([{ target: '神性', rates: [1.5, 1.5, 1.5, 1.5, 1.5] }])
     expect(result.servants['3'].specials).toEqual([])
     expect(result.unknownTraits).toEqual([99999])
+  })
+
+  it('adds the base rate to a special attack that grows with the number of traits', () => {
+    const sum = damage({
+      funcType: 'damageNpIndividualSum',
+      svals: flat(3000).map(s => ({ ...s, TargetList: [2002], Value2: 1000, Correction: 200 })),
+    })
+
+    expect(one({ noblePhantasms: [phantasm([sum])] }).specials).toEqual([{ target: '竜', rates: [1.2, 1.2, 1.2, 1.2, 1.2] }])
   })
 
   it('marks a special attack against a class with that class', () => {
