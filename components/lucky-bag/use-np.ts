@@ -3,9 +3,8 @@
 import { useMemo } from 'react'
 import { useServantNp } from '../../hooks/use-servant-np'
 import type { Holdings } from '../../lib/lucky-bag'
-import { createNpRanking, type NpJudgement, type NpRanking, type NpView } from '../../lib/np-top3'
+import { createNpRanking, hasUnenteredLowRarity, type NpJudgement, type NpRanking, type NpView } from '../../lib/np-top3'
 import type { ServantLevels } from '../../lib/servant-levels'
-import type { ServantNpData } from '../../lib/servant-np/types'
 
 type NpInput = {
   holdings: Holdings
@@ -37,11 +36,6 @@ const cachedJudge = (ranking: NpRanking) => {
     cache.set(id, judgement)
     return judgement
   }
-}
-
-const hasUnenteredLowRarity = (data: ServantNpData, holdings: Holdings): boolean => {
-  const rarities = new Map(Object.entries(data.servants).map(([id, s]) => [Number(id), s.rarity]))
-  return [...holdings].some(([id, npLv]) => npLv === null && (rarities.get(id) ?? 5) < 5)
 }
 
 export const useNpBoard = (enabled: boolean, input: NpInput): NpBoard | null => {

@@ -46,9 +46,14 @@ export const isMidRole = (servant: ServantNp): boolean =>
   servant.attacks.some(a => a.range === 'all') &&
   (servant.party.boost >= MID_BOOST || servant.party.charge >= MID_CHARGE)
 
+/** 手持ちに、宝具Lv が未入力の★4以下がいるか */
+export const hasUnenteredLowRarity = (data: ServantNpData, holdings: Holdings): boolean =>
+  Object.entries(data.servants).some(([id, s]) => s.rarity < 5 && holdings.get(Number(id)) === null)
+
 export type NpMember = {
   id: number
   servant: ServantNp
+  /** 0 は未所持（次の1枚が宝具1） */
   npLv: number
   /** 宝具Lv が未入力で、みなした値を使っている */
   assumed: boolean
@@ -65,8 +70,13 @@ export type NpBest = { role: NpRole; before: number; after: number; above: NpMem
 
 /** assumedNpLv は、宝具Lv が未入力でみなした値を使ったときだけ入る */
 export type NpJudgement = { assumedNpLv?: number } & (
-  /** unowned: 未所持 / noData: 宝具のデータが無い / max: 宝具5 / excluded: バーサーカーを比べない設定 */
-  | { kind: 'unowned' | 'noData' | 'max' | 'excluded' }
+  /** noData: 宝具のデータが無い / max: 宝具5 / excluded: バーサーカーを比べない設定 */
+  | { kind: 'noData' | 'max' | 'excluded' }
+  /**
+   * 未所持。drawn は、引いて宝具1・上限 Lv になったときの判定。
+   * 引く前の順位は無いので best.before は Infinity、補助宝具の effects は前後とも宝具1の値
+   */
+  | { kind: 'unowned'; drawn?: NpJudgement }
   | { kind: 'support'; effects: { name: string; before: number; after: number }[] }
   | {
       /** up: top3 が上がる / special: 特攻の相手にだけ上がる / low: 上がらない */
@@ -83,8 +93,8 @@ export type NpRanking = {
   /** 手持ちの上位3騎 */
   top: (role: NpRole, enemy: NpEnemy) => NpRanked[]
   judge: (id: number) => NpJudgement
-  /** 渡したサーヴァントのうち、重ねるとこの役割・相手の top3 に上がる騎数 */
-  countRisers: (ids: Iterable<number>, role: NpRole, enemy: NpEnemy) => number
+  /** 渡したサーヴァントのうち、重ねるとこの役割・相手の top3 に上がる騎数。drawn なら、未所持が引いて入る分も数える */
+  countRisers: (ids: Iterable<number>, role: NpRole, enemy: NpEnemy, drawn?: boolean) => number
 }
 
 const atNpLv = (values: readonly number[], npLv: number): number => values.at(npLv - 1) ?? 0
@@ -129,9 +139,12 @@ const enemyRate = (affinity: AffinityTable, servant: ServantNp, npLv: number, en
 type Rank = { before: number; after: number; above: NpMember[] }
 
 /** 手持ちを、宝具Lv を決めた形にする。宝具のデータが無いサーヴァントは入れない */
-const createMembers = (data: ServantNpData, holdings: Holdings, view: NpView): Map<number, NpMember> => {
-  const servants = new Map(Object.entries(data.servants).map(([id, servant]) => [Number(id), servant]))
-  return new Map(
+const createMembers = (
+  servants: ReadonlyMap<number, ServantNp>,
+  holdings: Holdings,
+  view: NpView,
+): Map<number, NpMember> =>
+  new Map(
     [...holdings].flatMap(([id, npLv]): [number, NpMember][] => {
       const servant = servants.get(id)
       if (!servant) return []
@@ -139,7 +152,6 @@ const createMembers = (data: ServantNpData, holdings: Holdings, view: NpView): M
       return [[id, { id, servant, npLv: npLv ?? assumedLv, assumed: npLv === null }]]
     }),
   )
-}
 
 /** 役割・相手・特攻の相手ごとの順位表。同じ表は1度だけ作る */
 const createRankTable = (
@@ -148,9 +160,10 @@ const createRankTable = (
   levels: ServantLevels,
 ) => {
   const lvs = new Map(Object.entries(levels).map(([id, level]) => [Number(id), level.lv]))
-  const power = ({ id, servant }: NpMember, npLv: number, role: NpRole, enemy: NpEnemy, target?: string): number =>
+  const power = ({ id, servant, npLv: held }: NpMember, npLv: number, role: NpRole, enemy: NpEnemy, target?: string): number =>
     roleRate(servant, npLv, role) *
-    atkAt(servant, lvs.get(id)) *
+    // 未所持の騎に Lv が残っていても、引いた直後は上限 Lv で比べる
+    atkAt(servant, held === 0 ? undefined : lvs.get(id)) *
     enemyRate(affinity, servant, npLv, enemy) *
     specialRate(servant, npLv, target)
 
@@ -169,11 +182,14 @@ const createRankTable = (
 
   /** 1枚重ねる前と後の順位と、後の順位の上にいる手持ち。この役割の宝具を持たなければ null */
   const rank = (member: NpMember, role: NpRole, enemy: NpEnemy, target?: string): Rank | null => {
-    const now = power(member, member.npLv, role, enemy, target)
     const next = power(member, member.npLv + 1, role, enemy, target)
     if (next === 0) return null
     const others = table(role, enemy, target).filter(m => m.id !== member.id)
-    const before = 1 + others.filter(m => m.power > now).length
+    // 未所持は引く前の順位が無いので、3位以内に入れば上がったと数える
+    const before =
+      member.npLv === 0
+        ? Infinity
+        : 1 + others.filter(m => m.power > power(member, member.npLv, role, enemy, target)).length
     const after = Math.min(before, 1 + others.filter(m => m.power * MARGIN > next).length)
     return { before, after, above: others.slice(0, after - 1) }
   }
@@ -229,7 +245,7 @@ const judgeSupport = ({ servant, npLv }: NpMember): NpJudgement => ({
   kind: 'support',
   effects: servant.support.map(({ name, values }) => ({
     name,
-    before: atNpLv(values, npLv),
+    before: atNpLv(values, Math.max(npLv, 1)),
     after: atNpLv(values, npLv + 1),
   })),
 })
@@ -240,7 +256,8 @@ export const createNpRanking = (
   levels: ServantLevels,
   view: NpView,
 ): NpRanking => {
-  const members = createMembers(data, holdings, view)
+  const servants = new Map(Object.entries(data.servants).map(([id, servant]) => [Number(id), servant]))
+  const members = createMembers(servants, holdings, view)
   const compared = ({ servant }: NpMember) => view.berserker || servant.className !== 'berserker'
   const ranks = createRankTable([...members.values()].filter(m => compared(m)), affinityTable(data), levels)
   const roles: readonly NpRole[] = view.role === 'every' ? NP_ROLES : [view.role]
@@ -251,18 +268,28 @@ export const createNpRanking = (
     return compared(member) ? judgeAttack(ranks, member, roles) : { kind: 'excluded' }
   }
 
+  const unownedMember = (id: number): NpMember | undefined => {
+    const servant = servants.get(id)
+    return servant && { id, servant, npLv: 0, assumed: false }
+  }
+
+  const judgeDrawn = (id: number): NpJudgement => {
+    const member = unownedMember(id)
+    return member ? judgeMember(member) : { kind: 'noData' }
+  }
+
   return {
     top: (role, enemy) => ranks.table(role, enemy).slice(0, TOP),
     judge: id => {
-      if (!holdings.has(id)) return { kind: 'unowned' }
+      if (!holdings.has(id)) return { kind: 'unowned', drawn: judgeDrawn(id) }
       const member = members.get(id)
       if (!member) return { kind: 'noData' }
       const judgement = judgeMember(member)
       return member.assumed ? { ...judgement, assumedNpLv: member.npLv } : judgement
     },
-    countRisers: (ids, role, enemy) =>
+    countRisers: (ids, role, enemy, drawn = false) =>
       [...new Set(ids)].filter(id => {
-        const member = members.get(id)
+        const member = members.get(id) ?? (drawn ? unownedMember(id) : undefined)
         if (!member || member.npLv >= SERVANT_NP_LV_MAX || !compared(member)) return false
         return isRise(ranks.rank(member, role, enemy))
       }).length,

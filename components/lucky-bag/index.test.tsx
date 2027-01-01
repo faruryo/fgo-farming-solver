@@ -11,7 +11,8 @@ import {
 import '../../lib/i18n'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 import type { DashboardGacha } from '../../lib/master-data/types'
-import { LuckyBagPicker } from '.'
+// 召喚のデータを読むのはページ側なので、ページごと描く
+import LuckyBagPicker from '../../app/gacha/page'
 
 const meta = vi.hoisted(
   (): { value: { data: unknown; isLoading: boolean; error: unknown } } => ({
@@ -159,7 +160,7 @@ describe('福袋選び: ページの状態', () => {
   it('福袋の開催が無いときは1文だけで、一覧と並び順を出さない', () => {
     serve([])
     render(<LuckyBagPicker />)
-    expect(screen.getByText('開催中の福袋はありません。')).toBeInTheDocument()
+    expect(screen.getByText('開催中の召喚はありません。')).toBeInTheDocument()
     expect(screen.queryByRole('list')).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
   })
@@ -180,7 +181,7 @@ describe('福袋選び: ページの状態', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       '開催中の召喚を読み込めませんでした',
     )
-    expect(screen.queryByText('開催中の福袋はありません。')).toBeNull()
+    expect(screen.queryByText('開催中の召喚はありません。')).toBeNull()
   })
 
   it('所持が1騎も無いときは、案内と育成素材計算機へのリンクを出す', () => {

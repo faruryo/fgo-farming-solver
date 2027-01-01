@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useShownOrder } from '../../hooks/use-shown-order'
 import {
   countLuckyBag,
   firstMeetRest,
@@ -13,10 +14,6 @@ import {
 } from '../../lib/lucky-bag'
 import type { DashboardGacha } from '../../lib/master-data/types'
 
-type Entry = { id: number; quiet: boolean }
-
-const signature = (entries: readonly Entry[]) => entries.map((e) => `${e.id}${e.quiet ? '-' : ''}`).join()
-
 type OrderNp = {
   /** 比べ方が変わると変わる文字列。変わったら並べ直す */
   key: string
@@ -24,34 +21,25 @@ type OrderNp = {
   risers?: NpRisers
 }
 
-/**
- * 表示中の順と折りたたみの中身は、開いたとき・並び順か比べ方が変わったとき・`resort` を呼んだときだけ計算し直す。
- */
-export const useShownOrder = (
+/** 福袋の並びと、折りたたむ福袋。取り直すのは、開いたとき・並び順か比べ方が変わったとき・`resort` を呼んだときだけ */
+export const useShownBags = (
   bags: readonly DashboardGacha[],
   mode: LuckyBagSortMode,
   holdings: Holdings,
   wanted: ReadonlySet<number>,
-  { key: npKey, risers }: OrderNp,
+  { key, risers }: OrderNp,
 ) => {
   const current = sortLuckyBags(bags, mode, holdings, wanted, risers).map((bag) => ({
     id: bag.id,
+    bag,
     quiet: risers !== undefined && isQuietBag(countLuckyBag(bag, holdings, wanted, risers)),
   }))
-  const key = `${mode} ${npKey}`
-  const [shown, setShown] = useState({ key, entries: current })
-  if (shown.key !== key) setShown({ key, entries: current })
-  const byId = new Map(bags.map((b) => [b.id, b]))
-  const present = shown.entries.flatMap((entry) => {
-    const bag = byId.get(entry.id)
-    return bag ? [{ ...entry, bag }] : []
-  })
+  const { shown, stale, resort } = useShownOrder(current, `${mode} ${key}`)
   return {
-    shown: present.filter((e) => !e.quiet).map((e) => e.bag),
-    quiet: present.filter((e) => e.quiet).map((e) => e.bag),
-    // 終了して消えた福袋の分だけ違うときは、並びは変わっていない
-    stale: signature(current) !== signature(present),
-    resort: () => setShown({ key, entries: current }),
+    shown: shown.filter((e) => !e.quiet).map((e) => e.bag),
+    quiet: shown.filter((e) => e.quiet).map((e) => e.bag),
+    stale,
+    resort,
   }
 }
 

@@ -87,7 +87,7 @@ const LuckyBagCard: React.FC<{ bags: DashboardGacha[] }> = ({ bags }) => {
 }
 
 export const GachaSection: React.FC<GachaSectionProps> = ({ gachas }) => {
-  const { t } = useTranslation(['dashboard'])
+  const { t } = useTranslation(['dashboard', 'gacha'])
   const [now, setNow] = React.useState(() => Date.now())
   React.useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000)
@@ -105,6 +105,7 @@ export const GachaSection: React.FC<GachaSectionProps> = ({ gachas }) => {
       <div className="u-section-header">
         <h2 className="u-section-header-title">{t('開催中の召喚')}</h2>
         <div className="u-section-header-line" />
+        <Link href="/gacha" className="inline-flex min-h-11 items-center text-xs underline underline-offset-4">{t('gacha:compare-link', 'ガチャおすすめで比べる')}</Link>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

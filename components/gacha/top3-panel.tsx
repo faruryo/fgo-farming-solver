@@ -12,19 +12,31 @@ type Top3PanelProps = {
   view: NpView
   /** 重ねると top3 に上がる騎を数える対象（「重ねなくていい」は除いて渡す） */
   candidateIds: readonly number[]
+  /** 未所持が引いて入る分も数える（ピックアップ召喚） */
+  drawn?: boolean
 }
 
 const faceUrl = (id: number): string => `${staticOrigin}/${region}/Faces/f_${id * 10}.png`
 
 type RoleColumnProps = Omit<Top3PanelProps, 'view'> & { role: NpRole; enemy: NpEnemy }
 
-const RoleColumn = ({ ranking, role, enemy, candidateIds }: RoleColumnProps) => {
+const RisersText = ({ count, drawn }: { count: number; drawn?: boolean }) => {
+  const { t } = useTranslation('gacha')
+  if (count === 0) {
+    return drawn ? t('top-no-draw-risers', '引いて上がる対象はいません') : t('top-no-risers', '重ねて上がる対象はいません')
+  }
+  return drawn
+    ? t('top-draw-risers', '引くと上がる対象：{{n}}騎', { n: count })
+    : t('top-risers', '重ねると上がる対象：{{n}}騎', { n: count })
+}
+
+const RoleColumn = ({ ranking, role, enemy, candidateIds, drawn }: RoleColumnProps) => {
   const { t } = useTranslation('gacha')
   const roleName = useRoleName()
   const className = useClassName()
   const top = ranking.top(role, enemy)
   const strongest = top.at(0)?.power ?? 1
-  const risers = ranking.countRisers(candidateIds, role, enemy)
+  const risers = ranking.countRisers(candidateIds, role, enemy, drawn)
   return (
     <div>
       <h4 className="mb-1 border-b border-[color:var(--border)] pb-1 text-xs font-bold text-[color:var(--text2)]">
@@ -48,16 +60,14 @@ const RoleColumn = ({ ranking, role, enemy, candidateIds }: RoleColumnProps) => 
         ))}
       </ol>
       <p className={`mt-1 text-xs ${risers > 0 ? 'font-bold text-[color:var(--green)]' : 'text-[color:var(--text3)]'}`}>
-        {risers > 0
-          ? t('top-risers', '重ねると上がる対象：{{n}}騎', { n: risers })
-          : t('top-no-risers', '重ねて上がる対象はいません')}
+        <RisersText count={risers} drawn={drawn} />
       </p>
     </div>
   )
 }
 
 /** 相手を選んで、役割ごとの手持ちの上位3騎を見る */
-export const Top3Panel = ({ ranking, view, candidateIds }: Top3PanelProps) => {
+export const Top3Panel = ({ ranking, view, candidateIds, drawn }: Top3PanelProps) => {
   const { t } = useTranslation('gacha')
   const enemyName = useEnemyName()
   const [enemy, setEnemy] = useState<NpEnemy>('mix')
@@ -85,7 +95,7 @@ export const Top3Panel = ({ ranking, view, candidateIds }: Top3PanelProps) => {
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(250px,100%),1fr))] gap-x-5 gap-y-3">
         {roles.map((role) => (
-          <RoleColumn key={role} ranking={ranking} role={role} enemy={enemy} candidateIds={candidateIds} />
+          <RoleColumn key={role} ranking={ranking} role={role} enemy={enemy} candidateIds={candidateIds} drawn={drawn} />
         ))}
       </div>
     </section>
