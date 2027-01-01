@@ -69,7 +69,7 @@ const CARD_RATES = new Map<NpCard, number>([['buster', 1.5], ['arts', 1], ['quic
 const CARD_TRAITS = new Map<string, NpCard>([['cardBuster', 'buster'], ['cardArts', 'arts'], ['cardQuick', 'quick']])
 const SELF_TARGETS = new Set(['self', 'ptAll', 'ptOne'])
 const ALLY_TARGETS = new Set(['ptAll', 'ptOne', 'ptOther', 'ptOneOther'])
-const CONDITION_SCRIPTS = ['INDIVIDUALITIE', 'INDIVIDUALITIE_OR', 'HP_LOWER']
+const CONDITION_SCRIPTS = ['INDIVIDUALITIE', 'INDIVIDUALITIE_OR', 'HP_LOWER', 'HP_HIGHER']
 // 出目、スターの数、直前の効果の成否、満腹度、敵の数
 const CONDITION_SVALS = ['ActSet', 'StarHigher', 'TriggeredFuncPosition', 'TriggeredTargetBattlePointRateRange', 'TriggeredFieldCountTarget']
 /** buff の script の checkIndvType。この値なら、並んだ特性をすべて持つ相手だけに効く */
@@ -126,6 +126,24 @@ const phantasmsOf = (servant: NpSourceServant): NpSourcePhantasm[] =>
 
 const skillsOf = (servant: NpSourceServant): NpSourceSkill[] => strongest(servant.skills, s => String(s.num))
 
+const isTransform = (s: NpSourceSkill): boolean => s.functions.some(f => f.funcType === 'transformServant')
+
+/**
+ * その宝具に掛かるスキル。姿と宝具が変わる騎は、同じ枠に形態ごとのスキルを持つ。
+ * 姿を変えるものは変わった後の宝具に、変えないものは同じ形態の宝具に掛かる。
+ * shortcut: 形態は2つで、そのスキルに強化が無いものとする。3つ目の形態か強化が出たら、形態の番号を元データから読む
+ */
+const skillsFor = (servant: NpSourceServant, phantasm: NpSourcePhantasm): NpSourceSkill[] => {
+  const num = servant.skills.find(s => isTransform(s))?.num
+  const forms = servant.skills.filter(s => s.num === num).sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
+  const form = phantasmsOf(servant).indexOf(phantasm)
+  if (num === undefined || forms.length !== 2 || phantasmsOf(servant).length !== 2) return skillsOf(servant)
+  return [
+    ...skillsOf(servant).filter(s => s.num !== num),
+    ...forms.filter((s, i) => (isTransform(s) ? 1 - i : i) === form),
+  ]
+}
+
 const isDamage = (f: NpSourceFunction): boolean => f.funcType.startsWith('damageNp')
 
 type Traits = ReadonlySet<number>
@@ -161,7 +179,7 @@ const selfEffects = (servant: NpSourceServant, phantasm: NpSourcePhantasm): Self
   const traits = traitsOf(servant)
   const damageAt = phantasm.functions.findIndex(f => isDamage(f))
   const all = [
-    ...skillsOf(servant).flatMap(s => s.functions).map(f => ({ f, sval: f.svals.at(-1) })),
+    ...skillsFor(servant, phantasm).flatMap(s => s.functions).map(f => ({ f, sval: f.svals.at(-1) })),
     ...servant.classPassive.flatMap(s => s.functions).map(f => ({ f, sval: f.svals.at(0) })),
     ...phantasm.functions.slice(0, damageAt).map(f => ({ f, sval: f.svals.at(0) })),
   ]

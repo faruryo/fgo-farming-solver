@@ -57,7 +57,7 @@ export type ServantNp = {
 }
 
 /** 作り方を変えたら上げる。前回の値と違えば、元のデータが変わっていなくても作り直す */
-export const SERVANT_NP_VERSION = 1
+export const SERVANT_NP_VERSION = 2
 
 export type ServantNpData = {
   version?: number
