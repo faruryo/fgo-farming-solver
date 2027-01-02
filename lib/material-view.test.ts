@@ -3,13 +3,23 @@ import { applyViewPatch, DEFAULT_MATERIAL_VIEW, hasViewFilter, parseMaterialView
 
 describe('parseMaterialView', () => {
   it('keeps valid values', () => {
-    const v = { class: 'saber', rarities: [5, 4], servantFilter: 'hide-unowned', sortMode: 'new' }
+    const v = { class: 'saber', rarities: [5, 4], servantFilter: 'level-missing', sortMode: 'fou-asc', npLv: 5, npType: 'support' }
     expect(parseMaterialView(v)).toEqual(v)
   })
 
   it('falls back per field for unknown values', () => {
     expect(parseMaterialView({ class: 'gone', rarities: [5, 9, '4', 5], servantFilter: 'x', sortMode: 'new' }))
       .toEqual({ ...DEFAULT_MATERIAL_VIEW, rarities: [5], sortMode: 'new' })
+  })
+
+  it('keeps an old saved value without the NP fields', () => {
+    const old = { class: 'saber', rarities: [5], servantFilter: 'hide-done', sortMode: 'new' }
+    expect(parseMaterialView(old)).toEqual({ ...old, npLv: 0, npType: 'all' })
+  })
+
+  it('drops unknown NP filter values', () => {
+    for (const npLv of [6, 1.5, '3', null]) expect(parseMaterialView({ npLv }).npLv).toBe(0)
+    expect(parseMaterialView({ npType: 'buster' }).npType).toBe('all')
   })
 
   it('returns defaults for broken storage', () => {
@@ -21,6 +31,8 @@ describe('hasViewFilter', () => {
   it('ignores sort order', () => {
     expect(hasViewFilter({ ...DEFAULT_MATERIAL_VIEW, sortMode: 'new' })).toBe(false)
     expect(hasViewFilter({ ...DEFAULT_MATERIAL_VIEW, rarities: [5] })).toBe(true)
+    expect(hasViewFilter({ ...DEFAULT_MATERIAL_VIEW, npLv: 1 })).toBe(true)
+    expect(hasViewFilter({ ...DEFAULT_MATERIAL_VIEW, npType: 'aoe' })).toBe(true)
   })
 })
 

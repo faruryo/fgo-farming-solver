@@ -10,7 +10,8 @@ import { MaterialCatalogItem, MaterialCatalogServant } from '../../lib/material-
 import { useChaldeaState } from '../../hooks/use-chaldea-state'
 import { useRequiredMaterials } from '../../hooks/use-required-materials'
 import { useServantLevels } from '../../hooks/use-servant-levels'
-import type { ServantLevelImportRow } from '../../lib/servant-levels'
+import { useServantNp } from '../../hooks/use-servant-np'
+import type { ServantLevel, ServantLevelImportRow } from '../../lib/servant-levels'
 import { withCurrentSkills, withOwnedServants } from '../../lib/servant-roster-owned'
 import { createServantState, ServantState } from '../../hooks/create-chaldea-state'
 import { computeServantResult } from '../../lib/required-materials'
@@ -19,7 +20,7 @@ import { groupActiveEventBonuses, nextEventBonusBoundary } from '../../lib/event
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 import { safeSetItem } from '../../lib/storage/safe-storage'
 import { useLocalStorage } from '../../hooks/use-local-storage'
-import { applyViewPatch, DEFAULT_MATERIAL_VIEW, hasViewFilter, parseMaterialView, type MaterialView, type ServantFilter, type ServantSortMode } from '../../lib/material-view'
+import { applyViewPatch, DEFAULT_MATERIAL_VIEW, hasViewFilter, parseMaterialView, type MaterialView, type NpTypeFilter, type ServantFilter, type ServantSortMode } from '../../lib/material-view'
 import { ClassId } from '../../constants/classes'
 import { ServantCard } from './servant-card'
 import { ServantRosterImport } from './servant-roster-import'
@@ -28,13 +29,12 @@ import { PageHeader } from '../common/page-header'
 import {
   applyGlobalTargetToState,
   GlobalTargetPanel,
-  isServantDone,
-  matchesServantFilter,
   MaterialFilterBar,
   MaterialStatsAside,
-  sortServants,
   TrackingSuggestionBanner,
 } from './parts/material-index-controls'
+import { isServantDone, matchesServantFilter, sortServants } from '../../lib/material-servant-list'
+import { useLevelDialogState } from '../../hooks/use-level-dialog-state'
 
 export type MaterialIndexProps = {
   servants: MaterialCatalogServant[]
@@ -83,10 +83,12 @@ function useServantHashScroll(params: {
   mounted: boolean
   servants: MaterialCatalogServant[]
   sorted: MaterialCatalogServant[]
+  /** 宝具のデータを読んでいて、対象が隠れるかがまだ決まらない */
+  pending: boolean
   onResetFiltersForHash: () => void
   onClearHashOverride: () => void
 }) {
-  const { mounted, servants, sorted, onResetFiltersForHash, onClearHashOverride } = params
+  const { mounted, servants, sorted, pending, onResetFiltersForHash, onClearHashOverride } = params
   const [currentHash, setCurrentHash] = useState('')
   const processedHash = useRef('')
 
@@ -101,7 +103,7 @@ function useServantHashScroll(params: {
   }, [onClearHashOverride])
 
   useEffect(() => {
-    if (!mounted) return
+    if (!mounted || pending) return
     if (!currentHash.startsWith('#svt-')) {
       processedHash.current = ''
       return
@@ -128,47 +130,7 @@ function useServantHashScroll(params: {
       setTimeout(() => el.classList.remove('u-highlight'), 5000)
     }, 400)
     return () => clearTimeout(timer)
-  }, [mounted, servants, sorted, currentHash, onResetFiltersForHash])
-}
-
-function useLevelDialogState(servantFilterRef: React.RefObject<HTMLSelectElement | null>) {
-  const [levelDialogOpen, setLevelDialogOpen] = useState(false)
-  const [levelEditing, setLevelEditing] = useState<{ servantId: number; button: HTMLButtonElement } | null>(null)
-  const markedUnownedRef = useRef<number | null>(null)
-
-  const handleEditLevel = useCallback((servantId: number, button: HTMLButtonElement) => {
-    setLevelEditing({ servantId, button })
-    setLevelDialogOpen(true)
-  }, [])
-
-  const handleLevelDialogOpenChangeComplete = useCallback(
-    (open: boolean) => {
-      if (open) return
-      setLevelEditing(null)
-      const id = markedUnownedRef.current
-      if (id === null) return
-      markedUnownedRef.current = null
-      const ownedButton = document.getElementById(`svt-${id}`)?.querySelector<HTMLButtonElement>('.c-owned-btn')
-      ;(ownedButton ?? servantFilterRef.current)?.focus()
-    },
-    [servantFilterRef],
-  )
-
-  const handleLevelDialogFinalFocus = () => (markedUnownedRef.current === null ? levelEditing?.button ?? null : false)
-
-  const markPendingUnowned = useCallback((servantId: number) => {
-    markedUnownedRef.current = servantId
-  }, [])
-
-  return {
-    levelDialogOpen,
-    setLevelDialogOpen,
-    levelEditing,
-    markPendingUnowned,
-    handleEditLevel,
-    handleLevelDialogOpenChangeComplete,
-    handleLevelDialogFinalFocus,
-  }
+  }, [mounted, pending, servants, sorted, currentHash, onResetFiltersForHash])
 }
 
 function countOwnedAndDone(
@@ -206,7 +168,7 @@ const ServantGridSection = ({
   clearButton: React.ReactNode
   chaldeaState: Record<string, ServantState>
   globalState: ServantState
-  levelById: Map<string, { lv?: number; npLv?: number }>
+  levelById: Map<string, ServantLevel>
   handleSetServantState: (id: string) => (update: (prev: ServantState) => ServantState) => void
   handleWillStartChange: (id: string) => (target: TargetKey, idx: number, prev: number, next: number) => boolean
   handleOnStartChange: (id: string) => (target: TargetKey, idx: number, prev: number, next: number) => void
@@ -237,6 +199,7 @@ const ServantGridSection = ({
             onStartChange={handleOnStartChange(s.id.toString())}
             lv={levelById.get(s.id.toString())?.lv}
             npLv={levelById.get(s.id.toString())?.npLv}
+            fouAtk={levelById.get(s.id.toString())?.fouAtk}
             onEditLevel={handleEditLevel}
           />
         ))}
@@ -261,9 +224,11 @@ function useMaterialViewState() {
   const setSelClass = (c: ClassId) => updateView(() => ({ class: c }))
   const setServantFilter = (f: ServantFilter) => updateView(() => ({ servantFilter: f }))
   const setSortMode = (m: ServantSortMode) => updateView(() => ({ sortMode: m }))
+  const setNpLv = (npLv: number) => updateView(() => ({ npLv }))
+  const setNpType = (npType: NpTypeFilter) => updateView(() => ({ npType }))
   const toggleRarity = (r: number) =>
     updateView((v) => ({ rarities: v.rarities.includes(r) ? v.rarities.filter((x) => x !== r) : [...v.rarities, r] }))
-  const resetViewFilters = () => updateView(() => ({ class: 'all', rarities: [], servantFilter: 'all' }))
+  const resetViewFilters = () => updateView(() => ({ class: 'all', rarities: [], servantFilter: 'all', npLv: 0, npType: 'all' }))
 
   return {
     view,
@@ -272,6 +237,8 @@ function useMaterialViewState() {
     setSelClass,
     setServantFilter,
     setSortMode,
+    setNpLv,
+    setNpType,
     toggleRarity,
     resetViewFilters,
   }
@@ -318,10 +285,14 @@ export const Index = ({
     setSelClass,
     setServantFilter,
     setSortMode,
+    setNpLv,
+    setNpType,
     toggleRarity,
     resetViewFilters,
   } = useMaterialViewState()
-  const { class: selClass, rarities: selRarities, servantFilter, sortMode } = view
+  const { class: selClass, rarities: selRarities, servantFilter, sortMode, npLv, npType } = view
+  const { data: npData, status: npStatus } = useServantNp(npType !== 'all')
+  const npServants = npData?.servants ?? null
 
   const {
     activeEvents,
@@ -387,12 +358,19 @@ export const Index = ({
           gtAsc,
           gtSkill,
           gtAppend,
+          levelById,
+          npLv,
+          npType,
+          npServants,
         }),
       ),
-    [servants, selClass, selRarities, activeEventBonusFilter, eventBonusIds, servantFilter, chaldeaState, gtAsc, gtSkill, gtAppend],
+    [servants, selClass, selRarities, activeEventBonusFilter, eventBonusIds, servantFilter, chaldeaState, gtAsc, gtSkill, gtAppend, levelById, npLv, npType, npServants],
   )
 
-  const sorted = useMemo(() => sortServants(filtered, sortMode), [filtered, sortMode])
+  const sorted = useMemo(
+    () => sortServants(filtered, sortMode, levelById, chaldeaState),
+    [filtered, sortMode, levelById, chaldeaState],
+  )
 
   const handleResetFiltersForHash = useCallback(() => {
     setHashOverride(true)
@@ -403,6 +381,7 @@ export const Index = ({
     mounted,
     servants,
     sorted,
+    pending: npType !== 'all' && npStatus === 'loading',
     onResetFiltersForHash: handleResetFiltersForHash,
     onClearHashOverride: handleClearHashOverride,
   })
@@ -514,6 +493,11 @@ export const Index = ({
           servantFilter={servantFilter}
           setServantFilter={setServantFilter}
           servantFilterRef={servantFilterRef}
+          npLv={npLv}
+          setNpLv={setNpLv}
+          npType={npType}
+          setNpType={setNpType}
+          npStatus={npStatus}
           hasActiveFilter={hasActiveFilter}
           clearButton={clearButton}
         />
