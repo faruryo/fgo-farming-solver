@@ -171,9 +171,28 @@ describe('summarizeRoster', () => {
       const rowOf = (servant: number, npCards: CardSpec[], fouCards: CardSpec[]) =>
         summarizeRoster([image(0, [npCards], npSort), image(1, [fouCards], sort)], ctx).rows.find((r) => r.servantId === servant)
 
-      it('ATK強化順の画像で Lv だけが検査に落ちた: フォウくんの値を取り込む', () => {
+      it('ATK強化順の画像で Lv が検査に落ちた（顔の取り違えもありうる）: フォウくんの値は候補に出して「要確認」にする', () => {
         const row = rowOf(9, [np(9, 5, [90, 90])], [{ servant: 9, lv: [85, 85], fou: [2000, 3000] }])
-        expect(row).toMatchObject({ lv: 90, npLv: 5, fouAtk: 2000, review: null })
+        expect(row).toMatchObject({
+          lv: 90,
+          npLv: 5,
+          fouAtk: null,
+          review: { reasons: ['rarity-mismatch'], undecided: ['fouAtk'], fouAtkCandidates: [2000] },
+        })
+      })
+
+      it('Lv が検査に落ちて並び順を見ていないフォウくんの値は、並び順に合わなくても黙って取り込まない', () => {
+        const row = rowOf(9, [np(9, 5, [90, 90])], [fou(1, 2000), { servant: 9, lv: [85, 85], fou: [200, 3000] }, fou(3, 2000), fou(4, 2000)])
+        expect(row).toMatchObject({ fouAtk: null, review: { undecided: ['fouAtk'], fouAtkCandidates: [200] } })
+      })
+
+      it('重ねて撮った片方の Lv が検査に落ちた: 高くても使わず、すべての検査に通ったほうを取り込む', () => {
+        const images = [
+          image(0, [[np(9, 5, [90, 90])]], npSort),
+          image(1, [[fou(9, 1000)]], sort),
+          image(2, [[{ servant: 9, lv: [85, 85], fou: [3000, 3000] }]], sort),
+        ]
+        expect(summarizeRoster(images, ctx).rows).toMatchObject([{ lv: 90, npLv: 5, fouAtk: 1000, review: null }])
       })
 
       it('宝具Lv.順の画像で Lv だけが検査に落ちた: 宝具Lv を残し、Lv は「要確認」のまま', () => {
