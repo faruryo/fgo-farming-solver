@@ -22,9 +22,11 @@ const np = (atk: number): ServantNp => ({
   name: `鯖${atk}`,
   className: 'saber',
   rarity: 5,
+  attribute: 'human',
   atk: [atk],
   attacks: [{ range: 'all', power: [1, 2, 3, 4, 5] }],
   specials: [],
+  versus: { np: [], skill: [] },
   party: { boost: 1, charge: 0, card: null },
   support: [],
 })
@@ -32,6 +34,7 @@ const np = (atk: number): ServantNp => ({
 const NP_DATA: ServantNpData = {
   servants: { 1: np(3000), 2: np(2000), 3: np(1000), 5: np(1500), 10: np(2500), 11: np(900) },
   affinity: {},
+  attributeAffinity: {},
   etag: null,
   updatedAt: '',
 }

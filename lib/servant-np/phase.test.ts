@@ -6,6 +6,8 @@ const SERVANT_URL = 'https://example.test/nice_servant.json'
 const RELATION_URL = 'https://example.test/NiceClassRelation.json'
 const RATE_URL = 'https://example.test/NiceClassAttackRate.json'
 
+const ATTRIBUTE_URL = 'https://example.test/NiceAttributeRelation.json'
+
 const DAMAGE = { funcType: 'damageNp', funcTargetType: 'enemyAll', svals: [{ Value: 3000 }] }
 
 const servants = (count: number, attackers = count) =>
@@ -32,6 +34,7 @@ const ok = (count: number, attackers?: number) => ({
   [SERVANT_URL]: new Response(JSON.stringify(servants(count, attackers)), { headers: { etag: '"v2"' } }),
   [RELATION_URL]: Response.json({ saber: {} }),
   [RATE_URL]: Response.json({ saber: 1000 }),
+  [ATTRIBUTE_URL]: Response.json({ human: { sky: 1100 } }),
 })
 
 const previous = (count: number, version = SERVANT_NP_VERSION) =>
@@ -52,6 +55,7 @@ const run = async (stored: string | null, bodies: Record<string, Response>) => {
     servantUrl: SERVANT_URL,
     relationUrl: RELATION_URL,
     attackRateUrl: RATE_URL,
+    attributeRelationUrl: ATTRIBUTE_URL,
     now: () => Date.UTC(2027, 0, 1),
     logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
   })
@@ -100,6 +104,7 @@ describe('runServantNpPhase', () => {
 
   it.each([
     ['nice_servant cannot be fetched', { [SERVANT_URL]: new Response('down', { status: 502 }) }],
+    ['the attribute relation cannot be fetched', { ...ok(10), [ATTRIBUTE_URL]: new Response('down', { status: 502 }) }],
     ['the class relation cannot be fetched', { ...ok(10), [RELATION_URL]: new Response('down', { status: 502 }) }],
     ['less than 90% of the servants are left', ok(8)],
     ['less than 90% of the attacking noble phantasms are left', ok(10, 8)],

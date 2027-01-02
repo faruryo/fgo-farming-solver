@@ -16,10 +16,12 @@ const svt = (base: number, extra: Partial<ServantNp> = {}, range: 'all' | 'one' 
   name: `鯖${base}`,
   className: 'saber',
   rarity: 5,
+  attribute: 'human',
   // フォウくんの分を足して 1 になる値
   atk: [1 - FOU_ATK],
   attacks: [{ range, power: rates(base) }],
   specials: [],
+  versus: { np: [], skill: [] },
   party: { boost: 1, charge: 0, card: null },
   support: [],
   ...extra,
@@ -34,7 +36,7 @@ type Setup = {
 }
 const ranking = ({ servants, own, view, levels = {}, affinity = {} }: Setup) =>
   createNpRanking(
-    { servants, affinity, etag: null, updatedAt: '' },
+    { servants, affinity, attributeAffinity: {}, etag: null, updatedAt: '' },
     new Map(Object.entries(own).map(([id, npLv]) => [Number(id), npLv])),
     levels,
     { ...DEFAULT_NP_VIEW, ...view },

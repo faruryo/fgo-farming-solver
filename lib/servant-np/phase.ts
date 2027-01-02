@@ -3,7 +3,7 @@
  * 通信と KV は引数で受け取る。
  */
 import { servantRequestHeaders } from '../servant-face-icons/phase'
-import { buildServantNpData, type ClassAttackRate, type ClassRelation, type NpSourceServant } from './build'
+import { buildServantNpData, type AttributeRelation, type ClassAttackRate, type ClassRelation, type NpSourceServant } from './build'
 import { SERVANT_NP_KEY, SERVANT_NP_VERSION, type ServantNp, type ServantNpData } from './types'
 
 /** 前回の何割を下回ったら、壊れた応答とみなすか */
@@ -43,6 +43,7 @@ export const runServantNpPhase = async ({
   servantUrl,
   relationUrl,
   attackRateUrl,
+  attributeRelationUrl,
   now = Date.now,
   logger = console,
 }: {
@@ -52,6 +53,7 @@ export const runServantNpPhase = async ({
   servantUrl: string
   relationUrl: string
   attackRateUrl: string
+  attributeRelationUrl: string
   now?: () => number
   logger?: Pick<Console, 'error' | 'log' | 'warn'>
 }): Promise<{ failed: boolean }> => {
@@ -64,10 +66,11 @@ export const runServantNpPhase = async ({
       return { failed: false }
     }
     if (!response.ok) throw new Error(`nice_servant fetch failed: ${response.status}`)
-    const { servants, affinity, unknownTraits } = buildServantNpData(
+    const { servants, affinity, attributeAffinity, unknownTraits } = buildServantNpData(
       await response.json<NpSourceServant[]>(),
       await fetchJson<ClassRelation>(fetchSource, relationUrl),
       await fetchJson<ClassAttackRate>(fetchSource, attackRateUrl),
+      await fetchJson<AttributeRelation>(fetchSource, attributeRelationUrl),
     )
     const before = previous ?? countsOf()
     const after = countsOf(servants)
@@ -80,6 +83,7 @@ export const runServantNpPhase = async ({
       version: SERVANT_NP_VERSION,
       servants,
       affinity,
+      attributeAffinity,
       etag: response.headers.get('etag'),
       updatedAt: new Date(now()).toISOString(),
     }

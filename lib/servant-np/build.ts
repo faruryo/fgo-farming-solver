@@ -50,6 +50,7 @@ export type NpSourceServant = {
   type?: string
   className: ClassName
   rarity: number
+  attribute: string
   traits: { id: number }[]
   atkGrowth: number[]
   skills: NpSourceSkill[]
@@ -59,6 +60,7 @@ export type NpSourceServant = {
 
 export type ClassRelation = Record<string, Record<string, number>>
 export type ClassAttackRate = Record<string, number>
+export type AttributeRelation = Record<string, Record<string, number>>
 
 const PLAYABLE_TYPES = new Set(['normal', 'heroine'])
 const LV_CAPS = new Map([[5, 90], [4, 80], [3, 70], [2, 65], [1, 60], [0, 65]])
@@ -106,6 +108,8 @@ const TRAIT_NAMES = new Map<number, string>([
   [3025, 'スキル封印状態'], [3039, '即死耐性ダウン状態'], [3058, '防御力アップ状態'], [3087, '拘束状態'],
   [3103, '保護対象外'], [10047, '死の渇き状態'], [10051, 'ターゲット捕捉状態'],
 ])
+
+const byKey = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true })
 
 const round = (value: number, digits: number): number => Number(value.toFixed(digits))
 
@@ -329,7 +333,7 @@ const specialsOf = (
     phantasms.filter(n => n.functions.some(f => isDamage(f))).map(n => buffSpecials(servant, n)),
   )
   const byPhantasm = phantasmSpecials(functions)
-  const keys = [...new Set([...byBuff.keys(), ...byPhantasm.keys()])].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+  const keys = [...new Set([...byBuff.keys(), ...byPhantasm.keys()])].sort(byKey)
   return keys.flatMap(key => {
     const buffRate = byBuff.get(key) ?? 1
     // 両方の特性が要る相手には、片方への宝具の特攻も乗る
@@ -342,6 +346,27 @@ const specialsOf = (
     const rates = growing ? growing.map(c => round(c * buffRate, 2)) : Array.from({ length: 5 }, () => round(rate, 2))
     return [enemyClass ? { target, rates, enemyClass } : { target, rates }]
   })
+}
+
+/** `specials` と違い、名前の無い特性も落とさず、宝具の分とスキルの分を掛け合わせない */
+const versusOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantasm[]): ServantNp['versus'] => {
+  const functions = phantasms.flatMap(n => n.functions)
+  const byBuff = highest(
+    phantasms.filter(n => n.functions.some(f => isDamage(f))).map(n => buffSpecials(servant, n)),
+  )
+  const np = [...phantasmSpecials(functions)]
+    .map(([trait, rate]) => ({
+      trait,
+      rates: growingCorrections(functions, trait) ?? Array.from({ length: 5 }, () => rate),
+    }))
+    .filter(({ rates }) => rates.some(r => r > 1))
+  const skill = [...byBuff]
+    .map(([trait, rate]) => ({ trait, add: round(rate - 1, 4) }))
+    .filter(({ trait, add }) => trait !== '' && add > 0)
+  return {
+    np: np.sort((a, b) => byKey(a.trait, b.trait)),
+    skill: skill.sort((a, b) => byKey(a.trait, b.trait)),
+  }
 }
 
 const supportEffect = (f: NpSourceFunction): ServantNp['support'] => {
@@ -366,9 +391,11 @@ const servantNpOf = (servant: NpSourceServant, classRate: number, unknownTraits:
     name: servant.name,
     className: servant.className,
     rarity: servant.rarity,
+    attribute: servant.attribute,
     atk: servant.atkGrowth.slice((LV_CAPS.get(servant.rarity) ?? 90) - 1, 120),
     attacks,
     specials: attacks.length > 0 ? specialsOf(servant, phantasms, unknownTraits) : [],
+    versus: attacks.length > 0 ? versusOf(servant, phantasms) : { np: [], skill: [] },
     party: partyOf(servant, phantasms),
     support: attacks.length > 0 ? [] : supportOf(phantasms),
   }
@@ -378,7 +405,8 @@ export const buildServantNpData = (
   source: readonly NpSourceServant[],
   relation: ClassRelation,
   attackRate: ClassAttackRate,
-): Pick<ServantNpData, 'servants' | 'affinity'> & { unknownTraits: number[] } => {
+  attributeRelation: AttributeRelation,
+): Pick<ServantNpData, 'servants' | 'affinity' | 'attributeAffinity'> & { unknownTraits: number[] } => {
   const rates = new Map(Object.entries(attackRate))
   const relations = new Map(Object.entries(relation).map(([name, row]) => [name, new Map(Object.entries(row))]))
   const unknownTraits = new Set<number>()
@@ -389,12 +417,17 @@ export const buildServantNpData = (
     return [[String(servant.id), servantNpOf(servant, classRate, unknownTraits)]]
   })
   const affinity = [...new Set(built.map(([, s]) => s.className))].map(className => {
-    const row = relations.get(className)
-    return [className, Object.fromEntries(ENEMY_CLASSES.map(e => [e, (row?.get(e) ?? 1000) / 1000]))]
+    const row = relations.get(className) ?? new Map<string, number>()
+    const others = [...row].filter(([, rate]) => rate !== 1000).map(([enemy]) => enemy)
+    const enemies = [...new Set<string>([...ENEMY_CLASSES, ...others])]
+    return [className, Object.fromEntries(enemies.map(e => [e, (row.get(e) ?? 1000) / 1000]))]
   })
+  const attributeAffinity = Object.entries(attributeRelation).map(([attribute, row]) =>
+    [attribute, Object.fromEntries(Object.entries(row).map(([enemy, rate]) => [enemy, rate / 1000]))])
   return {
     servants: Object.fromEntries(built),
     affinity: Object.fromEntries(affinity) as ServantNpData['affinity'],
+    attributeAffinity: Object.fromEntries(attributeAffinity) as ServantNpData['attributeAffinity'],
     unknownTraits: [...unknownTraits].sort((a, b) => a - b),
   }
 }

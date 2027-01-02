@@ -21,9 +21,11 @@ const svt = (id: number, base: number, range: 'all' | 'one', extra: Partial<Serv
     name: `鯖${id}`,
     className: 'saber',
     rarity: 5,
+    attribute: 'human',
     atk: [1],
     attacks: base > 0 ? [{ range, power: rates(base) }] : [],
     specials: [],
+    versus: { np: [], skill: [] },
     party: { boost: 1, charge: 0, card: null },
     support: [],
     ...extra,
@@ -32,6 +34,7 @@ const svt = (id: number, base: number, range: 'all' | 'one', extra: Partial<Serv
 
 const DATA = {
   affinity: {},
+  attributeAffinity: {},
   etag: null,
   updatedAt: '',
   servants: Object.fromEntries([

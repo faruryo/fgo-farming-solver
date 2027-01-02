@@ -41,6 +41,8 @@ export type ServantNp = {
   name: string
   className: ClassName
   rarity: number
+  /** 天地人（human / sky / earth / star / beast） */
+  attribute: string
   /** 再臨の上限 Lv から Lv120 までの攻撃力（先頭が上限 Lv） */
   atk: number[]
   /** 攻撃宝具。強化前後は強化後だけ。カードや範囲が違う宝具は別々に持つ。補助宝具だけなら空 */
@@ -50,6 +52,11 @@ export type ServantNp = {
    * クラスへの特攻は、そのクラスの相手なら必ず乗るので `enemyClass` を付けて見分ける
    */
   specials: { target: string; rates: number[]; enemyClass?: EnemyClass }[]
+  /**
+   * 敵の特性と照らすための特攻。`trait` は特性の番号で、「300&303」はすべて、「!2076」は持たないこと。
+   * `np` は宝具の特攻の宝具1〜5 の倍率。`skill` の `add` は、当てはまるものを合計して `1 + 合計` を掛ける
+   */
+  versus: { np: { trait: string; rates: number[] }[]; skill: { trait: string; add: number }[] }
   /** 味方にも掛かる強化。boost は宝具の威力の倍率、charge は味方に渡す NP（%） */
   party: { boost: number; charge: number; card: NpCard | null }
   /** 補助宝具の、宝具Lv で伸びる効果と、宝具1〜5 の値（%） */
@@ -57,14 +64,16 @@ export type ServantNp = {
 }
 
 /** 作り方を変えたら上げる。前回の値と違えば、元のデータが変わっていなくても作り直す */
-export const SERVANT_NP_VERSION = 2
+export const SERVANT_NP_VERSION = 3
 
 export type ServantNpData = {
   version?: number
   /** サーヴァントの ID → 宝具のデータ */
   servants: Record<string, ServantNp>
-  /** 攻撃側のクラス → 相手のクラス → 相性の倍率 */
-  affinity: Record<string, Record<EnemyClass, number>>
+  /** 攻撃側のクラス → 相手のクラス → 相性の倍率。13クラスのほかは、倍率が 1 でない相手だけ持つ */
+  affinity: Record<string, Record<EnemyClass, number> & Record<string, number>>
+  /** 攻撃側の天地人 → 相手の天地人 → 相性の倍率 */
+  attributeAffinity: Record<string, Record<string, number>>
   /** `nice_servant` の応答の ETag（条件付きの取得の目印） */
   etag: string | null
   updatedAt: string
