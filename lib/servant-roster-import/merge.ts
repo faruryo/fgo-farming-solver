@@ -186,9 +186,11 @@ const addFouReadings = (merged: Merged, fous: readonly Entry[]): Merged => {
   const needsLv = merged.level.lv === null && !merged.review?.undecided.includes('lv')
   const kinds: readonly ValueKind[] = needsLv ? ['lv', 'fouAtk'] : ['fouAtk']
   const passed = fous.filter((e) => e.check.reasons.length === 0)
+  // フォウくんの値だけが落ちたカードしか無いとき（行は「要確認」になる）は、検査に通った Lv を欄に残す。
+  // フォウくんの値を読めないだけのカードの Lv は、検査に通っている
+  const lvCards = passed.length === 0 ? fous : fous.filter((e) => e.check.reasons.every((r) => r === 'unread-fou'))
   return kinds.reduce((acc, kind) => {
-    // フォウくんの値だけが落ちたカードしか無いとき（行は「要確認」になる）は、検査に通った Lv を欄に残す
-    const value = highest(kind === 'lv' && passed.length === 0 ? fous : passed, kind)
+    const value = highest(kind === 'lv' ? lvCards : passed, kind)
     if (value !== null) return { ...acc, level: { ...acc.level, [kind]: value } }
     const read = fous.filter((e) => readValue(e.reading, kind) !== null)
     const unsure = read.length > 0 ? read : fous.filter((e) => e.check.failedKinds.includes(kind))

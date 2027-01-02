@@ -187,6 +187,11 @@ describe('summarizeRoster', () => {
         expect(rows[0]).toMatchObject({ fouAtk: 2000, review: null })
       })
 
+      it('重ねて撮ったもう1枚に、フォウくんの値はあって Lv が無い: 両方の画像から取り込む', () => {
+        const rows = summarizeRoster([image(0, [[unread(2)]], sort), image(1, [[{ servant: 2, fou: [2000, 3000] }]], sort)], ctx).rows
+        expect(rows[0]).toMatchObject({ lv: 90, fouAtk: 2000, review: null })
+      })
+
       it('重ねて撮ったもう1枚の値が並び順に合わない: その値を候補に出す', () => {
         const rows = summarizeRoster([image(0, [[fou(1, 2000), fou(2, 200), fou(3, 2000), fou(4, 2000)]], sort), image(1, [[unread(2)]], sort)], ctx).rows
         expect(rows.find((r) => r.servantId === 2)).toMatchObject({ fouAtk: null, review: { undecided: ['fouAtk'], fouAtkCandidates: [200, 2000] } })
