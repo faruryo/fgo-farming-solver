@@ -318,8 +318,24 @@ describe('buildServantNpData', () => {
 
     expect(result.versus).toEqual({
       np: [{ trait: '2002', rates: [1.5, 1.5, 1.5, 1.5, 1.5] }],
-      skill: [{ trait: '300&303', add: 0.4 }, { trait: '99999', add: 0.4 }],
+      skill: [{ anyOf: ['300&303'], add: 0.4 }, { anyOf: ['99999'], add: 0.4 }],
     })
+  })
+
+  it('keeps one buff against either of two traits as one, so that it is not added twice', () => {
+    const either = buff('upDamage', 500, { ckOpIndv: [{ id: 303 }, { id: 300 }] })
+
+    expect(one({ skills: [skill([either])] }).versus.skill).toEqual([{ anyOf: ['300', '303'], add: 0.5 }])
+  })
+
+  it('takes the special attack buffs of the stronger noble phantasm when there are two', () => {
+    const before = (value: number) => buff('upDamage', value, { ckOpIndv: [{ id: 2002 }] })
+    const noblePhantasms = [
+      phantasm([before(300), damage()], { id: 1, name: 'a' }),
+      phantasm([before(500), damage()], { id: 2, name: 'b' }),
+    ]
+
+    expect(one({ noblePhantasms }).versus.skill).toEqual([{ anyOf: ['2002'], add: 0.5 }])
   })
 
   it('lists the growing rates of a noble phantasm special attack, and nothing for a support', () => {

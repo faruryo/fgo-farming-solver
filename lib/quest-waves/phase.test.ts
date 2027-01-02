@@ -120,7 +120,7 @@ describe('runQuestWavesPhase', () => {
 
   it.each([
     ['90', false], ['90+', true], ['90++', true], ['90+++', true], ['90★', true],
-    ['100', true], ['100★★★', true], ['110★★★', true], ['120★★★', true], ['85', false], ['9', false],
+    ['100', true], ['100★★★', true], ['110★★★', true], ['120★★★', true], ['130★', true], ['85', false], ['9', false],
   ])('treats recommended Lv %s as a target: %s', async (recommendLv, included) => {
     const { ids } = await run({ responses: bodies({ [`${NICE}/war/1`]: war(mapQuest(11, { recommendLv })) }) })
 
@@ -169,6 +169,9 @@ describe('runQuestWavesPhase', () => {
     ['the event list cannot be fetched', { responses: bodies({ [EVENT_URL]: undefined }) }],
     ['one event map cannot be fetched', {
       responses: bodies({ [EVENT_URL]: [event(1), event(2)] }),
+    }],
+    ['more than one quest, and more than a tenth of them, cannot be fetched', {
+      responses: bodies({ [`${NICE}/quest/11/3`]: undefined, [`${NICE}/quest/12/3`]: undefined }),
     }],
     ['there is no storm pod quest', { podQuests: [] }],
     ['no quest has enemies', { responses: { [EVENT_URL]: [] } }],

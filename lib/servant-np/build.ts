@@ -267,16 +267,22 @@ const targetKeysOf = ({ ckOpIndv = [], script }: Buff): string[] => {
   return [keys.filter(k => !shadow || k !== String(SERVANT_TRAIT)).join('&')]
 }
 
+type SpecialBuff = ServantNp['versus']['skill'][number]
+
 /** スキルと、宝具の攻撃の前に付く特攻。特攻は宝具の威力の強化に足して掛かるので、その分だけの倍率にする */
+const specialBuffs = (servant: NpSourceServant, phantasm: NpSourcePhantasm): SpecialBuff[] => {
+  const effects = selfEffects(servant, phantasm)
+  const base = 1 + npPowerOf(effects)
+  return effects
+    .filter(({ buff }) => SPECIAL_BUFFS.has(buff.type) && !hasConditionScript(buff))
+    .map(({ sval, buff }) => ({ anyOf: targetKeysOf(buff), add: (sval.Value ?? 0) / 1000 / base }))
+}
+
 const buffSpecials = (servant: NpSourceServant, phantasm: NpSourcePhantasm): Map<string, number> => {
   const totals = new Map<string, number>()
-  const effects = selfEffects(servant, phantasm)
-  for (const { sval, buff } of effects) {
-    if (!SPECIAL_BUFFS.has(buff.type) || hasConditionScript(buff)) continue
-    for (const key of targetKeysOf(buff)) totals.set(key, (totals.get(key) ?? 0) + (sval.Value ?? 0) / 1000)
-  }
-  const base = 1 + npPowerOf(effects)
-  return new Map([...totals].map(([key, value]) => [key, (base + value) / base]))
+  for (const { anyOf, add } of specialBuffs(servant, phantasm))
+    for (const key of anyOf) totals.set(key, (totals.get(key) ?? 1) + add)
+  return totals
 }
 
 const targetsOf = (sval: Sval): number[] => {
@@ -348,24 +354,27 @@ const specialsOf = (
   })
 }
 
+/** 宝具が複数あるときは、特攻の合計がいちばん高い宝具のものを使う */
+const strongestBuffs = (lists: readonly SpecialBuff[][]): SpecialBuff[] => {
+  const total = (list: readonly SpecialBuff[]) => list.reduce((sum, { add }) => sum + add, 0)
+  return lists.reduce((best, list) => (total(list) > total(best) ? list : best), [])
+}
+
 /** `specials` と違い、名前の無い特性も落とさず、宝具の分とスキルの分を掛け合わせない */
 const versusOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantasm[]): ServantNp['versus'] => {
   const functions = phantasms.flatMap(n => n.functions)
-  const byBuff = highest(
-    phantasms.filter(n => n.functions.some(f => isDamage(f))).map(n => buffSpecials(servant, n)),
-  )
   const np = [...phantasmSpecials(functions)]
     .map(([trait, rate]) => ({
       trait,
       rates: growingCorrections(functions, trait) ?? Array.from({ length: 5 }, () => rate),
     }))
     .filter(({ rates }) => rates.some(r => r > 1))
-  const skill = [...byBuff]
-    .map(([trait, rate]) => ({ trait, add: round(rate - 1, 4) }))
-    .filter(({ trait, add }) => trait !== '' && add > 0)
+  const attacking = phantasms.filter(n => n.functions.some(f => isDamage(f)))
   return {
     np: np.sort((a, b) => byKey(a.trait, b.trait)),
-    skill: skill.sort((a, b) => byKey(a.trait, b.trait)),
+    skill: strongestBuffs(attacking.map(n => specialBuffs(servant, n)))
+      .map(({ anyOf, add }) => ({ anyOf: anyOf.filter(Boolean), add: round(add, 4) }))
+      .filter(({ anyOf, add }) => anyOf.length > 0 && add > 0),
   }
 }
 

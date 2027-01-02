@@ -16,7 +16,9 @@ const FRESH_MS = 20 * 60 * 60 * 1000
 const EVENT_WINDOW_SEC = 365 * 24 * 60 * 60
 const CONCURRENCY = 8
 /** 「90」ちょうどは入れず、90+・90★ などと 100 以上を入れる */
-const HIGH_LEVEL = /^(?:90.|1[012]0)/
+const HIGH_LEVEL = /^(?:90.|1\d\d)/
+/** 対象のどれだけを超えて取れなければ、前の値を残すか（1件だけなら止めない） */
+const MAX_FAILED_RATIO = 0.1
 
 type SourceEvent = { name: string; startedAt: number; warIds: number[] }
 type SourceMapQuest = {
@@ -144,15 +146,20 @@ export const runQuestWavesPhase = async ({
     const events = await eventTargets(fetchSource, eventUrl, nowSec)
     const targets = [...new Map([...pods, ...events].map(t => [t.id, t])).values()]
     const known = new Map(previous?.quests.map(q => [q.id, q.waves]))
+    const failures: number[] = []
     const built = await mapPooled(targets, async (target): Promise<WaveQuest> => {
       const { id, name, group } = target
       try {
         return { id, name, group, waves: known.get(id) ?? (await fetchWaves(fetchSource, target, nowSec)) }
       } catch (error) {
         logger.warn(`Quest waves: skipped quest ${id}:`, error)
+        failures.push(id)
         return { id, name, group, waves: [] }
       }
     })
+    if (failures.length > Math.max(1, targets.length * MAX_FAILED_RATIO)) {
+      throw new Error(`${failures.length} of ${targets.length} quests could not be fetched`)
+    }
     const quests = built.filter(q => q.waves.length > 0)
     if (quests.length === 0) throw new Error('no quest has enemies')
     const data: QuestWavesData = { version: QUEST_WAVES_VERSION, quests, updatedAt: new Date(now()).toISOString() }

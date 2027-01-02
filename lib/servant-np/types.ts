@@ -53,10 +53,11 @@ export type ServantNp = {
    */
   specials: { target: string; rates: number[]; enemyClass?: EnemyClass }[]
   /**
-   * 敵の特性と照らすための特攻。`trait` は特性の番号で、「300&303」はすべて、「!2076」は持たないこと。
-   * `np` は宝具の特攻の宝具1〜5 の倍率。`skill` の `add` は、当てはまるものを合計して `1 + 合計` を掛ける
+   * 敵の特性と照らすための特攻。相手は特性の番号で、「300&303」はすべて、「!2076」は持たないこと。
+   * `np` は宝具の特攻の、宝具1〜5 の倍率。当てはまるいちばん高いものだけを掛ける。
+   * `skill` は強化1つにつき1要素で、`anyOf` のどれかに当てはまれば `add` が1回だけ乗る。合計して `1 + 合計` を掛ける
    */
-  versus: { np: { trait: string; rates: number[] }[]; skill: { trait: string; add: number }[] }
+  versus: { np: { trait: string; rates: number[] }[]; skill: { anyOf: string[]; add: number }[] }
   /** 味方にも掛かる強化。boost は宝具の威力の倍率、charge は味方に渡す NP（%） */
   party: { boost: number; charge: number; card: NpCard | null }
   /** 補助宝具の、宝具Lv で伸びる効果と、宝具1〜5 の値（%） */
