@@ -130,6 +130,14 @@ describe('summarizeRoster', () => {
     })
   })
 
+  it('同じ並びを7列と6列で撮った画像が混ざっても、両方に写ったカードを2回数えず、撮り漏れを知らせる', () => {
+    const cards = Array.from({ length: 12 }, (_, i) => np(i + 1, 5))
+    const sort = { key: 'npLv', order: 'desc', owned: 20 } as const
+    const seven = image(0, [cards.slice(0, 7), cards.slice(7)], sort)
+    const six = image(1, [cards.slice(0, 6), cards.slice(6)], { ...sort, columns: 6 })
+    expect(summarizeRoster([seven, six], ctx).shortfall).toEqual({ owned: 20, read: 12 })
+  })
+
   describe('「ATK強化順」の画像', () => {
     const fou = (servant: number, value: number): CardSpec => ({ servant, lv: [90, 90], fou: [value, 3000] })
     const sort = { key: 'fouAtk', order: 'desc', owned: 300, screen: 'fou' } as const

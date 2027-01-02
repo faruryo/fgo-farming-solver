@@ -90,6 +90,8 @@ export type ImageReading = {
   name: string
   /** 読んだ選択画面（skill の画像は Lv を読まず、スキルLv を読む） */
   screen: RosterScreen
+  /** 1段に並ぶカードの数 */
+  columns: number
   /** 所持数（「所持サーヴァント: N/M」の N）。読めなければ null */
   ownedCount: number | null
   sortKey: SortKey | null

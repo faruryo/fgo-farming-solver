@@ -28,13 +28,16 @@ export type RosterSummary = {
 
 type SortGroup = { key: SortKey; order: SortOrder; images: ImageReading[] }
 
-/** 並びの項目と向きと画面の種類が同じ画像の集まり（初めに出た順。サーヴァント強化とスキル強化の画像は別々につなぐ） */
+/**
+ * 並びの項目と向きと画面の種類と列の数が同じ画像の集まり（初めに出た順。サーヴァント強化とスキル強化の画像は別々につなぐ）。
+ * 列の数が違うと段の区切りがずれて重なりを見つけられず、同じカードを2回数えるので、分ける
+ */
 const sortGroups = (images: readonly ImageReading[]): SortGroup[] => {
   const groups = new Map<string, SortGroup>()
   for (const image of images) {
     const { sortKey: key, sortOrder: order } = image
     if (key === null || order === null) continue
-    const id = `${image.screen}:${key}:${order}`
+    const id = `${image.screen}:${image.columns}:${key}:${order}`
     const group = groups.get(id)
     if (group) group.images.push(image)
     else groups.set(id, { key, order, images: [image] })

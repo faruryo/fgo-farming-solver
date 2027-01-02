@@ -193,6 +193,7 @@ const readImage = async (
       imageIndex,
       name: file.name,
       screen: grid.screen,
+      columns: grid.columnXs.length,
       ownedCount: readOwnedCount(await recognizeRect(canvas, header.owned, 1)),
       sortKey,
       sortOrder: readSortOrder(await recognizeRect(canvas, header.sortOrder, 1)),

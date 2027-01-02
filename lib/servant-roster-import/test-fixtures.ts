@@ -54,7 +54,7 @@ export const card = (imageIndex: number, row: number, column: number, spec: Card
 export const image = (
   imageIndex: number,
   rows: CardSpec[][],
-  sort: { key: SortKey | null; order: SortOrder | null; owned?: number | null; screen?: RosterScreen } = {
+  sort: { key: SortKey | null; order: SortOrder | null; owned?: number | null; screen?: RosterScreen; columns?: number } = {
     key: 'npLv',
     order: 'desc',
   },
@@ -62,6 +62,7 @@ export const image = (
   imageIndex,
   name: `image-${imageIndex}.png`,
   screen: sort.screen ?? 'enhance',
+  columns: sort.columns ?? 7,
   ownedCount: sort.owned ?? null,
   sortKey: sort.key,
   sortOrder: sort.order,
