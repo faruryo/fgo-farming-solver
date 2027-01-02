@@ -1,7 +1,7 @@
 /**
  * 画像ごとのカードの読みを、サーヴァントごとの確かめの画面の行にまとめる純粋関数。
  * 同じサーヴァントの読みは、検査に通ったもののうち一番強い組（宝具Lv、同じなら Lv が高いもの）を1つ取り込む値にする。
- * フォウくんの値は宝具Lv と同じ画面に出ないので、検査に通った読みのうちいちばん高いものを使う。
+ * 「ATK強化順」の画像（宝具Lv が出ない）は別に扱い、ほかの画像で決めた行に、検査に通ったいちばん高いフォウくんの値を足す。
  * スキルLv（スキル強化の画面だけに出る）は、検査とは別に、読めた読みのうち合計が高いものを使い、
  * 育成計算機のスキルの今の値より低いスキルは Lv と同じく欄を空にして「要確認」にする。
  * 顔が「要確認」のカードは1枚ごとに1つの行にする。
@@ -20,6 +20,8 @@ const usableLevel = ({ reading, check }: Entry): Level => {
   const usable = (kind: ValueKind) => (check.failedKinds.includes(kind) ? null : (valueOfKind(reading.values, kind)?.current ?? null))
   return { lv: usable('lv'), npLv: usable('npLv'), fouAtk: usable('fouAtk') }
 }
+
+const NO_LEVEL: Level = { lv: null, npLv: null, fouAtk: null }
 
 const hasValue = (level: Level) => SERVANT_LEVEL_FIELDS.some((kind) => levelOf(level, kind) !== null)
 
@@ -158,17 +160,38 @@ const combineReviews = (a: Review | null, b: Review | null): Review | null => {
   }
 }
 
+type Merged = { level: Level; review: Review | null; crop: string | null }
+
+/** 「ATK強化順」以外の画像の読みから決めた Lv・宝具Lv（保存値とはまだ比べない） */
+const mergeLevels = (entries: readonly Entry[]): Merged => {
+  const valued = entries.filter((e) => e.check.reasons.length === 0 && hasValue(usableLevel(e)))
+  if (valued.length > 0) {
+    const chosen = strongest(valued)
+    // スキル強化の画面の読みは Lv を読まないので、その読みを選んだときだけ、ほかの読みの Lv を使う
+    const picked = usableLevel(chosen)
+    const lv = picked.lv ?? (chosen.reading.screen === 'skill' ? highest(valued, 'lv') : null)
+    return { level: { ...picked, lv }, review: null, crop: chosen.reading.crop }
+  }
+  const failed = entries.filter((e) => e.check.reasons.length > 0)
+  if (failed.length === 0) return { level: NO_LEVEL, review: null, crop: entries[0].reading.crop }
+  const chosen = strongest(failed)
+  return { ...failedReview(chosen), crop: chosen.reading.crop }
+}
+
 /**
- * 通った読みに値が無く、検査に落ちた読みにだけある種類の「要確認」（無ければ null）。
- * 「ATK強化順」の画像は宝具Lv を、ほかの画像はフォウくんの値を持たないので、片方だけが落ちたときに黙って消さない
+ * 「ATK強化順」の画像の読みから、フォウくんの値を足す。ほかの画像で決めた値と「要確認」は変えず、
+ * Lv は、ほかの画像に読みが無いときだけ足す。検査に落ちた読みしか無い種類は「要確認」にする
  */
-const lostReview = (level: Level, valued: readonly Entry[], failed: readonly Entry[]): Review | null => {
-  const onlyFou = valued.every((e) => e.reading.screen === 'fou')
-  return SERVANT_LEVEL_FIELDS.reduce<Review | null>((review, kind) => {
-    if (levelOf(level, kind) !== null || !(onlyFou || kind === 'fouAtk')) return review
-    const lost = failed.filter((e) => e.check.failedKinds.includes(kind))
-    return lost.length > 0 ? combineReviews(review, failedReview(strongest(lost), [kind]).review) : review
-  }, null)
+const addFouReadings = (merged: Merged, fous: readonly Entry[]): Merged => {
+  const needsLv = merged.level.lv === null && !merged.review?.undecided.includes('lv')
+  const kinds: readonly ValueKind[] = needsLv ? ['lv', 'fouAtk'] : ['fouAtk']
+  return kinds.reduce((acc, kind) => {
+    const value = highest(fous, kind)
+    if (value !== null) return { ...acc, level: { ...acc.level, [kind]: value } }
+    const lost = fous.filter((e) => e.check.failedKinds.includes(kind))
+    if (lost.length === 0) return acc
+    return { ...acc, review: combineReviews(acc.review, failedReview(strongest(lost), [kind]).review) }
+  }, merged)
 }
 
 const servantRow = (
@@ -177,30 +200,23 @@ const servantRow = (
   stored: ServantLevels,
   storedSkills: StoredSkills,
 ): RosterRow => {
-  const passed = entries.filter((e) => e.check.reasons.length === 0)
-  const valued = passed.filter((e) => hasValue(usableLevel(e)))
-  const failed = entries.filter((e) => e.check.reasons.length > 0)
   const skillCheck = compareSkillsWithStored(bestSkills(entries), storedSkills[String(servantId)])
-  const base = { key: `servant-${servantId}`, servantId, skills: skillCheck.skills }
-  if (valued.length > 0) {
-    const chosen = strongest(valued)
-    // スキル強化の画面の読みは Lv を読まないので、その読みを選んだときだけ、ほかの読みの Lv を使う
-    const picked = usableLevel(chosen)
-    const lv = picked.lv ?? (chosen.reading.screen === 'skill' ? highest(valued, 'lv') : null)
-    const read: Level = { ...picked, lv, fouAtk: highest(valued, 'fouAtk') }
-    const { level, review: lower } = compareWithStored(read, stored[String(servantId)])
-    const review = combineReviews(combineReviews(lostReview(read, valued, failed), lower), skillCheck.review)
-    return { ...base, ...level, review, crop: chosen.reading.crop }
+  const fous = entries.filter((e) => e.reading.screen === 'fou')
+  const others = entries.filter((e) => e.reading.screen !== 'fou')
+  const merged = addFouReadings(
+    others.length > 0 ? mergeLevels(others) : { level: NO_LEVEL, review: null, crop: strongest(fous).reading.crop },
+    fous,
+  )
+  // 検査に通った種類の値も、保存値より低ければ欄を空にする（利用者が空の欄を埋めたときに黙って下げないため）
+  const { level, review: lower } = compareWithStored(merged.level, stored[String(servantId)])
+  return {
+    key: `servant-${servantId}`,
+    servantId,
+    skills: skillCheck.skills,
+    ...level,
+    review: combineReviews(combineReviews(merged.review, lower), skillCheck.review),
+    crop: merged.crop,
   }
-  if (failed.length > 0) {
-    const chosen = strongest(failed)
-    const failedRow = failedReview(chosen)
-    // 検査に通った種類の値も、保存値より低ければ欄を空にする（利用者が空の欄を埋めたときに黙って下げないため）
-    const lower = compareWithStored(failedRow.level, stored[String(servantId)])
-    const review = combineReviews(combineReviews(failedRow.review, lower.review), skillCheck.review)
-    return { ...base, ...lower.level, review, crop: chosen.reading.crop }
-  }
-  return { ...base, lv: null, npLv: null, fouAtk: null, review: skillCheck.review, crop: entries[0].reading.crop }
 }
 
 type ReviewFace = Extract<FaceMatch, { kind: 'review' }>

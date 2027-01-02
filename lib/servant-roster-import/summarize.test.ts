@@ -159,11 +159,49 @@ describe('summarizeRoster', () => {
       const enhance = image(0, [[np(1, 5), np(2, 3), np(3, 5), np(4, 5)]], { key: 'npLv', order: 'desc', owned: 4 })
       const row = summarizeRoster([enhance, image(1, [[fou(2, 2000)]], sort)], ctx).rows.find((r) => r.servantId === 2)
       expect(row).toMatchObject({
-        lv: 90,
+        lv: 80,
         npLv: null,
         fouAtk: 2000,
         review: { reasons: ['sort-order'], undecided: ['npLv'], npLvCandidates: [3, 5] },
       })
+    })
+
+    describe('宝具Lv.順の画像に足しても、読めた値を黙って消さない', () => {
+      const npSort = { key: 'npLv', order: 'desc', owned: 4 } as const
+      const rowOf = (servant: number, npCards: CardSpec[], fouCards: CardSpec[]) =>
+        summarizeRoster([image(0, [npCards], npSort), image(1, [fouCards], sort)], ctx).rows.find((r) => r.servantId === servant)
+
+      it('ATK強化順の画像で Lv だけが検査に落ちた: フォウくんの値を取り込む', () => {
+        const row = rowOf(9, [np(9, 5, [90, 90])], [{ servant: 9, lv: [85, 85], fou: [2000, 3000] }])
+        expect(row).toMatchObject({ lv: 90, npLv: 5, fouAtk: 2000, review: null })
+      })
+
+      it('宝具Lv.順の画像で Lv だけが検査に落ちた: 宝具Lv を残し、Lv は「要確認」のまま', () => {
+        const row = rowOf(9, [np(9, 5, [85, 85])], [fou(9, 2000)])
+        expect(row).toMatchObject({ lv: null, npLv: 5, fouAtk: 2000, review: { undecided: ['lv'], lvCandidates: [85] } })
+      })
+
+      it.each([80, 90])('両方の画像で並び順に合わない（ATK強化順の Lv %i）: 宝具Lv とフォウくんの値の両方を「要確認」にする', (lv) => {
+        const fouCards = [2000, 200, 2000, 2000].map((value, i): CardSpec => ({ servant: i + 1, lv: [lv, lv], fou: [value, 3000] }))
+        const row = rowOf(2, [np(1, 5), np(2, 3), np(3, 5), np(4, 5)], fouCards)
+        expect(row).toMatchObject({
+          lv: 80,
+          npLv: null,
+          fouAtk: null,
+          review: { reasons: ['sort-order'], undecided: ['npLv', 'fouAtk'], npLvCandidates: [3, 5], fouAtkCandidates: [200, 2000] },
+        })
+      })
+
+      it('スキル強化の画像に足した: Lv も ATK強化順の画像から取り込む', () => {
+        const skill = image(0, [[{ servant: 1, np: [5, 5], skills: [9, 10, 9] }]], { ...npSort, screen: 'skill' })
+        const [row] = summarizeRoster([skill, image(1, [[fou(1, 2000)]], sort)], ctx).rows
+        expect(row).toMatchObject({ lv: 90, npLv: 5, fouAtk: 2000, skills: [9, 10, 9], review: null })
+      })
+    })
+
+    it('重ねて撮った ATK強化順の片方だけでフォウくんの値が検査に落ちた: 通ったほうを取り込む', () => {
+      const images = [image(0, [[fou(1, 2000), fou(2, 200), fou(3, 2000), fou(4, 2000)]], sort), image(1, [[fou(2, 2000)]], { ...sort, order: null })]
+      expect(summarizeRoster(images, ctx).rows.find((r) => r.servantId === 2)).toMatchObject({ fouAtk: 2000, review: null })
     })
 
     it('Lv.順の画像と宝具Lv.順の画像の組は、これまでどおり通った読みだけを取り込む', () => {
