@@ -34,24 +34,28 @@ type NpSource = {
 }
 
 /** 後から件数が足されて並びが変わらないように、両方が揃ってから渡す */
-const fetchSource = async (): Promise<NpSource> => {
-  const [data, quests] = await Promise.all([fetchServantNp(), fetchQuests().catch(() => null)])
+const fetchSource = async (withQuests: boolean): Promise<NpSource> => {
+  const [data, quests] = await Promise.all([fetchServantNp(), withQuests ? fetchQuests().catch(() => null) : null])
   // 古い版の宝具のデータには、敵の特性と照らす値が無い
   return { data, quests: data.version === SERVANT_NP_VERSION ? quests : null }
 }
 
 export type ServantNpStatus = 'idle' | 'loading' | 'ready' | 'error'
 
-/** 宝具のデータと、高難度クエストの敵。`enabled` になるまで取りに行かず、読めた後は取り直さない */
+/**
+ * 宝具のデータと、高難度クエストの敵。`enabled` になるまで取りに行かず、読めた後は取り直さない。
+ * 件数を出さない画面は `withQuests` を false にして、敵のデータを取らず、待たない
+ */
 export const useServantNp = (
   enabled: boolean,
+  withQuests = true,
 ): { data: ServantNpData | null; quests: WaveQuest[] | null; status: ServantNpStatus } => {
   const [source, setSource] = useState<NpSource | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     if (!enabled || source) return
     let cancelled = false
-    fetchSource()
+    fetchSource(withQuests)
       .then(value => {
         if (!cancelled) setSource(value)
       })
@@ -63,7 +67,7 @@ export const useServantNp = (
       // 次に取りに行くときは、失敗の表示から始めない
       setFailed(false)
     }
-  }, [enabled, source])
+  }, [enabled, source, withQuests])
 
   if (source) return { ...source, status: 'ready' }
   if (!enabled) return { data: null, quests: null, status: 'idle' }

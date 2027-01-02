@@ -19,4 +19,14 @@ describe('useServantNp', () => {
     expect(view.result.current.status).toBe('loading')
     expect(fetchNp).toHaveBeenCalledTimes(2)
   })
+
+  it('敵のデータが要らない画面では、取りに行かず、宝具のデータだけで読み終わる', async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url === '/api/servant-np' ? new Response(JSON.stringify({ servants: {}, affinity: {} })) : new Promise<Response>(() => {}),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const view = renderHook(() => useServantNp(true, false))
+    await waitFor(() => expect(view.result.current.status).toBe('ready'))
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/servant-np'])
+  })
 })

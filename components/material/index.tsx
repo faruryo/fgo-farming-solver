@@ -291,7 +291,7 @@ export const Index = ({
     resetViewFilters,
   } = useMaterialViewState()
   const { class: selClass, rarities: selRarities, servantFilter, sortMode, npLv, npType } = view
-  const { data: npData, status: npStatus } = useServantNp(npType !== 'all')
+  const { data: npData, status: npStatus } = useServantNp(npType !== 'all', false)
   const npServants = npData?.servants ?? null
 
   const {
