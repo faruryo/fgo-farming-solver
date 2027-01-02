@@ -33,10 +33,11 @@ type Setup = {
   view?: Partial<NpView>
   levels?: ServantLevels
   affinity?: ServantNpData['affinity']
+  attributeAffinity?: ServantNpData['attributeAffinity']
 }
-const ranking = ({ servants, own, view, levels = {}, affinity = {} }: Setup) =>
+const ranking = ({ servants, own, view, levels = {}, affinity = {}, attributeAffinity = {} }: Setup) =>
   createNpRanking(
-    { servants, affinity, attributeAffinity: {}, etag: null, updatedAt: '' },
+    { servants, affinity, attributeAffinity, etag: null, updatedAt: '' },
     new Map(Object.entries(own).map(([id, npLv]) => [Number(id), npLv])),
     levels,
     { ...DEFAULT_NP_VIEW, ...view },
@@ -232,6 +233,65 @@ describe('特攻', () => {
     expect(j.kind).toBe('up')
     expect(j.rises[0]?.enemies).toEqual(['rider'])
     expect(j.specials).toEqual([])
+  })
+})
+
+describe('相手の天地人', () => {
+  const attributeAffinity = { human: { sky: 1.1, earth: 0.9 }, sky: { earth: 1.1, human: 0.9 } }
+  /** 1（人）は 2（天）より威力が 5% 高い。地の相手では、相性で 2 が上になる */
+  const party = { boost: 1.3, charge: 0, card: null }
+  const setup: Setup = {
+    servants: {
+      1: svt(105, { party }),
+      2: svt(100, { party, attribute: 'sky' }),
+      3: svt(300, { party }),
+      4: svt(200, { party }),
+    },
+    own: { 1: 1, 2: 1, 3: 1, 4: 1 },
+    attributeAffinity,
+  }
+  const pair: Setup = { ...setup, own: { 1: 1, 2: 1 } }
+
+  it('最終は相性で順位が入れ替わり、同じ役割・クラスでも前の順位表を使い回さない', () => {
+    const r = ranking(pair)
+    const ids = (attribute?: 'sky' | 'earth') => r.top('finalAll', 'mix', attribute).map(m => m.id)
+    expect(ids()).toEqual([1, 2])
+    expect(ids('earth')).toEqual([2, 1])
+    expect(ids('sky')).toEqual([1, 2])
+    expect(ids()).toEqual([1, 2])
+    expect(r.top('finalAll', 'mix', 'earth')[0]?.power).toBeCloseTo(110)
+  })
+
+  it('指定なしは相性の表があっても掛けない', () => {
+    expect(ranking(pair).top('finalAll', 'mix').map(m => m.power)).toEqual([105, 100])
+  })
+
+  it('上がる騎数にも効き、カードの判定は変わらない', () => {
+    // 2 は指定なしなら 4位から 3位に上がる。地の相手ではもう 3位なので、重ねても順位が変わらない
+    const r = ranking(setup)
+    const judged = r.judge(2)
+    expect(r.countRisers([2], 'finalAll', 'mix')).toBe(1)
+    expect(r.countRisers([2], 'finalAll', 'mix', false, 'earth')).toBe(0)
+    expect(r.judge(2)).toEqual(judged)
+  })
+
+  it('道中は天地人を選んでも、順位も威力も騎数も変わらない', () => {
+    const r = ranking(setup)
+    for (const attribute of ['sky', 'earth', 'human'] as const) {
+      expect(r.top('midAll', 'mix', attribute)).toEqual(r.top('midAll', 'mix'))
+      expect(r.countRisers([1, 2], 'midAll', 'mix', false, attribute)).toBe(r.countRisers([1, 2], 'midAll', 'mix'))
+    }
+  })
+
+  it('相性の表が無い古いデータは、どの組も 1 とする', () => {
+    const old = createNpRanking(
+      { servants: pair.servants, affinity: {}, etag: null, updatedAt: '' } as unknown as ServantNpData,
+      new Map([[1, 1], [2, 1]]),
+      {},
+      DEFAULT_NP_VIEW,
+      [],
+    )
+    expect(old.top('finalAll', 'mix', 'earth').map(m => m.power)).toEqual([105, 100])
   })
 })
 

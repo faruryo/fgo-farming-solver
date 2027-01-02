@@ -4,7 +4,16 @@ import React, { useState } from 'react'
 import Image from 'next/image'
 import { useTranslation } from 'react-i18next'
 import { region, staticOrigin } from '../../constants/atlasacademy'
-import { isMid, NP_ENEMIES, NP_ROLES, type NpEnemy, type NpRanking, type NpRole, type NpView } from '../../lib/np-top3'
+import {
+  isMid,
+  NP_ENEMIES,
+  NP_ROLES,
+  type NpAttribute,
+  type NpEnemy,
+  type NpRanking,
+  type NpRole,
+  type NpView,
+} from '../../lib/np-top3'
 import { EnemyMark, useClassName, useEnemyName, useRoleName } from './np-labels'
 
 type Top3PanelProps = {
@@ -18,7 +27,7 @@ type Top3PanelProps = {
 
 const faceUrl = (id: number): string => `${staticOrigin}/${region}/Faces/f_${id * 10}.png`
 
-type RoleColumnProps = Omit<Top3PanelProps, 'view'> & { role: NpRole; enemy: NpEnemy }
+type RoleColumnProps = Omit<Top3PanelProps, 'view'> & { role: NpRole; enemy: NpEnemy; attribute?: NpAttribute }
 
 const RisersText = ({ count, drawn }: { count: number; drawn?: boolean }) => {
   const { t } = useTranslation('gacha')
@@ -30,13 +39,13 @@ const RisersText = ({ count, drawn }: { count: number; drawn?: boolean }) => {
     : t('top-risers', '重ねると上がる対象：{{n}}騎', { n: count })
 }
 
-const RoleColumn = ({ ranking, role, enemy, candidateIds, drawn }: RoleColumnProps) => {
+const RoleColumn = ({ ranking, role, enemy, attribute, candidateIds, drawn }: RoleColumnProps) => {
   const { t } = useTranslation('gacha')
   const roleName = useRoleName()
   const className = useClassName()
-  const top = ranking.top(role, enemy)
+  const top = ranking.top(role, enemy, attribute)
   const strongest = top.at(0)?.power ?? 1
-  const risers = ranking.countRisers(candidateIds, role, enemy, drawn)
+  const risers = ranking.countRisers(candidateIds, role, enemy, drawn, attribute)
   return (
     <div>
       <h4 className="mb-1 border-b border-[color:var(--border)] pb-1 text-xs font-bold text-[color:var(--text2)]">
@@ -66,18 +75,49 @@ const RoleColumn = ({ ranking, role, enemy, candidateIds, drawn }: RoleColumnPro
   )
 }
 
+const AttributePicker = ({ value, onChange }: { value?: NpAttribute; onChange: (value?: NpAttribute) => void }) => {
+  const { t } = useTranslation('gacha')
+  const label = t('attribute-label', '最終の敵の天地人')
+  const options: [NpAttribute | undefined, string][] = [
+    [undefined, t('attribute-none', '指定なし')],
+    ['sky', t('attribute-sky', '天')],
+    ['earth', t('attribute-earth', '地')],
+    ['human', t('attribute-human', '人')],
+  ]
+  return (
+    <div role="group" aria-label={label} className="mb-2 flex flex-wrap items-center gap-1">
+      <span className="mr-1 w-full text-xs font-bold text-[color:var(--text2)] sm:w-auto">{label}</span>
+      {options.map(([a, text]) => (
+        <button
+          key={a ?? 'none'}
+          type="button"
+          aria-pressed={a === value}
+          onClick={() => onChange(a)}
+          className="h-11 min-w-11 cursor-pointer rounded-lg border border-[color:var(--border)] px-2 text-xs font-semibold aria-pressed:border-[color:var(--navy)] aria-pressed:bg-[#e3e8f4]"
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** 相手を選んで、役割ごとの手持ちの上位3騎を見る */
 export const Top3Panel = ({ ranking, view, candidateIds, drawn }: Top3PanelProps) => {
   const { t } = useTranslation('gacha')
   const enemyName = useEnemyName()
   const [enemy, setEnemy] = useState<NpEnemy>('mix')
+  const [attribute, setAttribute] = useState<NpAttribute>()
   const roles = view.role === 'every' ? NP_ROLES : [view.role]
+  // 道中には天地人が効かないので、道中だけを見ているときは選ばせない
+  const hasFinal = roles.some((role) => !isMid(role))
   const title = t('top-title', '手持ちの top3')
   return (
     <section aria-label={title} className="rounded-xl border border-[color:var(--gold-dim)] bg-[color:var(--panel2)] p-3">
       <h3 className="text-sm font-bold text-[color:var(--navy)]">{title}</h3>
       <p className="text-xs text-[color:var(--text2)]">
         {t('top-lead', '戦う相手を選ぶと、役割ごとの上位3騎が出ます。「混成」は、七騎士のクラスが混ざるクエストです。')}
+        {hasFinal && t('top-lead-attribute', '天地人を選ぶと、最終の順位にその相性（1.1倍・0.9倍）を入れます。')}
       </p>
       <div role="group" aria-label={t('enemy-label', '相手のクラス')} className="my-2 flex flex-wrap gap-1">
         {NP_ENEMIES.map((e) => {
@@ -97,9 +137,10 @@ export const Top3Panel = ({ ranking, view, candidateIds, drawn }: Top3PanelProps
           )
         })}
       </div>
+      {hasFinal && <AttributePicker value={attribute} onChange={setAttribute} />}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(250px,100%),1fr))] gap-x-5 gap-y-3">
         {roles.map((role) => (
-          <RoleColumn key={role} ranking={ranking} role={role} enemy={enemy} candidateIds={candidateIds} drawn={drawn} />
+          <RoleColumn key={role} ranking={ranking} role={role} enemy={enemy} attribute={attribute} candidateIds={candidateIds} drawn={drawn} />
         ))}
       </div>
     </section>

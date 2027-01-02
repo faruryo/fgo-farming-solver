@@ -231,6 +231,20 @@ describe('宝具を重ねたい順: 判定の表示', () => {
     expect(topNames('最終・全体')).toEqual(['鯖11', '鯖12', '鯖13'])
   })
 
+  it('天地人のボタンは既定が指定なし', () => {
+    const picker = within(panel()).getByRole('group', { name: '最終の敵の天地人' })
+    const pressed = () => within(picker).getByRole('button', { pressed: true }).textContent
+    expect(pressed()).toBe('指定なし')
+    press('地')
+    expect(pressed()).toBe('地')
+  })
+
+  it('道中だけを表示しているときは、天地人の列を出さない', () => {
+    press('道中・全体')
+    expect(within(panel()).queryByRole('group', { name: '最終の敵の天地人' })).toBeNull()
+    expect(panel()).not.toHaveTextContent('天地人')
+  })
+
   it('役割を絞ると、その役割でない騎は数えず、福袋を並べ直して保存する', () => {
     press('最終・全体')
     expect(card('A')).toHaveTextContent('top3 が上がる 0 / 3騎')
@@ -289,6 +303,30 @@ describe('宝具を重ねたい順: 判定の表示', () => {
     press('並べ直す')
     expect(shown()).toEqual(['B', 'A', 'C'])
     expect(fold()).toBeNull()
+  })
+})
+
+describe('宝具を重ねたい順: 相手の天地人', () => {
+  it('ボタンを押すと手持ちの top3 の並びが変わり、福袋の判定は変わらない', async () => {
+    // 11（人）は 12 より少しだけ威力が高い。12 を天にすると、地の相手では 12 が上になる
+    const sky = { ...DATA.servants[12], attribute: 'sky' }
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        ...DATA,
+        attributeAffinity: { human: { earth: 0.9 }, sky: { earth: 1.1 } },
+        servants: { ...DATA.servants, 12: sky },
+      }),
+    )
+    own(OWNED)
+    serveAll()
+    await open()
+    expect(topNames('最終・全体')).toEqual(['鯖11', '鯖12', '鯖13'])
+    const before = card('A').textContent
+    press('地')
+    expect(topNames('最終・全体')[0]).toBe('鯖12')
+    expect(card('A').textContent).toBe(before)
+    press('指定なし')
+    expect(topNames('最終・全体')).toEqual(['鯖11', '鯖12', '鯖13'])
   })
 })
 
