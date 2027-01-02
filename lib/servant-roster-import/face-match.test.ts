@@ -301,7 +301,9 @@ describe('「ATK強化順」の画面の照合', () => {
 
   it('位置が粗い刻みの間に来て決まらないカードは、細かい刻みで比べ直して当てる', () => {
     const offset = { ...FACE, x: FACE.x + FACE.width / 30, y: FACE.y + FACE.width / 30 }
-    const result = matchCard(screenshot(B), offset, STANDARD)
+    const result = matchCard(screenshot(B), offset, STANDARD, 'enhance', true)
     expect(result.face).toMatchObject({ kind: 'matched', servantId: SERVANT_B })
+    // 7列の画像では比べ直さず「要確認」のまま
+    expect(matchCard(screenshot(B), offset, STANDARD).face).toMatchObject({ kind: 'review' })
   })
 })

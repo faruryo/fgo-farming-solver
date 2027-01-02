@@ -7,7 +7,7 @@
 import { recognizeWithBoxes } from '../possession-import/ocr-engine'
 import type { ServantLevels } from '../servant-levels'
 import { canvasPixels } from '../shop-screenshot-import/icon-pixels'
-import { BAND_SCALE, CARD_CROP_WIDTH } from './constants'
+import { BAND_SCALE, CARD_CROP_WIDTH, ROSTER_LAYOUT } from './constants'
 import { faceCandidates, matchFace, type FaceCrop, type ScreenCandidates } from './face-match'
 import { cardBandRects, cardRect, clipRect, faceRect, readRosterGrid } from './grid'
 import { headerRects, readOwnedCount, readSortKey, readSortOrder } from './header'
@@ -20,6 +20,7 @@ import type {
   ImageReading,
   OcrBox,
   Rect,
+  RosterGrid,
   RosterImportResult,
   RosterProgress,
   StoredSkills,
@@ -118,6 +119,9 @@ const cardCropUrl = (source: HTMLCanvasElement, rect: Rect): string | null => {
   return url
 }
 
+/** 顔の位置を細かく比べ直す画像か（7列の宝具Lv.順・Lv.順とスキル強化の画像は、読み取りの結果を変えない） */
+const needsRefine = (grid: RosterGrid): boolean => grid.screen === 'fou' || grid.columnXs.length !== ROSTER_LAYOUT.columns
+
 /**
  * 1枚の画像を読む。見出しが無いか段が1つも見つからない画像（画像として読めないファイルを含む）は null、
  * 列の数で読み取らない画像はその列数
@@ -147,9 +151,9 @@ const readImage = async (
     const base = readRosterGrid(boxes)
     if (base === 'unreadable') return null
     const header = headerRects(base.heading)
-    const sortKey = readSortKey(await recognizeRect(canvas, header.sortKey, 1))
+    const sortKey = readSortKey(await recognizeRect(canvas, header.sortKey, 1), base.screen)
     // 「ATK強化順」は顔に文字が重なり、上の帯の値も違うので、並びを先に読んで画面の種類を決める
-    const screen = base.screen === 'enhance' && sortKey === 'fouAtk' ? 'fou' : base.screen
+    const screen = sortKey === 'fouAtk' ? 'fou' : base.screen
     const located = locateRoster({ ...base, screen }, pixels, screens)
     if (located.kind === 'wide-columns') return { wideColumns: located.columns }
     if (located.kind === 'unreadable') return null
@@ -160,7 +164,7 @@ const readImage = async (
       const cards: CardReading[] = []
       for (const [column, x] of grid.columnXs.entries()) {
         const square = faceRect(grid, x, top)
-        const { face, crops } = matchFace(pixels, square, candidates, grid.screen)
+        const { face, crops } = matchFace(pixels, square, candidates, grid.screen, needsRefine(grid))
         const bands = cardBandRects(square, grid.unit, grid.screen)
         const topBoxes = await recognizeRect(canvas, bands.top, BAND_SCALE)
         const bottomBoxes = await recognizeRect(canvas, bands.bottom, BAND_SCALE)

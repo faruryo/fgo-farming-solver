@@ -77,10 +77,10 @@ const emptyReview = (): Review => ({
   skillCandidates: [[], [], []],
 })
 
-/** 検査に通らなかった種類の欄を空にした行の値と「要確認」 */
-const failedReview = (entry: Entry): { level: Level; review: Review } => {
+/** 検査に通らなかった種類（`kinds` を渡せばその中だけ）の欄を空にした行の値と「要確認」 */
+const failedReview = (entry: Entry, kinds: readonly ValueKind[] = SERVANT_LEVEL_FIELDS): { level: Level; review: Review } => {
   const { check } = entry
-  const undecided = SERVANT_LEVEL_FIELDS.filter((k) => check.failedKinds.includes(k))
+  const undecided = kinds.filter((k) => check.failedKinds.includes(k))
   const candidates = (k: ValueKind) => (undecided.includes(k) ? failedCandidates(entry, k) : [])
   const range = (k: ValueKind) => (undecided.includes(k) ? estimatedRange(check, k) : null)
   return {
@@ -158,6 +158,19 @@ const combineReviews = (a: Review | null, b: Review | null): Review | null => {
   }
 }
 
+/**
+ * 通った読みに値が無く、検査に落ちた読みにだけある種類の「要確認」（無ければ null）。
+ * 「ATK強化順」の画像は宝具Lv を、ほかの画像はフォウくんの値を持たないので、片方だけが落ちたときに黙って消さない
+ */
+const lostReview = (level: Level, valued: readonly Entry[], failed: readonly Entry[]): Review | null => {
+  const onlyFou = valued.every((e) => e.reading.screen === 'fou')
+  return SERVANT_LEVEL_FIELDS.reduce<Review | null>((review, kind) => {
+    if (levelOf(level, kind) !== null || !(onlyFou || kind === 'fouAtk')) return review
+    const lost = failed.filter((e) => e.check.failedKinds.includes(kind))
+    return lost.length > 0 ? combineReviews(review, failedReview(strongest(lost), [kind]).review) : review
+  }, null)
+}
+
 const servantRow = (
   servantId: number,
   entries: readonly Entry[],
@@ -174,11 +187,10 @@ const servantRow = (
     // スキル強化の画面の読みは Lv を読まないので、その読みを選んだときだけ、ほかの読みの Lv を使う
     const picked = usableLevel(chosen)
     const lv = picked.lv ?? (chosen.reading.screen === 'skill' ? highest(valued, 'lv') : null)
-    const { level, review } = compareWithStored(
-      { ...picked, lv, fouAtk: highest(valued, 'fouAtk') },
-      stored[String(servantId)],
-    )
-    return { ...base, ...level, review: combineReviews(review, skillCheck.review), crop: chosen.reading.crop }
+    const read: Level = { ...picked, lv, fouAtk: highest(valued, 'fouAtk') }
+    const { level, review: lower } = compareWithStored(read, stored[String(servantId)])
+    const review = combineReviews(combineReviews(lostReview(read, valued, failed), lower), skillCheck.review)
+    return { ...base, ...level, review, crop: chosen.reading.crop }
   }
   if (failed.length > 0) {
     const chosen = strongest(failed)

@@ -143,6 +143,36 @@ describe('summarizeRoster', () => {
       ])
     })
 
+    it('宝具Lv.順の画像と合わせても、並び順に合わないフォウくんの値を黙って消さず「要確認」にする', () => {
+      const enhance = image(0, [[np(2, 3)]], { key: 'npLv', order: 'desc', owned: 1 })
+      const images = [enhance, image(1, [[fou(1, 2000), fou(2, 200), fou(3, 2000), fou(4, 2000)]], sort)]
+      const row = summarizeRoster(images, ctx).rows.find((r) => r.servantId === 2)
+      expect(row).toMatchObject({
+        lv: 80,
+        npLv: 3,
+        fouAtk: null,
+        review: { reasons: ['sort-order'], undecided: ['fouAtk'], fouAtkCandidates: [200, 2000] },
+      })
+    })
+
+    it('宝具Lv が並び順に合わない騎は、ATK強化順の画像で読めていても宝具Lv を「要確認」にする', () => {
+      const enhance = image(0, [[np(1, 5), np(2, 3), np(3, 5), np(4, 5)]], { key: 'npLv', order: 'desc', owned: 4 })
+      const row = summarizeRoster([enhance, image(1, [[fou(2, 2000)]], sort)], ctx).rows.find((r) => r.servantId === 2)
+      expect(row).toMatchObject({
+        lv: 90,
+        npLv: null,
+        fouAtk: 2000,
+        review: { reasons: ['sort-order'], undecided: ['npLv'], npLvCandidates: [3, 5] },
+      })
+    })
+
+    it('Lv.順の画像と宝具Lv.順の画像の組は、これまでどおり通った読みだけを取り込む', () => {
+      const enhance = image(0, [[np(1, 5), np(2, 3), np(3, 5), np(4, 5)]], { key: 'npLv', order: 'desc', owned: 4 })
+      const byLv = image(1, [[{ servant: 2, lv: [90, 90] }]], { key: 'lv', order: 'desc', owned: 4 })
+      const row = summarizeRoster([enhance, byLv], ctx).rows.find((r) => r.servantId === 2)
+      expect(row).toMatchObject({ lv: 90, npLv: null, review: null })
+    })
+
     it('同じサーヴァントを2枚持つ: 高いほうの値を取り込む', () => {
       const rows = summarizeRoster([image(0, [[fou(1, 2000), { servant: 1, lv: [1, 50], fou: [0, 3000] }]], sort)], ctx).rows
       expect(rows).toMatchObject([{ servantId: 1, lv: 90, fouAtk: 2000, review: null }])

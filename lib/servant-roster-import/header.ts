@@ -4,7 +4,7 @@
  */
 
 import { ROSTER_LAYOUT } from './constants'
-import type { OcrBox, Rect, SortKey, SortOrder } from './types'
+import type { OcrBox, Rect, RosterScreen, SortKey, SortOrder } from './types'
 import { bestFraction } from './values'
 
 type Offset = { right: number; down: number; width: number; height: number }
@@ -49,8 +49,11 @@ const classifySortKey = (text: string): SortKey | null => {
   return null
 }
 
-/** 並びの項目（宝具Lv.順・Lv.順・ATK強化順）。どれでもなければ null */
-export const readSortKey = (boxes: readonly OcrBox[]): SortKey | null => single(textsOf(boxes).map(classifySortKey))
+/** 並びの項目（宝具Lv.順・Lv.順・ATK強化順）。どれでもなければ null。スキル強化の画面はフォウくんの値を出さないので、ATK強化順を読まない */
+export const readSortKey = (boxes: readonly OcrBox[], screen: RosterScreen = 'enhance'): SortKey | null => {
+  const key = single(textsOf(boxes).map(classifySortKey))
+  return key === 'fouAtk' && screen === 'skill' ? null : key
+}
 
 const classifySortOrder = (text: string): SortOrder | null => {
   const desc = text.includes('降順')

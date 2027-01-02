@@ -58,6 +58,11 @@ describe('readSortKey', () => {
     expect(readSortKey(texts.map((t, i) => box(t, i * 50)))).toBe(expected)
   })
 
+  it('スキル強化の画面の「ATK強化順」は、並びを読めなかったものとする', () => {
+    expect(readSortKey([box('ATK強化順', 0)], 'skill')).toBeNull()
+    expect(readSortKey([box('宝具Lv.順', 0)], 'skill')).toBe('npLv')
+  })
+
   it.each([[['ATK順']], [['HP強化順']], [['強化順']], [['レア度順']], [['クラス順']], [['Lv']], [['宝具Lv.']], [['ALv.順']], [[]], [['宝具Lv.順', 'Lv.順']]])(
     'どちらでもない %j は読めない',
     (texts) => {

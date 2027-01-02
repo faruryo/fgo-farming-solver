@@ -170,17 +170,19 @@ export const matchFaceCrops = (
 
 /**
  * 画像の顔の正方形 `base` のまわりを切り出して（faceCrops）サーヴァントを決める（matchFaceCrops）。
- * 27 通りは刻みが粗く、位置が刻みの間に来ると差が大きく出るので、決まらなかったときだけ一番近い位置のまわりを細かく比べ直す
+ * 27 通りは刻みが粗く、カードが大きいか比べる升目が少ないと、位置が刻みの間に来たときに差が大きく出る。
+ * `refine` なら、決まらなかったときだけ一番近い位置のまわりを細かく比べ直す
  */
 export const matchFace = (
   image: RgbaImage,
   base: Rect,
   candidates: readonly FaceCandidate[],
   screen: RosterScreen = 'enhance',
+  refine = false,
 ): { face: FaceMatch; crops: FaceCrop[] } => {
   const coarse = faceCrops(image, base)
   const face = matchFaceCrops(coarse, base, candidates, screen)
-  if (face.kind === 'matched') return { face, crops: coarse }
+  if (face.kind === 'matched' || !refine) return { face, crops: coarse }
   const crops = [...coarse, ...faceCrops(image, base, face.rect)]
   return { face: matchFaceCrops(crops, base, candidates, screen), crops }
 }
