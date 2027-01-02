@@ -111,7 +111,7 @@ async function readPreviousMasterData(): Promise<MasterData | null> {
   }
 }
 
-// quest_waves: 騎ごとに高難度で宝具が活きる件数を数えるための敵のデータ。
+// quest_waves: 騎ごとに周回クエストで宝具が活きる件数を数えるための敵のデータ。
 // 検査に落ちた一覧からストームポッドのクエストが欠けても消えないよう、前回の一覧と合わせる
 const updateQuestWaves = (...sources: (MasterData | null)[]) =>
   runQuestWavesPhase({

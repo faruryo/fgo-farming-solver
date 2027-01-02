@@ -145,7 +145,7 @@ describe('ガチャおすすめ: ピックアップ召喚', () => {
     expect(localStorage.getItem(STORAGE_KEYS.GACHA_WANTED)).toBeNull()
   })
 
-  it('敵のデータがあれば、上がる高難度クエストの平均を出し、多い召喚を先にする', () => {
+  it('敵のデータがあれば、上がる周回クエストの平均を出し、多い召喚を先にする', () => {
     const enemy = { hp: 1, className: 'rider', attribute: 'human', traits: [] }
     io.quests = [{ id: 1, name: '', group: '', waves: [[enemy, enemy]] }]
     // 5 は人の敵に弱いので、重ねてもこのクエストでは上がらない
@@ -156,8 +156,8 @@ describe('ガチャおすすめ: ピックアップ召喚', () => {
     }
     open([STACK, UP])
     expect(order()).toEqual(['高い 召喚', '重ねる召喚'])
-    expect(within(card('高い 召喚')).getByText('上がる高難度クエスト 1騎平均 1.0 / 1件')).toBeTruthy()
-    expect(within(card('重ねる召喚')).getByText('上がる高難度クエスト 1騎平均 0.0 / 1件')).toBeTruthy()
+    expect(within(card('高い 召喚')).getByText('上がる周回クエスト 1騎平均 1.0 / 1件')).toBeTruthy()
+    expect(within(card('重ねる召喚')).getByText('上がる周回クエスト 1騎平均 0.0 / 1件')).toBeTruthy()
     expect(within(card('重ねる召喚')).getByText('top3 が上がる 1 / 1騎')).toBeTruthy()
   })
 

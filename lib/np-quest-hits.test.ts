@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createNpRanking, DEFAULT_NP_VIEW, FOU_ATK, questHitCount, type NpView } from './np-top3'
+import { questKind } from './np-quest-hits'
+import { createNpRanking, DEFAULT_NP_VIEW, ESSENCE_ATK, FOU_ATK, questHitCount, type NpView } from './np-top3'
 import type { WaveEnemy, WaveQuest } from './quest-waves/types'
 import type { ServantNp, ServantNpData } from './servant-np/types'
 
@@ -21,6 +22,7 @@ const svt = (power: number, extra: Partial<ServantNp> = {}, range: 'all' | 'one'
 })
 const enemy = (extra: Partial<WaveEnemy> = {}): WaveEnemy => ({ hp: 100, className: 'rider', attribute: 'human', traits: [], ...extra })
 const quest = (id: number, ...waves: WaveEnemy[][]): WaveQuest => ({ id, name: '', group: '', waves })
+const inGroup = (group: string, base: WaveQuest): WaveQuest => ({ ...base, group })
 
 /**
  * 手持ち 2〜4 の単体宝具は 300・200・150。対象の 1 は宝具1 で 100、宝具2 で 120 なので、そのままなら4位どまり。
@@ -48,7 +50,7 @@ const hits = (setup: Setup) => {
   return (j.kind === 'unowned' ? j.drawn : j)?.questHits
 }
 
-describe('top3 が上がる高難度クエストの件数', () => {
+describe('top3 が上がる周回クエストの件数', () => {
   const dragon = enemy({ traits: [DRAGON, 300] })
   const slayer = svt(100, { versus: { np: [{ trait: String(DRAGON), rates: [1.8, 1.8, 1.8, 1.8, 1.8] }], skill: [] } })
 
@@ -56,12 +58,12 @@ describe('top3 が上がる高難度クエストの件数', () => {
     expect(hits({ target: slayer, quests: [quest(1, [dragon]), quest(2, [enemy()])] })).toEqual({
       total: 2,
       count: 1,
-      roles: [{ role: 'finalOne', count: 1 }],
+      kinds: [{ kind: 'lv90', count: 1 }],
     })
   })
 
   it('1件も上がらなければ 0 件', () => {
-    expect(hits({ quests: [quest(1, [dragon])] })).toEqual({ total: 1, count: 0, roles: [] })
+    expect(hits({ quests: [quest(1, [dragon])] })).toEqual({ total: 1, count: 0, kinds: [] })
   })
 
   it.each<[string, ServantNp['versus'], number]>([
@@ -73,6 +75,17 @@ describe('top3 が上がる高難度クエストの件数', () => {
     ['持たない相手への特攻', { np: [], skill: [{ anyOf: [`300&!${DRAGON}`], add: 0.4 }] }, 0],
   ])('%s', (_, versus, count) => {
     expect(hits({ target: svt(100, { versus }), quests: [quest(1, [dragon])] })?.count).toBe(count)
+  })
+
+  it.each<[string, { add: number; finalAdd?: number }, number[]]>([
+    ['最後のウェーブは finalAdd', { add: 0, finalAdd: 0.4 }, [1, 0]],
+    ['途中のウェーブは add', { add: 0.4, finalAdd: 0 }, [0, 1]],
+    ['版3のデータは、どちらも add', { add: 0.4 }, [1, 1]],
+  ])('スキルの特攻は、%s を使う', (_, add, counts) => {
+    const target = svt(100, { versus: { np: [], skill: [{ anyOf: [String(DRAGON)], ...add }] } })
+    const last = quest(1, [enemy()], [dragon])
+    const middle = quest(1, [dragon], [enemy()])
+    expect([last, middle].map(q => hits({ target, quests: [q] })?.count)).toEqual(counts)
   })
 
   it('クラスと天地人の相性を掛ける', () => {
@@ -90,20 +103,44 @@ describe('top3 が上がる高難度クエストの件数', () => {
     expect(hits({ target: slayer, quests })).toMatchObject({ total: 1, count: 1 })
   })
 
-  it('2つの役割で上がっても1件で、役割ごとの件数にはどちらも入る', () => {
+  it.each([
+    ['オーディール・コール', 'ordealCall'],
+    ['オーディール・コール フリークエスト', 'ordealCall'],
+    ['冠位研鑽戦', 'grandDuel'],
+    ['冠位名代戦', 'grandDuel'],
+    ['冠位戴冠戦', 'grandDuel'],
+    ['夏のイベント', 'lv90'],
+  ])('group が %s のクエストは %s に数える', (group, kind) => {
+    expect(questKind(group)).toBe(kind)
+  })
+
+  it('種類ごとの件数は決まった順に並べ、0件の種類は入れない', () => {
+    const of = (id: number, group: string, ...traits: number[]) => inGroup(group, quest(id, [enemy({ traits })]))
+    const quests = [
+      of(1, 'オーディール・コール', DRAGON, 1),
+      of(2, '冠位研鑽戦', 2),
+      of(3, '夏のイベント', DRAGON, 3),
+      of(4, '冠位名代戦', DRAGON, 4),
+    ]
+    expect(hits({ target: slayer, quests })?.kinds).toEqual([
+      { kind: 'lv90', count: 1 },
+      { kind: 'grandDuel', count: 1 },
+      { kind: 'ordealCall', count: 1 },
+    ])
+    expect(hits({ target: slayer, quests: quests.slice(0, 2) })?.kinds).toEqual([{ kind: 'ordealCall', count: 1 }])
+  })
+
+  it('2つの役割で上がっても1件と数える', () => {
     const quests = [quest(1, [dragon], [dragon]), quest(2, [enemy()], [dragon]), quest(3, [dragon], [enemy()])]
     expect(hits({ target: slayer, quests })).toEqual({
       total: 3,
       count: 3,
-      roles: [
-        { role: 'finalOne', count: 2 },
-        { role: 'midOne', count: 2 },
-      ],
+      kinds: [{ kind: 'lv90', count: 3 }],
     })
     expect(hits({ target: slayer, quests, view: { role: 'midOne' } })).toEqual({
       total: 3,
       count: 2,
-      roles: [{ role: 'midOne', count: 2 }],
+      kinds: [{ kind: 'lv90', count: 2 }],
     })
   })
 
@@ -141,8 +178,8 @@ describe('top3 が上がる高難度クエストの件数', () => {
         DEFAULT_NP_VIEW,
         [quest(1, [enemy()])],
       ).judge(1)
-    // 攻撃力が 1 から 1.3 になり、重ねたときだけ3位に入る
-    expect([FOU_ATK, FOU_ATK + 0.3].map(fou => questHitCount(judgeWith(fou)))).toEqual([0, 1])
+    // 最終の攻撃力（黒の聖杯込み）が 1.3 倍になり、重ねたときだけ3位に入る
+    expect([FOU_ATK, FOU_ATK + 0.3 * (1 + ESSENCE_ATK)].map(fou => questHitCount(judgeWith(fou)))).toEqual([0, 1])
   })
 
   it('差が3%より小さければ数えない', () => {

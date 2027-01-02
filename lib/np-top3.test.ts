@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createNpRanking,
   DEFAULT_NP_VIEW,
+  ESSENCE_ATK,
   FOU_ATK,
   readNpView,
   type NpRole,
@@ -10,6 +11,8 @@ import {
 import type { ServantLevels } from './servant-levels'
 import type { ServantNp, ServantNpData } from './servant-np/types'
 
+/** `svt` の最終の攻撃力。黒の聖杯の分が乗る */
+const FINAL_ATK = 1 + ESSENCE_ATK
 /** 宝具1 の倍率と、宝具2〜5 でのおよその伸び */
 const rates = (base: number) => [base, base * 1.33, base * 1.46, base * 1.53, base * 1.6]
 const svt = (base: number, extra: Partial<ServantNp> = {}, range: 'all' | 'one' = 'all'): ServantNp => ({
@@ -108,11 +111,11 @@ describe('比べる威力', () => {
   }
 
   it.each<[string, number | undefined, number, number]>([
-    ['★5の Lv 50 は Lv 90 の攻撃力', 50, 5, 200_000],
-    ['Lv 未入力も上限の攻撃力', undefined, 5, 200_000],
-    ['上限を超えていれば今の Lv', 91, 5, 210_000],
-    ['★4の上限は Lv 80', 81, 4, 210_000],
-    ['表の外の Lv は最後の値', 120, 5, 220_000],
+    ['★5の Lv 50 は Lv 90 の攻撃力', 50, 5, 440_000],
+    ['Lv 未入力も上限の攻撃力', undefined, 5, 440_000],
+    ['上限を超えていれば今の Lv', 91, 5, 450_000],
+    ['★4の上限は Lv 80', 81, 4, 450_000],
+    ['表の外の Lv は最後の値', 120, 5, 460_000],
   ])('%s', (_, lv, rarity, power) => {
     expect(pair(lv, rarity)).toBeCloseTo(power)
   })
@@ -120,11 +123,11 @@ describe('比べる威力', () => {
   it('フォウくんの値が +1000 を超えていればその値で、届いていないか入っていなければ +1000 で比べる', () => {
     const servants = { 1: svt(100, { atk: [1000] }) }
     const power = (levels: ServantLevels) => ranking({ servants, own: { 1: 1 }, levels }).top('finalAll', 'mix')[0]?.power
-    expect(power({ 1: { fouAtk: 2000 } })).toBeCloseTo(300_000)
-    expect(power({ 1: { fouAtk: 1000 } })).toBeCloseTo(200_000)
-    expect(power({ 1: { fouAtk: 500 } })).toBeCloseTo(200_000)
-    expect(power({ 1: { fouAtk: 0 } })).toBeCloseTo(200_000)
-    expect(power({ 1: { lv: 90 } })).toBeCloseTo(200_000)
+    expect(power({ 1: { fouAtk: 2000 } })).toBeCloseTo(540_000)
+    expect(power({ 1: { fouAtk: 1000 } })).toBeCloseTo(440_000)
+    expect(power({ 1: { fouAtk: 500 } })).toBeCloseTo(440_000)
+    expect(power({ 1: { fouAtk: 0 } })).toBeCloseTo(440_000)
+    expect(power({ 1: { lv: 90 } })).toBeCloseTo(440_000)
   })
 
   it('未所持の騎に残ったフォウくんの値は使わない', () => {
@@ -136,7 +139,7 @@ describe('比べる威力', () => {
   it('混成は七騎士への相性の平均で比べる（八騎士目より後は入れない）', () => {
     const affinity = { saber: { saber: 1, archer: 0.5, lancer: 2, rider: 1, caster: 1, assassin: 1, berserker: 1.5, ruler: 100 } } as unknown as ServantNpData['affinity']
     const power = ranking({ servants: { 1: svt(100) }, own: { 1: 1 }, affinity }).top('finalAll', 'mix')[0]?.power
-    expect(power).toBeCloseTo((100 * 8) / 7)
+    expect(power).toBeCloseTo((100 * FINAL_ATK * 8) / 7)
   })
 
   it('役割は宝具の範囲で分ける', () => {
@@ -195,6 +198,47 @@ describe('比べる威力', () => {
   })
 })
 
+describe('道中と最終', () => {
+  const party = { boost: 1.3, charge: 0, card: null }
+  /** 1 は自分の宝具威力の強化が大きく、礼装の宝具威力が足し算で薄まる。2 は攻撃力かカードの強化が大きい */
+  const setup: Setup = {
+    servants: {
+      1: svt(0, { party, attacks: [{ range: 'all', power: rates(200), finalPower: rates(280) }] }),
+      2: svt(0, { party, attacks: [{ range: 'all', power: rates(170), finalPower: rates(306) }] }),
+    },
+    own: { 1: 1, 2: 1 },
+  }
+
+  it('礼装の宝具威力で、道中と最終の順位が入れ替わる', () => {
+    expect(topIds(setup, 'midAll')).toEqual([1, 2])
+    expect(topIds(setup, 'finalAll')).toEqual([2, 1])
+  })
+
+  it('最終だけ、黒の聖杯の攻撃力を足す', () => {
+    const power = (role: NpRole) => ranking(setup).top(role, 'mix').map(m => m.power)
+    expect(power('midAll')).toEqual([200, 170])
+    expect(power('finalAll')).toEqual([306 * FINAL_ATK, 280 * FINAL_ATK])
+  })
+
+  it.each<['rider' | undefined]>([['rider'], [undefined]])('最終の特攻は finalRates、道中は rates（%s）', enemyClass => {
+    const specials = [{ target: 'x', rates: [1, 2, 2, 2, 2], finalRates: [1, 1, 1, 1, 1], enemyClass }]
+    const r = ranking({ servants: { 1: svt(100, { party, specials }), 2: svt(140, { party }) }, own: { 1: 1, 2: 1 } })
+    // 重ねると rates が 2 になる。クラスへの特攻はライダーの相手で、ほかの特攻は補足で数える
+    const j = r.judge(1)
+    if (j.kind !== 'up' && j.kind !== 'special') throw new Error(j.kind)
+    const hit = enemyClass ? j.rises : j.specials
+    expect(hit.map(h => h.role)).toEqual(['midAll'])
+  })
+
+  it('最終の値が無い版3のデータは、今ある値で比べる', () => {
+    const specials = [{ target: 'rider', rates: [2, 2, 2, 2, 2], enemyClass: 'rider' as const }]
+    const old: Setup = { servants: { 1: svt(100, { party, specials }), 2: svt(250, { party }) }, own: { 1: 1, 2: 1 } }
+    expect(ranking(old).top('finalAll', 'rider').map(m => m.power)).toEqual([250 * FINAL_ATK, 200 * FINAL_ATK])
+    expect(ranking(old).top('midAll', 'rider').map(m => m.power)).toEqual([250, 200])
+    expect(attack(old, 1).rises.map(r => r.role)).toEqual(['finalAll', 'midAll'])
+  })
+})
+
 describe('特攻', () => {
   /** 1 はふつうだと4位のまま、特攻が乗れば上がる */
   const withSpecial = (enemyClass?: 'rider'): Setup => ({
@@ -219,13 +263,13 @@ describe('特攻', () => {
     // 200 で 4位（210 の下）。重ねて 266 なら 2位
     expect(ranking(withSpecial('rider')).top('finalAll', 'rider')).toHaveLength(3)
     expect(topIds({ ...withSpecial('rider'), own: { 1: 2, 2: 1 } }, 'finalAll', 'rider')).toEqual([2, 1])
-    expect(ranking({ ...withSpecial('rider'), own: { 1: 2 } }).top('finalAll', 'rider')[0]?.power).toBeCloseTo(266)
-    expect(ranking({ ...withSpecial('rider'), own: { 1: 2 } }).top('finalAll', 'saber')[0]?.power).toBeCloseTo(133)
+    expect(ranking({ ...withSpecial('rider'), own: { 1: 2 } }).top('finalAll', 'rider')[0]?.power).toBeCloseTo(266 * FINAL_ATK)
+    expect(ranking({ ...withSpecial('rider'), own: { 1: 2 } }).top('finalAll', 'saber')[0]?.power).toBeCloseTo(133 * FINAL_ATK)
   })
 
   it('クラスへの特攻は、混成では七騎士の平均に入る', () => {
     const power = ranking({ ...withSpecial('rider'), own: { 1: 1 } }).top('finalAll', 'mix')[0]?.power
-    expect(power).toBeCloseTo((100 * 8) / 7)
+    expect(power).toBeCloseTo((100 * FINAL_ATK * 8) / 7)
   })
 
   it('クラスへの特攻は、上がる相手として数え、特攻の補足には出さない', () => {
@@ -259,11 +303,11 @@ describe('相手の天地人', () => {
     expect(ids('earth')).toEqual([2, 1])
     expect(ids('sky')).toEqual([1, 2])
     expect(ids()).toEqual([1, 2])
-    expect(r.top('finalAll', 'mix', 'earth')[0]?.power).toBeCloseTo(110)
+    expect(r.top('finalAll', 'mix', 'earth')[0]?.power).toBeCloseTo(110 * FINAL_ATK)
   })
 
   it('指定なしは相性の表があっても掛けない', () => {
-    expect(ranking(pair).top('finalAll', 'mix').map(m => m.power)).toEqual([105, 100])
+    expect(ranking(pair).top('finalAll', 'mix').map(m => m.power)).toEqual([105 * FINAL_ATK, 100 * FINAL_ATK])
   })
 
   it('上がる騎数にも効き、カードの判定は変わらない', () => {
@@ -291,7 +335,56 @@ describe('相手の天地人', () => {
       DEFAULT_NP_VIEW,
       [],
     )
-    expect(old.top('finalAll', 'mix', 'earth').map(m => m.power)).toEqual([105, 100])
+    expect(old.top('finalAll', 'mix', 'earth').map(m => m.power)).toEqual([105 * FINAL_ATK, 100 * FINAL_ATK])
+  })
+})
+
+describe('相手の天地人への特攻', () => {
+  const party = { boost: 1.3, charge: 0, card: null }
+  /** 1（100）は、人への特攻が乗る最終だけ 2（120）を超える */
+  const pair = (versus: ServantNp['versus']): Setup => ({
+    servants: { 1: svt(100, { party, versus }), 2: svt(120, { party }) },
+    own: { 1: 1, 2: 1 },
+  })
+  const ids = (setup: Setup, role: NpRole, attribute?: 'human' | 'sky') =>
+    ranking(setup).top(role, 'mix', attribute).map(m => m.id)
+
+  it.each<[string, ServantNp['versus']]>([
+    ['スキル（最終は finalAdd）', { np: [], skill: [{ anyOf: ['202', '1001'], add: 0, finalAdd: 0.5 }] }],
+    ['版3のスキル（add）', { np: [], skill: [{ anyOf: ['202'], add: 0.5 }] }],
+    ['宝具', { np: [{ trait: '202', rates: [1.5, 1.5, 1.5, 1.5, 1.5] }], skill: [] }],
+  ])('%sの特攻は、その天地人を選んだ最終の順位にだけ効く', (_, versus) => {
+    const setup = pair(versus)
+    expect(ids(setup, 'finalAll')).toEqual([2, 1])
+    expect(ids(setup, 'finalAll', 'human')).toEqual([1, 2])
+    expect(ids(setup, 'finalAll', 'sky')).toEqual([2, 1])
+    expect(ids(setup, 'midAll', 'human')).toEqual([2, 1])
+  })
+
+  it('スキルの特攻は足し、宝具の特攻は掛ける', () => {
+    const special = { anyOf: ['202'], add: 0.5 }
+    const versus = { np: [{ trait: '202', rates: [1.5] }], skill: [special, special] }
+    expect(ranking(pair(versus)).top('finalAll', 'mix', 'human')[0]?.power).toBeCloseTo(300 * FINAL_ATK)
+  })
+
+  it('クラスへのスキルの特攻と天地人への特攻は、掛け合わせずに足す', () => {
+    const versus = { np: [], skill: [{ anyOf: ['100'], add: 0.25 }, { anyOf: ['202'], add: 0.5 }] }
+    const specials = [{ target: 'セイバー', enemyClass: 'saber' as const, rates: [1.25] }]
+    const setup = { servants: { 1: svt(100, { versus, specials }) }, own: { 1: 1 } }
+    const power = (enemy: 'saber' | 'caster', attribute?: 'human') => ranking(setup).top('finalAll', enemy, attribute)[0]?.power
+    expect(power('saber')).toBeCloseTo(125 * FINAL_ATK)
+    expect(power('saber', 'human')).toBeCloseTo(175 * FINAL_ATK)
+    expect(power('caster', 'human')).toBeCloseTo(150 * FINAL_ATK)
+  })
+
+  it('別の特性も要る特攻と、除く特攻は入れない', () => {
+    const setup = pair({ np: [{ trait: '!202', rates: [2] }], skill: [{ anyOf: ['202&300'], add: 1 }] })
+    expect(ids(setup, 'finalAll', 'human')).toEqual([2, 1])
+  })
+
+  it('versus の無い古いデータでも比べられる', () => {
+    const setup = pair(undefined as unknown as ServantNp['versus'])
+    expect(ids(setup, 'finalAll', 'human')).toEqual([2, 1])
   })
 })
 

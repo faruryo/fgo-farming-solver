@@ -113,21 +113,25 @@ const LowLine = ({ best, drawn }: { best: Attack['best']; drawn?: boolean }) => 
 
 const QuestHitsLine = ({ hits }: { hits: QuestHits }) => {
   const { t } = useTranslation('gacha')
-  const roleName = useRoleName()
+  const kindNames = new Map([
+    ['lv90', t('quest-kind-90pp', '90++')],
+    ['grandDuel', t('quest-kind-grand-duel', '冠位研鑽戦')],
+    ['ordealCall', t('quest-kind-ordeal-call', 'オーディール・コール')],
+  ] as const)
   return (
     <VerdictLine tone={hits.count > 0 ? 'up' : 'plain'}>
-      {t('quest-hits', '上がる高難度クエスト')}{' '}
+      {t('quest-hits', '上がる周回クエスト')}{' '}
       <span className="whitespace-nowrap">
         <b>{hits.count}</b> {t('quest-hits-total', '/ {{total}}件', { total: hits.total })}
-      </span>
-      {hits.roles.map(({ role, count }) => (
-        <React.Fragment key={role}>
-          {' '}
-          <span className="whitespace-nowrap">
-            {t('quest-hits-role', '（{{role}} {{n}}）', { role: roleName(role), n: count })}
+      </span>{' '}
+      <span className="block">
+        {hits.kinds.map(({ kind, count }, i) => (
+          <span key={kind} className="inline-block">
+            {t('quest-hits-kind', '{{kind}} {{n}}件', { kind: kindNames.get(kind), n: count })}
+            {i < hits.kinds.length - 1 && '、'}
           </span>
-        </React.Fragment>
-      ))}
+        ))}
+      </span>
     </VerdictLine>
   )
 }
@@ -181,7 +185,7 @@ export const QuestHitsAverage = ({ hits, servants, questTotal }: { hits: number;
   if (questTotal === 0) return null
   return (
     <span>
-      {t('quest-hits-average', '上がる高難度クエスト 1騎平均 {{n}} / {{total}}件', {
+      {t('quest-hits-average', '上がる周回クエスト 1騎平均 {{n}} / {{total}}件', {
         n: (hits / servants).toFixed(1),
         total: questTotal,
       })}

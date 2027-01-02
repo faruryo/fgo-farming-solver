@@ -119,7 +119,7 @@ describe('runQuestWavesPhase', () => {
   })
 
   it.each([
-    ['90', false], ['90+', true], ['90++', true], ['90+++', true], ['90★', true],
+    ['90', false], ['90+', false], ['90★', false], ['90++', true], ['90+++', true], ['90★★', true],
     ['100', true], ['100★★★', true], ['110★★★', true], ['120★★★', true], ['130★', true], ['85', false], ['9', false],
   ])('treats recommended Lv %s as a target: %s', async (recommendLv, included) => {
     const { ids } = await run({ responses: bodies({ [`${NICE}/war/1`]: war(mapQuest(11, { recommendLv })) }) })
