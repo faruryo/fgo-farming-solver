@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import '../../lib/i18n'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 import type { DashboardGacha } from '../../lib/master-data/types'
-import type { ServantNp } from '../../lib/servant-np/types'
+import { SERVANT_NP_VERSION, type ServantNp } from '../../lib/servant-np/types'
 // 召喚のデータを読むのはページ側なので、ページごと描く
 import LuckyBagPicker from '../../app/gacha/page'
 
@@ -304,6 +304,51 @@ describe('宝具を重ねたい順: 未所持の騎', () => {
     expect(card('B')).toHaveTextContent('top3 が上がる 0 / 3騎')
     expect(folded()).toEqual(['B'])
     expect(column('最終・全体')).toHaveTextContent('重ねて上がる対象はいません')
+  })
+})
+
+describe('宝具を重ねたい順: 高難度クエストの件数', () => {
+  const dragon = { hp: 1, className: 'rider', attribute: 'earth', traits: [2002] }
+  const QUESTS = { quests: [{ id: 1, name: '', group: '', waves: [[dragon]] }] }
+  // 未所持の竜殺し。引いても top3 には入らないが、竜のクエストでは1位になる
+  const [, hunter] = svt(6, 70, 'one', { versus: { np: [{ trait: '2002', rates: [2, 2, 2, 2, 2] }], skill: [] } })
+  const np = { ...DATA, version: SERVANT_NP_VERSION, servants: { ...DATA.servants, 6: hunter } }
+  const openWith = async (data: unknown, quests: () => Promise<Response>) => {
+    fetchMock.mockImplementation((url: string) => (url === '/api/quest-waves' ? quests() : Promise.resolve(Response.json(data))))
+    own(OWNED)
+    serveAll()
+    await open()
+  }
+
+  it('騎ごとの件数と役割、福袋の1騎あたりの平均、数えたクエストの説明を出す', async () => {
+    await openWith(np, async () => Response.json(QUESTS))
+    expect(row(1)).toHaveTextContent('上がる高難度クエスト 1 / 1件 （最終・単体 1）')
+    expect(row(3)).toHaveTextContent('上がる高難度クエスト 0 / 1件')
+    expect(row(3)).not.toHaveTextContent('件 （')
+    expect(row(5)).not.toHaveTextContent('高難度クエスト')
+    expect(card('A')).toHaveTextContent('上がる高難度クエスト 1騎平均 0.3 / 1件')
+    expect(screen.getByText(/高難度クエストは、直近1年に始まったイベント/)).toBeInTheDocument()
+    expect(screen.getByText(/敵の HP に届くかは見ていません/)).toBeInTheDocument()
+  })
+
+  it('top3 が上がる騎がいなくても、上がる高難度クエストがある福袋は折りたたまない', async () => {
+    await openWith(np, async () => Response.json(QUESTS))
+    expect(row(6)).toHaveTextContent('上がる高難度クエスト 1 / 1件 （最終・単体 1）')
+    expect(card('B')).toHaveTextContent('top3 が上がる 0 / 3騎')
+    expect(shown()).toContain('B')
+    expect(fold()).toBeNull()
+  })
+
+  it.each<[string, unknown, () => Promise<Response>]>([
+    ['敵のデータがまだ無い', np, async () => new Response(null, { status: 503 })],
+    ['敵のデータを取れない', np, () => Promise.reject(new Error('offline'))],
+    ['敵のデータが空', np, async () => Response.json({ quests: [] })],
+    ['宝具のデータが古い版', { ...np, version: 2 }, async () => Response.json(QUESTS)],
+  ])('%sときは、件数を出さずに今までどおり並べる', async (_, data, quests) => {
+    await openWith(data, quests)
+    expect(screen.queryByText(/高難度クエスト/)).toBeNull()
+    expect(shown()).toEqual(['A', 'C'])
+    expect(folded()).toEqual(['B'])
   })
 })
 

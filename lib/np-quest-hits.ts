@@ -1,0 +1,110 @@
+/**
+ * 宝具を1枚重ねると手持ちの上位3騎に上がる、高難度クエストの件数。
+ * 敵のクラス・天地人・特性と照らして、ウェーブごとに手持ちの中だけで威力を比べる。
+ */
+import type { NpMember, NpRole } from './np-top3'
+import type { WaveEnemy, WaveQuest } from './quest-waves/types'
+import type { ServantNp, ServantNpData } from './servant-np/types'
+
+/** total: 数えた全体の件数 / count: 上がる件数 / roles: 役割ごとの件数（0件の役割は入れない） */
+export type QuestHits = { total: number; count: number; roles: { role: NpRole; count: number }[] }
+
+/** weight はウェーブの HP に占める割合 */
+type Target = { className: string; attribute: string; weight: number; has: (trait: string) => boolean }
+/** 1つのウェーブを、1つの役割で比べる相手 */
+type Battle = { role: NpRole; targets: Target[] }
+
+const battlesOf = (wave: readonly WaveEnemy[], last: boolean): Battle[] => {
+  const total = wave.reduce((sum, { hp }) => sum + hp, 0)
+  const targets = wave
+    .map(({ hp, className, attribute, traits }): Target => {
+      const owned = new Set(traits.map(String))
+      return { className, attribute, weight: hp / total, has: trait => owned.has(trait) }
+    })
+    .toSorted((a, b) => b.weight - a.weight)
+  // HP がちょうど半々の2体なら、先に載っているほうだけを相手にする
+  const boss = targets.filter(t => t.weight >= 0.5).slice(0, 1)
+  const battles: Battle[] = []
+  if (targets.length >= 2) battles.push({ role: last ? 'finalAll' : 'midAll', targets })
+  if (boss.length > 0) battles.push({ role: last ? 'finalOne' : 'midOne', targets: boss })
+  return battles
+}
+
+/** 敵のクラス・天地人・特性の並びが同じクエストは1件にまとめる（HP の違いは先に載っているほうで比べる） */
+const distinctQuests = (quests: readonly WaveQuest[]): Battle[][] => {
+  const byEnemies = new Map<string, WaveQuest>()
+  for (const quest of quests) {
+    const key = JSON.stringify(quest.waves.map(w => w.map(e => [e.className, e.attribute, e.traits])))
+    if (!byEnemies.has(key)) byEnemies.set(key, quest)
+  }
+  return [...byEnemies.values()].map(({ waves }) => waves.flatMap((wave, i) => battlesOf(wave, i === waves.length - 1)))
+}
+
+/** 「300&303」はすべて持つこと、「!2076」は持たないこと */
+const meets = (target: Target, key: string): boolean =>
+  key.split('&').every(k => (k.startsWith('!') ? !target.has(k.slice(1)) : target.has(k)))
+
+/** 宝具の特攻はいちばん高いもの、スキルの特攻は当てはまるものの合計を掛ける */
+const specialRate = ({ versus }: ServantNp, npLv: number, target: Target): number =>
+  Math.max(1, ...versus.np.filter(s => meets(target, s.trait)).map(s => s.rates.at(npLv - 1) ?? 1)) *
+  versus.skill.filter(s => s.anyOf.some(key => meets(target, key))).reduce((sum, s) => sum + s.add, 1)
+
+export type QuestHitsInput = {
+  quests: readonly WaveQuest[]
+  data: Pick<ServantNpData, 'affinity' | 'attributeAffinity'>
+  /** 比べる手持ち */
+  rivals: readonly NpMember[]
+  roles: readonly NpRole[]
+  /** 相手によらない威力（攻撃力 × 宝具の倍率）。この役割の騎でなければ 0 */
+  strength: (member: NpMember, npLv: number, role: NpRole) => number
+  /** ほかの手持ちの威力（高い順）と、重ねる前後の威力から、上位3騎に上がるか */
+  isRise: (others: readonly { power: number }[], now: number, next: number) => boolean
+  /** 順位を決めるのに要る、ほかの手持ちの騎数 */
+  depth: number
+}
+
+export const createQuestHits = ({ quests, data, rivals, roles, strength, isRise, depth }: QuestHitsInput) => {
+  const classRates = new Map(Object.entries(data.affinity).map(([k, rates]) => [k, new Map(Object.entries(rates))]))
+  const attributeRates = new Map(Object.entries(data.attributeAffinity).map(([k, rates]) => [k, new Map(Object.entries(rates))]))
+
+  const power = (member: NpMember, npLv: number, { role, targets }: Battle): number => {
+    const base = strength(member, npLv, role)
+    if (base === 0) return 0
+    const { servant } = member
+    const rate = (t: Target) =>
+      t.weight *
+      (classRates.get(servant.className)?.get(t.className) ?? 1) *
+      (attributeRates.get(servant.attribute)?.get(t.attribute) ?? 1) *
+      specialRate(servant, npLv, t)
+    return base * targets.reduce((sum, t) => sum + rate(t), 0)
+  }
+
+  const withTop = (battle: Battle) => ({
+    battle,
+    // 本人を除いても足りるように、1騎多く残す
+    top: rivals
+      .map(m => ({ id: m.id, power: power(m, m.npLv, battle) }))
+      .filter(m => m.power > 0)
+      .sort((a, b) => b.power - a.power)
+      .slice(0, depth + 1),
+  })
+  const distinct = distinctQuests(quests).map(battles =>
+    battles.filter(({ role }) => roles.includes(role)).map(battle => withTop(battle)),
+  )
+
+  const rises = (member: NpMember, { battle, top }: ReturnType<typeof withTop>): boolean => {
+    const next = power(member, member.npLv + 1, battle)
+    return next > 0 && isRise(top.filter(m => m.id !== member.id), power(member, member.npLv, battle), next)
+  }
+  const hitsOf = (member: NpMember): QuestHits => {
+    const risen = distinct.map(battles => new Set(battles.filter(b => rises(member, b)).map(b => b.battle.role)))
+    return {
+      total: distinct.length,
+      count: risen.filter(r => r.size > 0).length,
+      roles: roles
+        .map(role => ({ role, count: risen.filter(r => r.has(role)).length }))
+        .filter(({ count }) => count > 0),
+    }
+  }
+  return { total: distinct.length, hitsOf }
+}
