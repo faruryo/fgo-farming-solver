@@ -1227,6 +1227,7 @@
     "top-title": "Your top 3",
     "top-lead": "Pick an enemy to see your top 3 per role. “Mixed” means quests with all seven knight classes. Damage assumes the buffs of one usual support, plus The Black Grail for final roles.",
     "top-lead-attribute": "Picking an attribute applies its affinity (1.1x / 0.9x) and special attacks against it to final-wave rankings.",
+    "top-outdated": "These rankings still use the previous assumptions. They will match this description after the next data update.",
     "top-none": "None owned",
     "top-risers": "Targets that would move up with another copy: {{n}}",
     "top-no-risers": "No target would move up with another copy",

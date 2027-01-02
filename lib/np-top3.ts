@@ -6,7 +6,14 @@ import type { Holdings } from './lucky-bag'
 import { createQuestHits, rateTable, roleValue, type QuestHits } from './np-quest-hits'
 import type { WaveQuest } from './quest-waves/types'
 import { SERVANT_NP_LV_MAX, type ServantLevels } from './servant-levels'
-import { CLASS_TRAITS, ENEMY_CLASSES, type EnemyClass, type ServantNp, type ServantNpData } from './servant-np/types'
+import {
+  CLASS_TRAITS,
+  ENEMY_CLASSES,
+  SERVANT_NP_VERSION,
+  type EnemyClass,
+  type ServantNp,
+  type ServantNpData,
+} from './servant-np/types'
 
 /** finalAll: 最終・全体 / finalOne: 最終・単体 / midAll: 道中・全体 / midOne: 道中・単体 */
 export const NP_ROLES = ['finalAll', 'finalOne', 'midAll', 'midOne'] as const
@@ -111,6 +118,8 @@ export const questHitCount = (judgement: NpJudgement): number =>
   (judgement.kind === 'unowned' ? judgement.drawn : judgement)?.questHits?.count ?? 0
 
 export type NpRanking = {
+  /** 宝具のデータが古い版で、順位が画面の説明と違う前提の値になっている */
+  outdated: boolean
   /** 数えた周回クエストの件数。敵のデータを読めないときは 0 */
   questTotal: number
   /** 手持ちの上位3騎。attribute は相手の天地人で、最終の役割にだけ効く */
@@ -347,6 +356,7 @@ export const createNpRanking = (
   const judged = new Map<number, NpJudgement>()
 
   return {
+    outdated: data.version !== SERVANT_NP_VERSION,
     questTotal: questHits?.total ?? 0,
     top: (role, enemy, attribute) => ranks.table(role, enemy, undefined, attribute).slice(0, TOP),
     // 印を付けるたびに判定し直さないように、1騎ずつ覚えておく

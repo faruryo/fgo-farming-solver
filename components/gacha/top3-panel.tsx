@@ -123,6 +123,11 @@ export const Top3Panel = ({ ranking, view, candidateIds, drawn }: Top3PanelProps
         {t('top-lead', '戦う相手を選ぶと、役割ごとの上位3騎が出ます。「混成」は、七騎士のクラスが混ざるクエストです。威力は、定番のサポート1騎ぶんの強化（最終は黒の聖杯も）を受ける前提です。')}
         {hasFinal && t('top-lead-attribute', '天地人を選ぶと、最終の順位にその相性（1.1倍・0.9倍）と特攻を入れます。')}
       </p>
+      {ranking.outdated && (
+        <p className="mt-1 text-xs font-semibold">
+          {t('top-outdated', 'いまの順位は、前の前提で計算したものです。次のデータ更新のあと、この説明のとおりになります。')}
+        </p>
+      )}
       <div role="group" aria-label={t('enemy-label', '相手のクラス')} className="my-2 flex flex-wrap gap-1">
         {NP_ENEMIES.map((e) => {
           const label = e === 'mix' ? t('enemy-mix-label', '七騎士が混ざる敵') : t('enemy-button', '{{name}}の敵', { name: enemyName(e) })
