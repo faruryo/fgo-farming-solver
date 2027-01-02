@@ -367,6 +367,16 @@ describe('相手の天地人への特攻', () => {
     expect(ranking(pair(versus)).top('finalAll', 'mix', 'human')[0]?.power).toBeCloseTo(300 * FINAL_ATK)
   })
 
+  it('クラスへのスキルの特攻と天地人への特攻は、掛け合わせずに足す', () => {
+    const versus = { np: [], skill: [{ anyOf: ['100'], add: 0.25 }, { anyOf: ['202'], add: 0.5 }] }
+    const specials = [{ target: 'セイバー', enemyClass: 'saber' as const, rates: [1.25] }]
+    const setup = { servants: { 1: svt(100, { versus, specials }) }, own: { 1: 1 } }
+    const power = (enemy: 'saber' | 'caster', attribute?: 'human') => ranking(setup).top('finalAll', enemy, attribute)[0]?.power
+    expect(power('saber')).toBeCloseTo(125 * FINAL_ATK)
+    expect(power('saber', 'human')).toBeCloseTo(175 * FINAL_ATK)
+    expect(power('caster', 'human')).toBeCloseTo(150 * FINAL_ATK)
+  })
+
   it('別の特性も要る特攻と、除く特攻は入れない', () => {
     const setup = pair({ np: [{ trait: '!202', rates: [2] }], skill: [{ anyOf: ['202&300'], add: 1 }] })
     expect(ids(setup, 'finalAll', 'human')).toEqual([2, 1])

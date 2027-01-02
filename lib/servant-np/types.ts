@@ -28,6 +28,13 @@ export const ENEMY_CLASSES = [
 ] as const
 export type EnemyClass = (typeof ENEMY_CLASSES)[number]
 
+/** クラスを表す特性 ID */
+export const CLASS_TRAITS = new Map<number, EnemyClass>([
+  [100, 'saber'], [101, 'lancer'], [102, 'archer'], [103, 'rider'], [104, 'caster'], [105, 'assassin'],
+  [106, 'berserker'], [108, 'ruler'], [109, 'alterEgo'], [110, 'avenger'], [115, 'moonCancer'],
+  [117, 'foreigner'], [120, 'pretender'],
+])
+
 export type NpCard = 'buster' | 'arts' | 'quick'
 
 export type NpAttack = {

@@ -167,6 +167,12 @@ describe('buildServantNpData', () => {
     expect(result.specials).toEqual([])
   })
 
+  it('divides the special attack of the allies by the larger buff of two Buster noble phantasms', () => {
+    const noblePhantasms = [100, 200].map((up, i) => phantasm([buff('upNpdamage', up), damage()], { id: i, name: String(i) }))
+
+    expect(one({ noblePhantasms }).versus.skill).toEqual([koyanskaya(1.2)])
+  })
+
   it('divides a special attack by the noble phantasm damage buffs it is added to, the essence only at the end', () => {
     const result = one({
       skills: [skill([buff('upNpdamage', 300), buff('upDamage', 500, { ckOpIndv: [{ id: 2002 }] })])],

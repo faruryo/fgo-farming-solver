@@ -1,5 +1,5 @@
 import type { ClassName } from '../../interfaces/atlas-academy'
-import { ENEMY_CLASSES, type EnemyClass, type NpCard, type ServantNp, type ServantNpData } from './types'
+import { CLASS_TRAITS, ENEMY_CLASSES, type NpCard, type ServantNp, type ServantNpData } from './types'
 
 type Sval = {
   Value?: number
@@ -99,13 +99,6 @@ const ALLIES = new Map<NpCard, Ally>([
 // 黒の聖杯（最大解放）の宝具威力。最終だけに入れる（道中は NP を溜める礼装や絆礼装を付けることが多い）
 const ESSENCE_NP_POWER = 0.8
 
-// クラスを表す特性 ID
-const CLASS_TRAITS = new Map<number, EnemyClass>([
-  [100, 'saber'], [101, 'lancer'], [102, 'archer'], [103, 'rider'], [104, 'caster'], [105, 'assassin'],
-  [106, 'berserker'], [108, 'ruler'], [109, 'alterEgo'], [110, 'avenger'], [115, 'moonCancer'],
-  [117, 'foreigner'], [120, 'pretender'],
-])
-
 // 特攻の相手の特性 ID → 画面に出す名前
 const TRAIT_NAMES = new Map<number, string>([
   [1, '男性'], [2, '女性'], [201, '地の力'], [202, '人の力'], [200, '天の力'], [300, '秩序'], [301, '混沌'],
@@ -150,7 +143,7 @@ const isTransform = (s: NpSourceSkill): boolean => s.functions.some(f => f.funcT
  * その宝具に掛かるスキル。姿と宝具が変わる騎は、同じ枠に形態ごとのスキルを持つ。
  * 姿を変えるものは変わった後の宝具に、変えないものは同じ形態の宝具に掛かる。
  * shortcut: 形態は2つで、スキルと宝具が同じ順に並び、そのスキルに強化が無いものとする。3つ目の形態か強化が出たら、形態の番号を元データから読む。
- * 特攻は宝具ごとに分けて持たない（該当の騎に特攻は無い）。形態で特攻が違う騎が出たら、attacks の側に持たせる
+ * 特攻は宝具ごとに分けて持たない（該当の騎に自前の特攻は無い）。形態で特攻が違う騎が出たら、attacks の側に持たせる
  */
 const skillsFor = (servant: NpSourceServant, phantasm: NpSourcePhantasm): NpSourceSkill[] => {
   const num = servant.skills.find(s => isTransform(s))?.num
@@ -379,24 +372,24 @@ const specialsOf = (
 }
 
 /** 宝具が複数あるときは、特攻の合計がいちばん高い宝具のものを使う */
-const strongestBuffs = <T extends { buffs: readonly SpecialBuff[] }>(lists: readonly T[]): T => {
-  const total = ({ buffs }: T) => buffs.reduce((sum, { add }) => sum + add, 0)
-  return lists.reduce((best, list) => (total(list) > total(best) ? list : best))
+const strongestBuffs = (lists: readonly SpecialBuff[][]): SpecialBuff[] => {
+  const total = (list: readonly SpecialBuff[]) => list.reduce((sum, { add }) => sum + add, 0)
+  return lists.reduce((best, list) => (total(list) > total(best) ? list : best), [])
 }
 
-/** 味方が付ける特攻。宝具威力の強化に足して掛かるので、本人の特攻と同じく割る */
-const allySpecials = (
-  servant: NpSourceServant,
-  attacking: readonly NpSourcePhantasm[],
-  chosen: NpSourcePhantasm,
-): ServantNp['versus']['skill'] => {
+/**
+ * 味方が付ける特攻。宝具威力の強化に足して掛かるので、本人の特攻と同じく割る。
+ * 宝具が複数あるときは、威力の高くなる、宝具威力の枠がいちばん大きい宝具で割る
+ */
+const allySpecials = (servant: NpSourceServant, attacking: readonly NpSourcePhantasm[]): SpecialBuff[] => {
   // shortcut: `versus` は騎ごとに1つで宝具ごとに分けられないので、色の違う宝具を持つ騎には足さない
-  const card = cardOf(chosen)
-  const special = card && attacking.every(n => cardOf(n) === card) ? ALLIES.get(card)?.special : undefined
+  const cards = new Set(attacking.map(n => cardOf(n)))
+  const [card] = cards
+  const special = card && cards.size === 1 ? ALLIES.get(card)?.special : undefined
   if (!special) return []
-  const effects = selfEffects(servant, chosen)
+  const factor = (essence: number) => Math.max(...attacking.map(n => npFactorOf(selfEffects(servant, n), essence)))
   const { anyOf, add } = special
-  return [{ anyOf, add: add / npFactorOf(effects, 0), finalAdd: add / npFactorOf(effects, ESSENCE_NP_POWER) }]
+  return [{ anyOf, add: add / factor(0), finalAdd: add / factor(ESSENCE_NP_POWER) }]
 }
 
 /** `specials` と違い、名前の無い特性も落とさず、宝具の分とスキルの分を掛け合わせない */
@@ -409,15 +402,14 @@ const versusOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantasm
     }))
     .filter(({ rates }) => rates.some(r => r > 1))
   const attacking = phantasms.filter(n => n.functions.some(f => isDamage(f)))
-  const chosen = strongestBuffs(attacking.map(phantasm => {
+  const own = strongestBuffs(attacking.map(phantasm => {
     const mid = specialBuffs(servant, phantasm, 0)
-    const buffs = specialBuffs(servant, phantasm, ESSENCE_NP_POWER)
+    return specialBuffs(servant, phantasm, ESSENCE_NP_POWER)
       .map(({ anyOf, add }, i) => ({ anyOf, add: mid.at(i)?.add ?? 0, finalAdd: add }))
-    return { phantasm, buffs }
   }))
   return {
     np: np.sort((a, b) => byKey(a.trait, b.trait)),
-    skill: [...chosen.buffs, ...allySpecials(servant, attacking, chosen.phantasm)]
+    skill: [...own, ...allySpecials(servant, attacking)]
       .map(({ anyOf, add, finalAdd = add }) => ({ anyOf: anyOf.filter(Boolean), add: round(add, 4), finalAdd: round(finalAdd, 4) }))
       .filter(({ anyOf, add }) => anyOf.length > 0 && add > 0),
   }
