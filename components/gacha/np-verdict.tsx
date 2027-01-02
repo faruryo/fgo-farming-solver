@@ -2,6 +2,7 @@
 
 import React from 'react'
 import { useTranslation } from 'react-i18next'
+import type { QuestHits } from '../../lib/np-quest-hits'
 import { NP_ENEMIES, type NpJudgement, type NpRise, type NpSpecialRise } from '../../lib/np-top3'
 import { EnemyMark, useClassName, useEnemyName, useRoleName } from './np-labels'
 
@@ -110,6 +111,27 @@ const LowLine = ({ best, drawn }: { best: Attack['best']; drawn?: boolean }) => 
   )
 }
 
+const QuestHitsLine = ({ hits }: { hits: QuestHits }) => {
+  const { t } = useTranslation('gacha')
+  const roleName = useRoleName()
+  return (
+    <VerdictLine tone={hits.count > 0 ? 'up' : 'plain'}>
+      {t('quest-hits', '上がる高難度クエスト')}{' '}
+      <span className="whitespace-nowrap">
+        <b>{hits.count}</b> {t('quest-hits-total', '/ {{total}}件', { total: hits.total })}
+      </span>
+      {hits.roles.map(({ role, count }) => (
+        <React.Fragment key={role}>
+          {' '}
+          <span className="whitespace-nowrap">
+            {t('quest-hits-role', '（{{role}} {{n}}）', { role: roleName(role), n: count })}
+          </span>
+        </React.Fragment>
+      ))}
+    </VerdictLine>
+  )
+}
+
 const PartyLine = ({ party }: { party: NonNullable<Attack['party']> }) => {
   const { t } = useTranslation('gacha')
   const effects = [
@@ -148,9 +170,24 @@ const AttackVerdict = ({ judgement, drawn }: { judgement: Attack; drawn?: boolea
     ))}
     <SpecialLines specials={judgement.specials} />
     {judgement.kind === 'low' && <LowLine best={judgement.best} drawn={drawn} />}
+    {judgement.questHits && <QuestHitsLine hits={judgement.questHits} />}
     {judgement.party && <PartyLine party={judgement.party} />}
   </>
 )
+
+/** 福袋・召喚の、対象1騎あたりの件数 */
+export const QuestHitsAverage = ({ hits, servants, questTotal }: { hits: number; servants: number; questTotal: number }) => {
+  const { t } = useTranslation('gacha')
+  if (questTotal === 0) return null
+  return (
+    <span>
+      {t('quest-hits-average', '上がる高難度クエスト 1騎平均 {{n}} / {{total}}件', {
+        n: (hits / servants).toFixed(1),
+        total: questTotal,
+      })}
+    </span>
+  )
+}
 
 /** 未所持の騎を引いたとき。low は文そのものが「引いて」で始まり、判定の無いものには前置きを付けない */
 const DrawnVerdict = ({ judgement }: { judgement: NpJudgement }) => {

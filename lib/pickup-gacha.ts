@@ -1,7 +1,7 @@
 /** 開催中のピックアップ召喚の、対象と並び順を決める純粋関数。 */
 import { isLuckyBag, type GachaServant, type Holdings } from './lucky-bag'
 import type { DashboardGacha } from './master-data/types'
-import type { NpRanking } from './np-top3'
+import { questHitCount, type NpRanking } from './np-top3'
 
 /** 判定を出すピックアップ対象（★5が先） */
 export const pickupTargets = (gacha: DashboardGacha): GachaServant[] =>
@@ -30,7 +30,15 @@ export type PickupMarks = {
 export const isLeftOut = (id: number, { holdings, skipped }: PickupMarks): boolean =>
   holdings.has(id) && skipped.has(id)
 
-export type PickupCount = { total: number; wanted: number; up: number; special: number; unowned: number }
+export type PickupCount = {
+  total: number
+  wanted: number
+  up: number
+  special: number
+  unowned: number
+  /** 引くと top3 が上がる高難度クエストの件数の、全騎の合計（敵のデータが無ければ 0） */
+  hits: number
+}
 
 /** judge が null は、宝具のデータが読めないとき */
 export const countPickup = (
@@ -40,18 +48,15 @@ export const countPickup = (
 ): PickupCount => {
   const { holdings, wanted } = marks
   const targets = pickupTargets(gacha)
-  const kinds = targets
-    .filter(s => !isLeftOut(s.id, marks))
-    .map(s => {
-      const result = judge?.(s.id)
-      return result?.kind === 'unowned' ? result.drawn?.kind : result?.kind
-    })
+  const results = judge ? targets.filter(s => !isLeftOut(s.id, marks)).map(s => judge(s.id)) : []
+  const kinds = results.map(r => (r.kind === 'unowned' ? r.drawn?.kind : r.kind))
   return {
     total: targets.length,
     wanted: targets.filter(s => wanted.has(s.id)).length,
     up: kinds.filter(k => k === 'up').length,
     special: kinds.filter(k => k === 'special').length,
     unowned: targets.filter(s => !holdings.has(s.id)).length,
+    hits: results.reduce((sum, r) => sum + questHitCount(r), 0),
   }
 }
 
@@ -66,7 +71,7 @@ export const sortPickups = (
   marks: PickupMarks,
   judge: NpRanking['judge'] | null,
 ): DashboardGacha[] => {
-  const keys: RatioKey[] = judge ? ['wanted', 'up', 'special'] : ['wanted', 'unowned']
+  const keys: RatioKey[] = judge ? ['wanted', 'hits', 'up', 'special'] : ['wanted', 'unowned']
   return gachas
     .map(gacha => ({ gacha, count: countPickup(gacha, marks, judge) }))
     .sort((a, b) => compareRatios(keys, a.count, b.count) || a.gacha.closedAt - b.gacha.closedAt)

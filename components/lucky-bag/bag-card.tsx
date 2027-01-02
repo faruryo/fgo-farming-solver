@@ -12,6 +12,7 @@ import {
   type NpRisers,
 } from '../../lib/lucky-bag'
 import type { DashboardGacha } from '../../lib/master-data/types'
+import { QuestHitsAverage } from '../gacha/np-verdict'
 import { ServantRow } from '../gacha/servant-row'
 import { ServantButton } from './servant-button'
 import type { NpReady } from './use-np'
@@ -26,9 +27,9 @@ type BagCardProps = {
   np?: { board: NpReady; risers: NpRisers }
 }
 
-const Basis = ({ count, mode, judged }: { count: LuckyBagCount; mode: LuckyBagSortMode; judged: boolean }) => {
+const Basis = ({ count, mode, np }: { count: LuckyBagCount; mode: LuckyBagSortMode; np?: NpReady }) => {
   const { t } = useTranslation('luckyBag')
-  if (judged) {
+  if (np) {
     return (
       <>
         <span>
@@ -39,6 +40,7 @@ const Basis = ({ count, mode, judged }: { count: LuckyBagCount; mode: LuckyBagSo
           {t('count-up-total', '/ {{total}}騎', { total: count.total })}
         </span>
         {count.special > 0 && <span>{t('count-special', '特攻なら +{{n}}', { n: count.special })}</span>}
+        <QuestHitsAverage hits={count.hits} servants={count.total} questTotal={np.ranking.questTotal} />
       </>
     )
   }
@@ -106,7 +108,7 @@ export const BagCard = ({ mode, np, ...props }: BagCardProps) => {
       ) : (
         <>
           <p className="flex flex-wrap items-baseline gap-x-3 text-xs font-bold">
-            <Basis count={count} mode={mode} judged={np !== undefined} />
+            <Basis count={count} mode={mode} np={np?.board} />
             {count.wanted > 0 && (
               <span className="text-[color:var(--red)]">
                 {t('count-wanted', 'ほしい {{n}}騎', { n: count.wanted })}

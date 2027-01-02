@@ -1,7 +1,11 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import type { ServantNpData } from '../lib/servant-np/types'
+import type { WaveQuest } from '../lib/quest-waves/types'
+import { SERVANT_NP_VERSION, type ServantNpData } from '../lib/servant-np/types'
+
+/** 件数は無くても並べられるので、敵のデータはこの時間までしか待たない */
+const QUEST_TIMEOUT_MS = 8000
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object'
 
@@ -16,18 +20,40 @@ const fetchServantNp = async (): Promise<ServantNpData> => {
   return value
 }
 
+const fetchQuests = async (): Promise<WaveQuest[] | null> => {
+  const response = await fetch('/api/quest-waves', { signal: AbortSignal.timeout(QUEST_TIMEOUT_MS) })
+  if (!response.ok) return null
+  const value: unknown = await response.json()
+  return isRecord(value) && Array.isArray(value.quests) && value.quests.length > 0 ? (value.quests as WaveQuest[]) : null
+}
+
+type NpSource = {
+  data: ServantNpData
+  /** 高難度クエストの敵。読めないときは null で、件数だけを出さない */
+  quests: WaveQuest[] | null
+}
+
+/** 後から件数が足されて並びが変わらないように、両方が揃ってから渡す */
+const fetchSource = async (): Promise<NpSource> => {
+  const [data, quests] = await Promise.all([fetchServantNp(), fetchQuests().catch(() => null)])
+  // 古い版の宝具のデータには、敵の特性と照らす値が無い
+  return { data, quests: data.version === SERVANT_NP_VERSION ? quests : null }
+}
+
 export type ServantNpStatus = 'idle' | 'loading' | 'ready' | 'error'
 
-/** 宝具のデータ。`enabled` になるまで取りに行かず、読めた後は取り直さない */
-export const useServantNp = (enabled: boolean): { data: ServantNpData | null; status: ServantNpStatus } => {
-  const [data, setData] = useState<ServantNpData | null>(null)
+/** 宝具のデータと、高難度クエストの敵。`enabled` になるまで取りに行かず、読めた後は取り直さない */
+export const useServantNp = (
+  enabled: boolean,
+): { data: ServantNpData | null; quests: WaveQuest[] | null; status: ServantNpStatus } => {
+  const [source, setSource] = useState<NpSource | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    if (!enabled || data) return
+    if (!enabled || source) return
     let cancelled = false
-    fetchServantNp()
+    fetchSource()
       .then(value => {
-        if (!cancelled) setData(value)
+        if (!cancelled) setSource(value)
       })
       .catch(() => {
         if (!cancelled) setFailed(true)
@@ -37,9 +63,9 @@ export const useServantNp = (enabled: boolean): { data: ServantNpData | null; st
       // 次に取りに行くときは、失敗の表示から始めない
       setFailed(false)
     }
-  }, [enabled, data])
+  }, [enabled, source])
 
-  if (data) return { data, status: 'ready' }
-  if (!enabled) return { data, status: 'idle' }
-  return { data, status: failed ? 'error' : 'loading' }
+  if (source) return { ...source, status: 'ready' }
+  if (!enabled) return { data: null, quests: null, status: 'idle' }
+  return { data: null, quests: null, status: failed ? 'error' : 'loading' }
 }

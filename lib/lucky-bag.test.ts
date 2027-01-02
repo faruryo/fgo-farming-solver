@@ -14,6 +14,7 @@ import {
   type LuckyBagSortMode,
 } from './lucky-bag'
 import type { ClassName } from '../interfaces/atlas-academy'
+import type { NpJudgement } from './np-top3'
 import type { DashboardGacha } from './master-data/types'
 
 const svt = (id: number, className?: ClassName, rarity = 5) => ({ id, name: `鯖${id}`, rarity, face: '', className })
@@ -66,7 +67,7 @@ describe('countLuckyBag', () => {
   it('所持・宝具Lv・印ごとの騎数を数える', () => {
     const holdings = holdingsOf([[2, 5], [3, 1], [4, null]])
     expect(countLuckyBag(bag(1, [1, 2, 3, 4]), holdings, new Set([1, 2, 99]))).toEqual({
-      total: 4, wanted: 2, unowned: 1, stackable: 2, maxNp: 1, up: 0, special: 0,
+      total: 4, wanted: 2, unowned: 1, stackable: 2, maxNp: 1, up: 0, hits: 0, special: 0,
     })
   })
 
@@ -115,12 +116,21 @@ describe('宝具の判定があるときの並びと折りたたみ', () => {
     ['特攻も同じなら、未所持の割合が高い福袋が先', [], [], [], [[1, 1]], [2, 1]],
     ['重ねられる数は使わない', [], [], [], [[1, 5], [2, 5], [3, 5], [4, 1], [5, 1], [6, 1]], [1, 2]],
   ])('%s', (_, up, special, wanted, holdings, expected) => {
-    const risers = { up: new Set(up), special: new Set(special) }
+    const risers = { up: new Set(up), special: new Set(special), hits: new Map() }
     expect(sortLuckyBags([A, B], 'np', holdingsOf(holdings), new Set(wanted), risers).map(b => b.id)).toEqual(expected)
   })
 
+  it.each<[string, [number, number][], number[], number[]]>([
+    ['上がる高難度クエストが多い福袋が、top3 が上がる騎の割合より先', [[1, 12], [4, 2], [5, 2]], [4, 5], [1, 2]],
+    ['件数は合計でなく1騎あたりで比べる', [[1, 4], [7, 5]], [], [1, 3]],
+  ])('%s', (_, hits, up, expected) => {
+    const risers = { up: new Set(up), special: new Set<number>(), hits: new Map(hits) }
+    const other = expected.includes(3) ? bag(3, [7, 8, 9, 10]) : B
+    expect(sortLuckyBags([other, A], 'np', holdingsOf(), NONE, risers).map(b => b.id)).toEqual(expected)
+  })
+
   it('未所持が多い順は、宝具の判定を使わない', () => {
-    const risers = { up: new Set([4]), special: new Set<number>() }
+    const risers = { up: new Set([4]), special: new Set<number>(), hits: new Map([[4, 9]]) }
     expect(sortLuckyBags([A, B], 'unowned', holdingsOf(), NONE, risers).map(b => b.id)).toEqual([1, 2])
   })
 
@@ -131,14 +141,28 @@ describe('宝具の判定があるときの並びと折りたたみ', () => {
     ['ほしいがいれば折りたたまない', [1, 2], [], [], [2], false],
     ['対象がまだ分からない福袋は折りたたまない', [], [], [], [], false],
   ])('%s', (_, ids, up, special, wanted, quiet) => {
-    const count = countLuckyBag(bag(1, ids), holdingsOf(), new Set(wanted), { up: new Set(up), special: new Set(special) })
+    const count = countLuckyBag(bag(1, ids), holdingsOf(), new Set(wanted), { up: new Set(up), special: new Set(special), hits: new Map() })
     expect(isQuietBag(count)).toBe(quiet)
   })
 
-  it('「重ねなくていい」の騎は、上がる数と特攻の数に入れない', () => {
-    const kinds = new Map([[1, 'up'], [2, 'up'], [3, 'special'], [4, 'special'], [5, 'low']])
-    const risers = npRisers([1, 2, 3, 4, 5], id => ({ kind: kinds.get(id) ?? '' }), new Set([2, 3]))
-    expect([[...risers.up], [...risers.special]]).toEqual([[1], [4]])
+  it('上がる高難度クエストのある騎がいれば折りたたまない', () => {
+    const risers = { up: new Set<number>(), special: new Set<number>(), hits: new Map([[1, 1]]) }
+    expect(isQuietBag(countLuckyBag(bag(1, [1, 2]), holdingsOf(), NONE, risers))).toBe(false)
+  })
+
+  it('「重ねなくていい」の騎は、上がる数・特攻の数・件数に入れない。未所持に戻した騎の印は使わない', () => {
+    const attack = (kind: 'up' | 'special' | 'low', count: number): NpJudgement => ({
+      kind, assumed: false, rises: [], specials: [], best: null, party: null, questHits: { total: 9, count, roles: [] },
+    })
+    const judged = new Map<number, NpJudgement>([
+      [1, attack('up', 5)],
+      [2, attack('up', 6)],
+      [3, attack('special', 7)],
+      [4, attack('special', 0)],
+      [5, { kind: 'unowned', drawn: attack('up', 3) }],
+    ])
+    const risers = npRisers(judged.keys(), id => judged.get(id) ?? { kind: 'noData' }, new Set([2, 3, 5]))
+    expect([[...risers.up], [...risers.special], [...risers.hits]]).toEqual([[1], [4], [[1, 5], [4, 0], [5, 3]]])
   })
 })
 

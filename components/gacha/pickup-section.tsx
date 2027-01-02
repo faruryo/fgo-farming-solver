@@ -21,10 +21,10 @@ const usePickupStore = () => {
   const { wanted, setWanted, loaded: wantedLoaded } = useGachaWanted()
   const { skipped, setSkipped, loaded: skippedLoaded } = useNpSkip()
   const { view, setView, loaded: viewLoaded } = useNpView()
-  const { data, status } = useServantNp(true)
+  const { data, quests, status } = useServantNp(true)
   const ranking = useMemo(
-    () => (data ? createNpRanking(data, holdings, levels, view) : null),
-    [data, holdings, levels, view],
+    () => (data ? createNpRanking(data, holdings, levels, view, quests) : null),
+    [data, quests, holdings, levels, view],
   )
   // 手持ちと宝具のデータが揃ってから1回で並べる
   const loaded =
@@ -69,10 +69,11 @@ export const PickupSection = ({ gachas }: { gachas: DashboardGacha[] }) => {
         marks={marks}
         levels={levels}
         judge={ranking?.judge ?? null}
+        questTotal={ranking?.questTotal ?? 0}
         onToggleWanted={toggleWanted}
         onToggleSkip={toggleSkip}
       />
-      {ranking && <NpNote />}
+      {ranking && <NpNote quests={ranking.questTotal > 0} />}
     </div>
   )
 }

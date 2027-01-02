@@ -27,13 +27,13 @@ export type NpReady = NpInput & {
 export type NpBoard = NpReady | (NpInput & { status: 'loading' | 'failed' })
 
 export const useNpBoard = (enabled: boolean, input: NpInput): NpBoard | null => {
-  const { data, status } = useServantNp(enabled)
+  const { data, quests, status } = useServantNp(enabled)
   const { holdings, levels, view } = input
   const computed = useMemo(() => {
     if (!enabled || !data) return null
-    const ranking = createNpRanking(data, holdings, levels, view)
+    const ranking = createNpRanking(data, holdings, levels, view, quests)
     return { ranking, judge: ranking.judge, hasUnentered: hasUnenteredLowRarity(data, holdings) }
-  }, [enabled, data, holdings, levels, view])
+  }, [enabled, data, quests, holdings, levels, view])
   if (!enabled) return null
   if (computed) return { ...input, ...computed, status: 'ready' }
   return { ...input, status: status === 'error' ? 'failed' : 'loading' }

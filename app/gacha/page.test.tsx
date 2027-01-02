@@ -7,12 +7,12 @@ import type { DashboardGacha } from '../../lib/master-data/types'
 import type { ServantNp, ServantNpData } from '../../lib/servant-np/types'
 import GachaPage from './page'
 
-const io = vi.hoisted((): { gachas: unknown[]; np: unknown } => ({ gachas: [], np: null }))
+const io = vi.hoisted((): { gachas: unknown[]; np: unknown; quests: unknown } => ({ gachas: [], np: null, quests: null }))
 vi.mock('../../hooks/use-dashboard-meta', () => ({
   useDashboardMeta: () => ({ data: { events: [], gachas: io.gachas, updatedAt: 1 }, isLoading: false, error: null }),
 }))
 vi.mock('../../hooks/use-servant-np', () => ({
-  useServantNp: () => ({ data: io.np, status: io.np ? 'ready' : 'error' }),
+  useServantNp: () => ({ data: io.np, quests: io.quests, status: io.np ? 'ready' : 'error' }),
 }))
 
 const NOW = Date.parse('2027-01-01T00:00:00+09:00') / 1000
@@ -81,6 +81,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW * 1000)
   Element.prototype.scrollIntoView = vi.fn()
   io.np = NP_DATA
+  io.quests = null
   own(1, 2, 3, 5)
 })
 afterEach(() => {
@@ -142,6 +143,22 @@ describe('ガチャおすすめ: ピックアップ召喚', () => {
     expect(within(card('高い 召喚')).queryByRole('button', { name: wantButton(30) })).toBeNull()
     expect(within(card('重ねる召喚')).getByText('最終・全体')).toBeTruthy()
     expect(localStorage.getItem(STORAGE_KEYS.GACHA_WANTED)).toBeNull()
+  })
+
+  it('敵のデータがあれば、上がる高難度クエストの平均を出し、多い召喚を先にする', () => {
+    const enemy = { hp: 1, className: 'rider', attribute: 'human', traits: [] }
+    io.quests = [{ id: 1, name: '', group: '', waves: [[enemy, enemy]] }]
+    // 5 は人の敵に弱いので、重ねてもこのクエストでは上がらない
+    io.np = {
+      ...NP_DATA,
+      servants: { ...NP_DATA.servants, 5: { ...np(1500), attribute: 'sky' } },
+      attributeAffinity: { sky: { human: 0.1 } },
+    }
+    open([STACK, UP])
+    expect(order()).toEqual(['高い 召喚', '重ねる召喚'])
+    expect(within(card('高い 召喚')).getByText('上がる高難度クエスト 1騎平均 1.0 / 1件')).toBeTruthy()
+    expect(within(card('重ねる召喚')).getByText('上がる高難度クエスト 1騎平均 0.0 / 1件')).toBeTruthy()
+    expect(within(card('重ねる召喚')).getByText('top3 が上がる 1 / 1騎')).toBeTruthy()
   })
 
   it('未所持の騎は「引いて」の文にし、手持ちの top3 も引いて上がる分を数える', () => {

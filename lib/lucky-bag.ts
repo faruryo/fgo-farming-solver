@@ -5,6 +5,7 @@
 import type { ClassName } from '../interfaces/atlas-academy'
 import { classNames } from './class-names'
 import type { DashboardGacha } from './master-data/types'
+import { questHitCount, type NpJudgement } from './np-top3'
 import { SERVANT_NP_LV_MAX, type ServantLevels } from './servant-levels'
 
 export type GachaServant = DashboardGacha['pickupServants'][number]
@@ -27,19 +28,22 @@ export type LuckyBagCount = {
   up: number
   /** 特攻の相手にだけ top3 が上がる騎数（宝具のデータが無ければ 0） */
   special: number
+  /** 重ねる（未所持なら引く）と top3 が上がる高難度クエストの件数の、全騎の合計（敵のデータが無ければ 0） */
+  hits: number
 }
 
 /** 宝具の判定で数える騎。「重ねなくていい」の騎は入れない */
-export type NpRisers = { up: ReadonlySet<number>; special: ReadonlySet<number> }
+export type NpRisers = { up: ReadonlySet<number>; special: ReadonlySet<number>; hits: ReadonlyMap<number, number> }
 
 export const npRisers = (
   ids: Iterable<number>,
-  judge: (id: number) => { kind: string },
+  judge: (id: number) => NpJudgement,
   skip: ReadonlySet<number>,
 ): NpRisers => {
-  const counted = [...ids].filter(id => !skip.has(id))
+  // 印は持っている騎に付けるものなので、未所持に戻した騎の印は使わない
+  const counted = [...ids].filter(id => !skip.has(id) || judge(id).kind === 'unowned')
   const of = (kind: string) => new Set(counted.filter(id => judge(id).kind === kind))
-  return { up: of('up'), special: of('special') }
+  return { up: of('up'), special: of('special'), hits: new Map(counted.map(id => [id, questHitCount(judge(id))])) }
 }
 
 export const isLuckyBag = (name: string): boolean => name.includes('福袋')
@@ -83,11 +87,13 @@ export const countLuckyBag = (
     maxNp,
     up: servants.filter(s => risers?.up.has(s.id)).length,
     special: servants.filter(s => risers?.special.has(s.id)).length,
+    hits: servants.reduce((sum, s) => sum + (risers?.hits.get(s.id) ?? 0), 0),
   }
 }
 
-/** 「ほしい」も top3 が上がる騎もいない福袋か。対象がまだ分からない福袋は含めない */
-export const isQuietBag = (count: LuckyBagCount): boolean => count.total > 0 && count.wanted === 0 && count.up === 0
+/** 「ほしい」も top3 が上がる騎も、上がる高難度クエストのある騎もいない福袋か。対象がまだ分からない福袋は含めない */
+export const isQuietBag = (count: LuckyBagCount): boolean =>
+  count.total > 0 && count.wanted === 0 && count.up === 0 && count.hits === 0
 
 type RatioKey = Exclude<keyof LuckyBagCount, 'total'>
 
@@ -98,7 +104,7 @@ const byHigherRatio = (key: RatioKey) => (a: LuckyBagCount, b: LuckyBagCount): n
 type Comparator = (a: LuckyBagCount, b: LuckyBagCount) => number
 
 const UNOWNED_ORDER: Comparator[] = [byHigherRatio('wanted'), byHigherRatio('unowned'), (a, b) => byHigherRatio('maxNp')(b, a)]
-const NP_ORDER: Comparator[] = [byHigherRatio('wanted'), byHigherRatio('up'), byHigherRatio('special'), byHigherRatio('unowned')]
+const NP_ORDER: Comparator[] = [byHigherRatio('wanted'), byHigherRatio('hits'), byHigherRatio('up'), byHigherRatio('special'), byHigherRatio('unowned')]
 /** 宝具のデータが無いときの、宝具を重ねたい順 */
 const STACKABLE_ORDER: Comparator[] = [byHigherRatio('wanted'), byHigherRatio('stackable'), byHigherRatio('unowned')]
 

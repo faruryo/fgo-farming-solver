@@ -69,7 +69,7 @@ describe('countPickup', () => {
 
   it('未所持で引くと上がる騎も数え、宝具5とみなしている騎と★3は数えない', () => {
     const hand = marks({ holdings: new Map([[10, 1], [50, null]]), wanted: new Set([20, 11]) })
-    expect(countPickup(target, hand, judge)).toEqual({ total: 5, wanted: 1, up: 2, special: 1, unowned: 3 })
+    expect(countPickup(target, hand, judge)).toEqual({ total: 5, wanted: 1, up: 2, special: 1, unowned: 3, hits: 0 })
   })
 
   it.each([
@@ -92,6 +92,16 @@ describe('sortPickups', () => {
     ['差が無ければ終了が近い順', [gacha(1, [[30, 5]], NOW + 9), gacha(2, [[31, 5]], NOW + 1)], [], [2, 1]],
   ])('%s', (_, list, wanted, expected) => {
     expect(ids(list, { wanted: new Set(wanted) })).toEqual(expected)
+  })
+
+  it('上がる高難度クエストの1騎あたりの件数が、終了より先。「重ねなくていい」の騎は数えない', () => {
+    const withHits = (id: number): NpJudgement => ({ ...judge(id), questHits: { total: 63, count: id, roles: [] } })
+    const drawn = (id: number): NpJudgement => ({ kind: 'unowned', drawn: withHits(id) })
+    const few = gacha(1, [[11, 5], [12, 5]], NOW + 1)
+    const many = gacha(2, [[15, 5]], NOW + 9)
+    expect(sortPickups([few, many], marks(), drawn).map(g => g.id)).toEqual([2, 1])
+    const hand = marks({ holdings: new Map([[15, 1]]), skipped: new Set([15]) })
+    expect(sortPickups([few, many], hand, withHits).map(g => g.id)).toEqual([1, 2])
   })
 
   it('宝具のデータが無いときは、ほしい → 未所持の割合 → 終了が近い順', () => {

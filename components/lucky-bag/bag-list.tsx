@@ -144,7 +144,7 @@ export const BagList = ({ marks, setSortMode, ...input }: BagListProps) => {
           onToggle={marks.toggle}
         />
       )}
-      {judged && <NpNote />}
+      {judged && <NpNote quests={judged.board.ranking.questTotal > 0} />}
       <BottomBar
         canUndo={marks.canUndo}
         stale={order.stale}
