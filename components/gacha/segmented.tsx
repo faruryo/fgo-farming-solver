@@ -23,7 +23,7 @@ export const Segmented = <V extends string>({ label, value, options, onChange }:
     }}
     spacing={0}
     aria-label={label}
-    className="overflow-hidden rounded-md bg-[color:var(--panel2)] shadow-[inset_0_0_0_1px_var(--gold-dim)]"
+    className="flex-wrap overflow-hidden rounded-md bg-[color:var(--panel2)] shadow-[inset_0_0_0_1px_var(--gold-dim)]"
   >
     {options.map(([v, text]) => (
       <ToggleGroupItem key={v} value={v} className={ITEM_CLASS}>

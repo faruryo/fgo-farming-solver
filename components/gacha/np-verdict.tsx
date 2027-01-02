@@ -122,7 +122,7 @@ const PartyLine = ({ party }: { party: NonNullable<Attack['party']> }) => {
   ].filter(Boolean)
   return (
     <VerdictLine>
-      {t('party-lead', '道中担当は宝具1でも可：')}
+      {t('party-lead', '道中なら宝具1でも可：')}
       {effects.join('、')}
     </VerdictLine>
   )

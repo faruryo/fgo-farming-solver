@@ -30,7 +30,7 @@
 - `servant-roster-screenshot-import`: 「ATK強化順」の画像と6列の表示を読む。フォウくんの攻撃力を保存し、手でも入れられるようにする
 - `lucky-bag-picker`: 判定に、フォウくんの攻撃力の保存値を使う
 
-archive は `issue-292-feat-material-lv-lv`、`lucky-bag-picker`、`gacha-np-top3`、`gacha-pickup-advice`、この変更の順に行う。手で入れる小窓の要件は `issue-292-feat-material-lv-lv` の文面を土台にしているので、先にこちらを archive すると、あとの archive で欄の追加が消える。
+archive は `issue-292-feat-material-lv-lv`、`lucky-bag-picker`、`gacha-np-top3`、`gacha-pickup-advice`、`gacha-mid-split`、この変更の順に行う。手で入れる小窓の要件は `issue-292-feat-material-lv-lv` の文面を土台にしているので、先にこちらを archive すると、あとの archive で欄の追加が消える。
 
 ## Impact
 

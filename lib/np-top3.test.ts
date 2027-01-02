@@ -3,8 +3,8 @@ import {
   createNpRanking,
   DEFAULT_NP_VIEW,
   FOU_ATK,
-  isMidRole,
   readNpView,
+  type NpRole,
   type NpView,
 } from './np-top3'
 import type { ServantLevels } from './servant-levels'
@@ -44,7 +44,7 @@ const attack = (setup: Setup, id: number) => {
   if (j.kind !== 'up' && j.kind !== 'special' && j.kind !== 'low') throw new Error(j.kind)
   return j
 }
-const topIds = (setup: Setup, role: 'finalAll' | 'finalOne' | 'mid' = 'finalAll', enemy: 'mix' | 'rider' | 'saber' = 'mix') =>
+const topIds = (setup: Setup, role: NpRole = 'finalAll', enemy: 'mix' | 'rider' | 'saber' = 'mix') =>
   ranking(setup)
     .top(role, enemy)
     .map(m => m.id)
@@ -140,7 +140,8 @@ describe('比べる威力', () => {
     const setup: Setup = { servants: { 1: svt(100), 2: svt(100, {}, 'one') }, own: { 1: 1, 2: 1 } }
     expect(topIds(setup, 'finalAll')).toEqual([1])
     expect(topIds(setup, 'finalOne')).toEqual([2])
-    expect(topIds(setup, 'mid')).toEqual([])
+    expect(topIds(setup, 'midAll')).toEqual([])
+    expect(topIds(setup, 'midOne')).toEqual([])
   })
 
   it.each([
@@ -148,9 +149,21 @@ describe('比べる威力', () => {
     [1.19, 0, false],
     [1, 20, true],
     [1, 19, false],
-  ])('道中担当: 味方の宝具 %s 倍・NP %s', (boost, charge, expected) => {
-    expect(isMidRole(svt(100, { party: { boost, charge, card: null } }))).toBe(expected)
-    expect(isMidRole(svt(100, { party: { boost, charge, card: null } }, 'one'))).toBe(false)
+  ])('道中: 味方の宝具 %s 倍・NP %s', (boost, charge, expected) => {
+    const party = { boost, charge, card: null }
+    const setup: Setup = { servants: { 1: svt(100, { party }), 2: svt(100, { party }, 'one') }, own: { 1: 1, 2: 1 } }
+    expect(topIds(setup, 'midAll')).toEqual(expected ? [1] : [])
+    expect(topIds(setup, 'midOne')).toEqual(expected ? [2] : [])
+  })
+
+  it('味方への効果は、選んだ役割が道中で、その範囲の宝具を持つときだけ添える', () => {
+    const party = { boost: 1.3, charge: 0, card: null }
+    const shown = (role: NpView['role']) =>
+      attack({ servants: { 1: svt(100, { party }, 'one') }, own: { 1: 1 }, view: { role } }, 1).party
+    expect(shown('every')).toEqual(party)
+    expect(shown('midOne')).toEqual(party)
+    expect(shown('midAll')).toBeNull()
+    expect(shown('finalOne')).toBeNull()
   })
 
   it('バーサーカーを比べないと、順位からも判定からも抜ける', () => {
@@ -226,6 +239,10 @@ describe('readNpView', () => {
   })
 
   it('読める欄は残す', () => {
-    expect(readNpView({ role: 'mid', berserker: false, unentered: 5 })).toEqual({ role: 'mid', berserker: false, unentered: 5 })
+    expect(readNpView({ role: 'midOne', berserker: false, unentered: 5 })).toEqual({ role: 'midOne', berserker: false, unentered: 5 })
+  })
+
+  it('分ける前の道中担当は、道中・全体に引き継ぐ', () => {
+    expect(readNpView({ role: 'mid', berserker: false, unentered: 5 })).toEqual({ role: 'midAll', berserker: false, unentered: 5 })
   })
 })

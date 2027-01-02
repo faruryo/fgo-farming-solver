@@ -4,7 +4,7 @@ import React, { useState } from 'react'
 import Image from 'next/image'
 import { useTranslation } from 'react-i18next'
 import { region, staticOrigin } from '../../constants/atlasacademy'
-import { NP_ENEMIES, NP_ROLES, type NpEnemy, type NpRanking, type NpRole, type NpView } from '../../lib/np-top3'
+import { isMid, NP_ENEMIES, NP_ROLES, type NpEnemy, type NpRanking, type NpRole, type NpView } from '../../lib/np-top3'
 import { EnemyMark, useClassName, useEnemyName, useRoleName } from './np-labels'
 
 type Top3PanelProps = {
@@ -40,7 +40,7 @@ const RoleColumn = ({ ranking, role, enemy, candidateIds, drawn }: RoleColumnPro
   return (
     <div>
       <h4 className="mb-1 border-b border-[color:var(--border)] pb-1 text-xs font-bold text-[color:var(--text2)]">
-        {role === 'mid' ? t('role-mid-by-power', '道中担当（威力の順）') : roleName(role)}
+        {isMid(role) ? t('role-by-power', '{{role}}（威力の順）', { role: roleName(role) }) : roleName(role)}
       </h4>
       {top.length === 0 && <p className="text-xs">{t('top-none', '手持ちにいません')}</p>}
       <ol>

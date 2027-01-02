@@ -6,8 +6,8 @@ import type { Holdings } from './lucky-bag'
 import { SERVANT_NP_LV_MAX, type ServantLevel, type ServantLevels } from './servant-levels'
 import { ENEMY_CLASSES, type EnemyClass, type ServantNp, type ServantNpData } from './servant-np/types'
 
-/** finalAll: 最終・全体 / finalOne: 最終・単体 / mid: 道中担当 */
-export const NP_ROLES = ['finalAll', 'finalOne', 'mid'] as const
+/** finalAll: 最終・全体 / finalOne: 最終・単体 / midAll: 道中・全体 / midOne: 道中・単体 */
+export const NP_ROLES = ['finalAll', 'finalOne', 'midAll', 'midOne'] as const
 export type NpRole = (typeof NP_ROLES)[number]
 
 /** mix は七騎士が混ざる相手。相性は七騎士の平均で比べる */
@@ -18,9 +18,12 @@ const KNIGHTS = ENEMY_CLASSES.slice(0, 7)
 const TOP = 3
 /** 威力の差がこの割合より小さいときは、上がったと数えない */
 const MARGIN = 1.03
-/** 道中担当とみなす、味方の宝具の威力の倍率と、味方に渡す NP（%） */
+/** 道中で比べる騎の、味方の宝具の威力の倍率と、味方に渡す NP（%） */
 const MID_BOOST = 1.2
 const MID_CHARGE = 20
+
+export const isMid = (role: NpRole): boolean => role === 'midAll' || role === 'midOne'
+const roleRange = (role: NpRole) => (role === 'finalOne' || role === 'midOne' ? 'one' : 'all')
 
 export type NpView = {
   role: NpRole | 'every'
@@ -32,19 +35,22 @@ export type NpView = {
 
 export const DEFAULT_NP_VIEW: NpView = { role: 'every', berserker: true, unentered: 1 }
 
-/** 保存値を読む。読めない欄は既定に戻す */
+/** 保存値を読む。読めない欄は既定に戻す。分ける前の道中担当（mid）は全体宝具だけだったので、道中・全体にする */
 export const readNpView = (stored: unknown): NpView => {
   const value = (stored !== null && typeof stored === 'object' ? stored : {}) as Partial<Record<keyof NpView, unknown>>
   return {
-    role: NP_ROLES.find(r => r === value.role) ?? DEFAULT_NP_VIEW.role,
+    role: value.role === 'mid' ? 'midAll' : (NP_ROLES.find(r => r === value.role) ?? DEFAULT_NP_VIEW.role),
     berserker: typeof value.berserker === 'boolean' ? value.berserker : DEFAULT_NP_VIEW.berserker,
     unentered: value.unentered === 5 ? 5 : DEFAULT_NP_VIEW.unentered,
   }
 }
 
-export const isMidRole = (servant: ServantNp): boolean =>
-  servant.attacks.some(a => a.range === 'all') &&
-  (servant.party.boost >= MID_BOOST || servant.party.charge >= MID_CHARGE)
+/** この役割で比べる騎か。道中は、味方の宝具の威力か NP を上げられる騎だけ */
+const playsRole = (servant: ServantNp, role: NpRole): boolean => {
+  const range = roleRange(role)
+  const supports = servant.party.boost >= MID_BOOST || servant.party.charge >= MID_CHARGE
+  return servant.attacks.some(a => a.range === range) && (supports || !isMid(role))
+}
 
 /** 手持ちに、宝具Lv が未入力の★4以下がいるか */
 export const hasUnenteredLowRarity = (data: ServantNpData, holdings: Holdings): boolean =>
@@ -109,8 +115,8 @@ const atkAt = (servant: ServantNp, level: ServantLevel | undefined): number =>
   Math.max(level?.fouAtk ?? 0, FOU_ATK)
 
 const roleRate = (servant: ServantNp, npLv: number, role: NpRole): number => {
-  if (role === 'mid' && !isMidRole(servant)) return 0
-  const range = role === 'finalOne' ? 'one' : 'all'
+  if (!playsRole(servant, role)) return 0
+  const range = roleRange(role)
   return Math.max(0, ...servant.attacks.filter(a => a.range === range).map(a => atNpLv(a.power, npLv)))
 }
 
@@ -236,7 +242,7 @@ const judgeAttack = (table: RankTable, member: NpMember, roles: readonly NpRole[
     rises,
     specials,
     best: best ? { ...best, above: best.above.slice(0, TOP) } : null,
-    party: roles.includes('mid') && isMidRole(member.servant) ? member.servant.party : null,
+    party: roles.some(role => isMid(role) && playsRole(member.servant, role)) ? member.servant.party : null,
   }
 }
 
