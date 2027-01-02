@@ -63,10 +63,16 @@ const distinctQuests = (quests: readonly WaveQuest[]): { kind: QuestKind; battle
 const meets = (target: Target, key: string): boolean =>
   key.split('&').every(k => (k.startsWith('!') ? !target.has(k.slice(1)) : target.has(k)))
 
+/** 道中は `mid`、最終は礼装込みの `final`。版3のデータには `final` が無いので `mid` で比べる */
+export const roleValue = <T>(role: NpRole, mid: T, final: T | undefined): T =>
+  role === 'midAll' || role === 'midOne' ? mid : (final ?? mid)
+
 /** 宝具の特攻はいちばん高いもの、スキルの特攻は当てはまるものの合計を掛ける */
-const specialRate = ({ versus }: ServantNp, npLv: number, target: Target): number =>
+const specialRate = ({ versus }: ServantNp, npLv: number, target: Target, role: NpRole): number =>
   Math.max(1, ...versus.np.filter(s => meets(target, s.trait)).map(s => s.rates.at(npLv - 1) ?? 1)) *
-  versus.skill.filter(s => s.anyOf.some(key => meets(target, key))).reduce((sum, s) => sum + s.add, 1)
+  versus.skill
+    .filter(s => s.anyOf.some(key => meets(target, key)))
+    .reduce((sum, s) => sum + roleValue(role, s.add, s.finalAdd), 1)
 
 export type QuestHitsInput = {
   quests: readonly WaveQuest[]
@@ -94,7 +100,7 @@ export const createQuestHits = ({ quests, data, rivals, roles, strength, isRise,
       t.weight *
       (classRates.get(servant.className)?.get(t.className) ?? 1) *
       (attributeRates.get(servant.attribute)?.get(t.attribute) ?? 1) *
-      specialRate(servant, npLv, t)
+      specialRate(servant, npLv, t, role)
     return base * targets.reduce((sum, t) => sum + rate(t), 0)
   }
 

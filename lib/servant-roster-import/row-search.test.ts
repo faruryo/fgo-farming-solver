@@ -273,6 +273,7 @@ describe('locateRoster（サーヴァントスキル強化の画面）', () => {
     expect(locateRoster(skillGrid(), image, SCREENS)).toEqual({ kind: 'wide-columns', columns: 6 })
   })
 
+  // 画像を3枚読む。CI の実行機によっては既定の5秒に届く
   it('サーヴァント強化の画面: 6列の表示は6列の格子で読み、5列の表示は読み取らない', () => {
     const five = wideColumnGrid(gridFromHeading(HEADING), { columns: 5, scale: 1.41 })
     const six = wideColumnGrid(gridFromHeading(HEADING), { columns: 6, scale: 1.17 })
@@ -286,7 +287,7 @@ describe('locateRoster（サーヴァントスキル強化の画面）', () => {
     const fouImage = blank(440)
     pasteGridRow(fouImage, six, sixTopY)
     expect(locateRoster({ ...GRID, screen: 'fou' }, fouImage, SCREENS)).toMatchObject({ kind: 'located', grid: { screen: 'fou' } })
-  })
+  }, 20_000)
 
   it('スキル強化の画面で顔がどこにも当たらない画像は読めなかった画像になる', () => {
     expect(locateRoster(skillGrid(), blank(360), SCREENS)).toEqual({ kind: 'unreadable' })

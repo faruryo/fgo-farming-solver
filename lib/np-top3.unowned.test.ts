@@ -30,7 +30,7 @@ const data: ServantNpData = {
     12: svt(9999, { attacks: [], support: [{ name: 'NP', values: [20, 30, 40, 45, 50] }] }),
     13: svt(9999, { className: 'berserker' }),
     14: svt(5000, { rarity: 4 }),
-    15: svt(900, { specials: [{ target: 'セイバー', enemyClass: 'saber', rates: [3, 4, 5, 6, 7] }] }),
+    15: svt(900, { specials: [{ target: 'セイバー', enemyClass: 'saber', rates: [1.5, 2, 2.5, 3, 3.5] }] }),
   },
   affinity: {},
   attributeAffinity: {},
