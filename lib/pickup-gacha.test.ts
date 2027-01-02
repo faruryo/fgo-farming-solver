@@ -94,8 +94,8 @@ describe('sortPickups', () => {
     expect(ids(list, { wanted: new Set(wanted) })).toEqual(expected)
   })
 
-  it('上がる高難度クエストの1騎あたりの件数が、終了より先。「重ねなくていい」の騎は数えない', () => {
-    const withHits = (id: number): NpJudgement => ({ ...judge(id), questHits: { total: 63, count: id, roles: [] } })
+  it('上がる周回クエストの1騎あたりの件数が、終了より先。「重ねなくていい」の騎は数えない', () => {
+    const withHits = (id: number): NpJudgement => ({ ...judge(id), questHits: { total: 63, count: id, kinds: [] } })
     const drawn = (id: number): NpJudgement => ({ kind: 'unowned', drawn: withHits(id) })
     const few = gacha(1, [[11, 5], [12, 5]], NOW + 1)
     const many = gacha(2, [[15, 5]], NOW + 9)

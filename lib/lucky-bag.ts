@@ -28,7 +28,7 @@ export type LuckyBagCount = {
   up: number
   /** 特攻の相手にだけ top3 が上がる騎数（宝具のデータが無ければ 0） */
   special: number
-  /** 重ねる（未所持なら引く）と top3 が上がる高難度クエストの件数の、全騎の合計（敵のデータが無ければ 0） */
+  /** 重ねる（未所持なら引く）と top3 が上がる周回クエストの件数の、全騎の合計（敵のデータが無ければ 0） */
   hits: number
 }
 
@@ -91,7 +91,7 @@ export const countLuckyBag = (
   }
 }
 
-/** 「ほしい」も top3 が上がる騎も、上がる高難度クエストのある騎もいない福袋か。対象がまだ分からない福袋は含めない */
+/** 「ほしい」も top3 が上がる騎も、上がる周回クエストのある騎もいない福袋か。対象がまだ分からない福袋は含めない */
 export const isQuietBag = (count: LuckyBagCount): boolean =>
   count.total > 0 && count.wanted === 0 && count.up === 0 && count.hits === 0
 

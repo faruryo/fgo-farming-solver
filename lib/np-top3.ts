@@ -103,12 +103,12 @@ export type NpJudgement = { assumedNpLv?: number; questHits?: QuestHits } & (
     }
 )
 
-/** 重ねる（未所持なら引く）と top3 が上がる高難度クエストの件数。比べていない騎は 0 */
+/** 重ねる（未所持なら引く）と top3 が上がる周回クエストの件数。比べていない騎は 0 */
 export const questHitCount = (judgement: NpJudgement): number =>
   (judgement.kind === 'unowned' ? judgement.drawn : judgement)?.questHits?.count ?? 0
 
 export type NpRanking = {
-  /** 数えた高難度クエストの件数。敵のデータを読めないときは 0 */
+  /** 数えた周回クエストの件数。敵のデータを読めないときは 0 */
   questTotal: number
   /** 手持ちの上位3騎。attribute は相手の天地人で、最終の役割にだけ効く */
   top: (role: NpRole, enemy: NpEnemy, attribute?: NpAttribute) => NpRanked[]
@@ -288,7 +288,7 @@ export const createNpRanking = (
   holdings: Holdings,
   levels: ServantLevels,
   view: NpView,
-  /** 高難度クエストの敵。読めなければ null で、件数を出さない */
+  /** 周回クエストの敵。読めなければ null で、件数を出さない */
   quests: readonly WaveQuest[] | null = null,
 ): NpRanking => {
   const servants = new Map(Object.entries(data.servants).map(([id, servant]) => [Number(id), servant]))

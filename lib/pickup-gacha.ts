@@ -36,7 +36,7 @@ export type PickupCount = {
   up: number
   special: number
   unowned: number
-  /** 引くと top3 が上がる高難度クエストの件数の、全騎の合計（敵のデータが無ければ 0） */
+  /** 引くと top3 が上がる周回クエストの件数の、全騎の合計（敵のデータが無ければ 0） */
   hits: number
 }
 

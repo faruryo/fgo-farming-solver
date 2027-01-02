@@ -121,7 +121,7 @@ describe('宝具の判定があるときの並びと折りたたみ', () => {
   })
 
   it.each<[string, [number, number][], number[], number[]]>([
-    ['上がる高難度クエストが多い福袋が、top3 が上がる騎の割合より先', [[1, 12], [4, 2], [5, 2]], [4, 5], [1, 2]],
+    ['上がる周回クエストが多い福袋が、top3 が上がる騎の割合より先', [[1, 12], [4, 2], [5, 2]], [4, 5], [1, 2]],
     ['件数は合計でなく1騎あたりで比べる', [[1, 4], [7, 5]], [], [1, 3]],
   ])('%s', (_, hits, up, expected) => {
     const risers = { up: new Set(up), special: new Set<number>(), hits: new Map(hits) }
@@ -145,14 +145,14 @@ describe('宝具の判定があるときの並びと折りたたみ', () => {
     expect(isQuietBag(count)).toBe(quiet)
   })
 
-  it('上がる高難度クエストのある騎がいれば折りたたまない', () => {
+  it('上がる周回クエストのある騎がいれば折りたたまない', () => {
     const risers = { up: new Set<number>(), special: new Set<number>(), hits: new Map([[1, 1]]) }
     expect(isQuietBag(countLuckyBag(bag(1, [1, 2]), holdingsOf(), NONE, risers))).toBe(false)
   })
 
   it('「重ねなくていい」の騎は、上がる数・特攻の数・件数に入れない。未所持に戻した騎の印は使わない', () => {
     const attack = (kind: 'up' | 'special' | 'low', count: number): NpJudgement => ({
-      kind, assumed: false, rises: [], specials: [], best: null, party: null, questHits: { total: 9, count, roles: [] },
+      kind, assumed: false, rises: [], specials: [], best: null, party: null, questHits: { total: 9, count, kinds: [] },
     })
     const judged = new Map<number, NpJudgement>([
       [1, attack('up', 5)],

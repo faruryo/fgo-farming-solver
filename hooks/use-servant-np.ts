@@ -29,7 +29,7 @@ const fetchQuests = async (): Promise<WaveQuest[] | null> => {
 
 type NpSource = {
   data: ServantNpData
-  /** 高難度クエストの敵。読めないときは null で、件数だけを出さない */
+  /** 周回クエストの敵。読めないときは null で、件数だけを出さない */
   quests: WaveQuest[] | null
 }
 
@@ -42,7 +42,7 @@ const fetchSource = async (): Promise<NpSource> => {
 
 export type ServantNpStatus = 'idle' | 'loading' | 'ready' | 'error'
 
-/** 宝具のデータと、高難度クエストの敵。`enabled` になるまで取りに行かず、読めた後は取り直さない */
+/** 宝具のデータと、周回クエストの敵。`enabled` になるまで取りに行かず、読めた後は取り直さない */
 export const useServantNp = (
   enabled: boolean,
 ): { data: ServantNpData | null; quests: WaveQuest[] | null; status: ServantNpStatus } => {
