@@ -210,6 +210,36 @@ describe('buildServantNpData', () => {
     expect(powers([transform, buff('upNpdamage', 300)], [transform])).toEqual([['one', 14.85], ['all', 19.305]])
   })
 
+  it('uses the skills of one ascension when all three skills change, and takes the one with the higher damage', () => {
+    const forms = (first: NpSourceFunction[], second: NpSourceFunction[]) =>
+      one({
+        skills: [1, 2, 3].flatMap(num => [
+          skill(num === 1 ? first : [], { id: num * 10 + 1, num, priority: 1 }),
+          skill(num === 1 ? second : [], { id: num * 10 + 2, num, priority: 2 }),
+        ]),
+      })
+    const knights = buff('upDamage', 500, { ckOpIndv: [{ id: 100 }] })
+    const stronger = [buff('upNpdamage', 300), knights]
+    const weaker = [buff('upAtk', 100)]
+
+    for (const result of [forms(stronger, weaker), forms(weaker, stronger)]) {
+      expect(result.attacks[0].parts).toMatchObject({ attack: { self: 0 }, npPower: { self: 0.3 } })
+      expect(result.versus.skill.map(v => v.anyOf)).toEqual([['100']])
+    }
+  })
+
+  it('reads a noble phantasm special attack whose rate does not grow with the number of traits', () => {
+    const special = damage({
+      funcType: 'damageNpIndividualSum',
+      svals: flat(3000).map(v => ({ ...v, TargetList: [202, 203], Value2: 1500, Correction: 0 })),
+    })
+
+    expect(one({ noblePhantasms: [phantasm([special])] }).versus.np).toEqual([
+      { trait: '202', rates: [1.5, 1.5, 1.5, 1.5, 1.5] },
+      { trait: '203', rates: [1.5, 1.5, 1.5, 1.5, 1.5] },
+    ])
+  })
+
   it('counts a buff for allies with a trait only when the servant has that trait', () => {
     const limited = skill([buff('upAtk', 200, { target: 'ptAll', functvals: [{ id: 2002 }, { id: 2000 }] })])
     const result = one({ traits: [{ id: 2000 }], skills: [limited] })

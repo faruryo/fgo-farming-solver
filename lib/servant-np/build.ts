@@ -99,7 +99,7 @@ const TRAIT_NAMES = new Map<number, string>([
   [2012, '愛する者'], [2019, '魔性'], [2075, 'セイバークラスのサーヴァント'], [2076, '超巨大'], [2113, '王'],
   [2114, 'ギリシャ神話系男性'], [2666, '巨人'], [2735, '源氏'], [2781, '機械'], [2801, '愛炎状態'],
   [2632, '魔獣型サーヴァント'], [2654, '今を生きる人類'], [2795, '円卓の騎士'], [2858, '七騎士のサーヴァント'], [3005, '弱体状態'], [3010, '精神異常状態'], [3011, '毒状態'], [3012, '魅了状態'],
-  [3015, 'やけど状態'], [3026, '呪い状態'], [3045, '行動不能状態'], [3049, '恐怖状態'], [10039, '過去改竄状態'],
+  [3015, 'やけど状態'], [3021, '回避状態'], [3026, '呪い状態'], [3045, '行動不能状態'], [3049, '恐怖状態'], [10039, '過去改竄状態'],
   [10052, '電蝕状態'], [107, 'シールダー'], [135, 'ビースト'], [203, '星の力'], [1110, '蛇・竜'], [1119, '悪魔'],
   [1122, 'シャドウサーヴァント'], [2001, '人型'], [2008, 'サーヴァント（一部を除く）'],
   [2037, '天または地の力のサーヴァント'], [2040, '神性・悪魔・死霊'], [2467, '急所判明状態'],
@@ -127,6 +127,17 @@ const phantasmsOf = (servant: NpSourceServant): NpSourcePhantasm[] =>
   strongest(servant.noblePhantasms.filter(n => n.functions.length > 0), n => `${n.card}|${n.name}`)
 
 const skillsOf = (servant: NpSourceServant): NpSourceSkill[] => strongest(servant.skills, s => String(s.num))
+
+/**
+ * 霊基再臨の段階で3つのスキルがすべて替わる騎の、段階ごとの姿。替わらない騎は1つだけ。
+ * shortcut: 段階は2つで、スキルに強化が無いものとする（該当は U-オルガマリーだけ）。強化が来たら、段階ごとに強化後を選ぶ
+ */
+const ascensionsOf = (servant: NpSourceServant): NpSourceServant[] => {
+  const slots = [...new Set(servant.skills.map(s => s.num))].map(num =>
+    servant.skills.filter(s => s.num === num && !s.strengthStatus).sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0)))
+  if (slots.length !== 3 || slots.some(s => s.length !== 2)) return [servant]
+  return [0, 1].map(i => ({ ...servant, skills: slots.flatMap(s => s.slice(i, i + 1)) }))
+}
 
 const isTransform = (s: NpSourceSkill): boolean => s.functions.some(f => f.funcType === 'transformServant')
 
@@ -316,9 +327,11 @@ const phantasmSpecials = (functions: readonly NpSourceFunction[]): Map<string, n
   const best = new Map<string, number>()
   for (const f of functions) {
     const sval = f.svals.at(0)
-    if (!sval?.Correction || !CORRECTION_NPS.has(f.funcType)) continue
+    if (!sval || !CORRECTION_NPS.has(f.funcType)) continue
+    // Sum は、特性の数で伸びないもの（Correction が 0）でも Value2 の倍率が掛かる
     const base = f.funcType === 'damageNpIndividualSum' ? (sval.Value2 ?? 1000) / 1000 : 0
-    const rate = base + sval.Correction / 1000
+    const rate = base + (sval.Correction ?? 0) / 1000
+    if (rate <= 0) continue
     for (const key of targetsOf(sval).map(String)) best.set(key, Math.max(rate, best.get(key) ?? 0))
   }
   return best
@@ -421,8 +434,12 @@ const supportEffect = (f: NpSourceFunction): ServantNp['support'] => {
 const supportOf = (phantasms: readonly NpSourcePhantasm[]): ServantNp['support'] =>
   phantasms.flatMap(n => n.functions).flatMap(f => supportEffect(f)).slice(0, 2)
 
-const servantNpOf = (servant: NpSourceServant, classRate: number, unknownTraits: Set<number>): ServantNp => {
-  const phantasms = phantasmsOf(servant)
+const servantNpOf = (source: NpSourceServant, classRate: number, unknownTraits: Set<number>): ServantNp => {
+  const phantasms = phantasmsOf(source)
+  // どの段階の姿で出すかは選べるので、宝具の倍率が高くなる段階で比べる
+  const powerOf = (s: NpSourceServant) =>
+    Math.max(0, ...attacksOf(s, phantasms, classRate).map(a => a.finalPower?.at(0) ?? 0))
+  const servant = ascensionsOf(source).reduce((best, s) => (powerOf(s) > powerOf(best) ? s : best))
   const attacks = attacksOf(servant, phantasms, classRate)
   const specialsWith = (essence: number) =>
     attacks.length > 0 ? specialsOf(servant, phantasms, unknownTraits, essence) : []
