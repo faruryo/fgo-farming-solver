@@ -11,7 +11,7 @@
 // shortage recovery callback directly instead of rendering the real Sonner
 // toast tree (which lives outside this component, at the layout level).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Index } from './index'
 import { makeMaterialCatalogServant, makeItem, makeMaterials } from './test-fixtures'
@@ -478,7 +478,8 @@ describe('Index - カードから Lv・宝具Lv を手で入れる', () => {
   const storedLevels = () => JSON.parse(localStorage.getItem(LEVELS_KEY) ?? 'null')
   const dialog = () => screen.queryByRole('dialog')
   const lvInput = () => screen.getByLabelText('Lv')
-  const npLvInput = () => screen.getByLabelText('宝具Lv')
+  // 一覧の絞り込みの「宝具Lv」と同じ名前なので、小窓の中で探す
+  const npLvInput = () => within(screen.getByRole('dialog')).getByLabelText('宝具Lv')
   const openFor = async (user: ReturnType<typeof userEvent.setup>, id: number) => {
     await user.click(cardLevel(id))
     await vi.waitFor(() => expect(lvInput()).toHaveFocus())
@@ -490,7 +491,7 @@ describe('Index - カードから Lv・宝具Lv を手で入れる', () => {
     expect(cardLevel(1)).toBeInTheDocument()
     expect(dialog()).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Lv')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('宝具Lv')).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: '宝具Lv' })).not.toBeInTheDocument()
     expect(document.querySelector('.c-servant-grid input')).toBeNull()
   })
 
@@ -730,7 +731,7 @@ describe('Index - saved view (material/view)', () => {
 
   it('shows a hashed servant hidden by the saved filter without rewriting the saved value', async () => {
     Element.prototype.scrollIntoView = vi.fn()
-    const saved = JSON.stringify({ class: 'archer', rarities: [5], servantFilter: 'hide-done', sortMode: 'new' })
+    const saved = JSON.stringify({ class: 'archer', rarities: [5], servantFilter: 'hide-done', sortMode: 'new', npLv: 0, npType: 'all' })
     localStorage.setItem('material/view', saved)
     window.location.hash = '#svt-1'
     render(<Index servants={[servant]} materials={materials} items={items} />)
@@ -768,5 +769,146 @@ describe('Index - servant-only need (material/servant-result)', () => {
     window.removeEventListener('ls-sync', listener)
     expect(keys.filter((k) => isCloudSyncKey(k))).toEqual([])
     expect(localStorage.getItem('material/result')).toBeNull()
+  })
+})
+
+describe('Index - 並べ替えと宝具の絞り込み', () => {
+  const servantB = makeMaterialCatalogServant({ id: 2, collectionNo: 2, name: 'サーヴァントB' })
+  const bothMaterials = { ...materials, '2': makeMaterials() }
+  const originalScrollIntoView = Element.prototype.scrollIntoView
+  const targets = () => ({
+    ascension: { disabled: false, ranges: [{ start: 0, end: 4 }] },
+    skill: { disabled: false, ranges: Array.from({ length: 3 }, () => ({ start: 1, end: 10 })) },
+    appendSkill: { disabled: false, ranges: Array.from({ length: 5 }, () => ({ start: 0, end: 10 })) },
+  })
+  const npData = {
+    servants: { '1': { attacks: [{ range: 'all', power: [] }] }, '2': { attacks: [] } },
+    affinity: {},
+  }
+  const fetchMock = vi.fn<(url: string) => Promise<Response>>()
+  const npResponse = async (url: string) =>
+    url === '/api/servant-np' ? new Response(JSON.stringify(npData)) : new Response('', { status: 503 })
+
+  const shownIds = () => [...document.querySelectorAll('.c-servant-card')].map((el) => el.id)
+  const npType = () => screen.getByRole('combobox', { name: '宝具の種類' })
+  const npLv = () => screen.getByRole('combobox', { name: '宝具Lv' })
+  const storedView = () => JSON.parse(localStorage.getItem('material/view') ?? '{}') as Record<string, unknown>
+  const renderBoth = () => render(<Index servants={[servant, servantB]} materials={bothMaterials} items={items} />)
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(npResponse)
+    vi.stubGlobal('fetch', fetchMock)
+    setLocalStorage('material', {
+      all: { disabled: true, targets: targets() },
+      '1': { disabled: false, targets: targets() },
+      '2': { disabled: false, targets: targets() },
+    })
+    setLocalStorage('servantLevels', { '1': { lv: 90, npLv: 1 }, '2': { lv: 80, npLv: 5, fouAtk: 2000 } })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    window.location.hash = ''
+    Element.prototype.scrollIntoView = originalScrollIntoView
+  })
+
+  it('並び順と宝具Lv を選ぶと一覧が変わって保存され、解除は並び順を残す。宝具の種類を使わないうちは取りに行かない', async () => {
+    const user = userEvent.setup()
+    renderBoth()
+    expect(shownIds()).toEqual(['svt-1', 'svt-2'])
+
+    await user.selectOptions(screen.getByDisplayValue('図鑑No.順'), 'np-lv-desc')
+    expect(shownIds()).toEqual(['svt-2', 'svt-1'])
+    await user.selectOptions(npLv(), '1')
+    expect(shownIds()).toEqual(['svt-1'])
+    expect(storedView()).toMatchObject({ sortMode: 'np-lv-desc', npLv: 1, npType: 'all' })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: '絞り込みを解除' }))
+    expect(shownIds()).toEqual(['svt-2', 'svt-1'])
+    expect(storedView()).toMatchObject({ sortMode: 'np-lv-desc', npLv: 0, npType: 'all' })
+  })
+
+  it('開き直すと宝具の種類の絞り込みが戻り、解除すると外れる', async () => {
+    const user = userEvent.setup()
+    const first = renderBoth()
+    await user.selectOptions(npType(), 'support')
+    await vi.waitFor(() => expect(shownIds()).toEqual(['svt-2']))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    first.unmount()
+
+    renderBoth()
+    await vi.waitFor(() => expect(shownIds()).toEqual(['svt-2']))
+    expect(npType()).toHaveValue('support')
+    await user.click(screen.getByRole('button', { name: '絞り込みを解除' }))
+    expect(shownIds()).toEqual(['svt-1', 'svt-2'])
+    expect(npType()).toHaveValue('all')
+  })
+
+  it('読み込み中は絞らず、失敗したらその文を出して絞らない', async () => {
+    let fail: () => void = () => {}
+    fetchMock.mockImplementation((url) =>
+      url === '/api/servant-np'
+        ? new Promise((resolve) => { fail = () => resolve(new Response('', { status: 503 })) })
+        : npResponse(url),
+    )
+    const user = userEvent.setup()
+    renderBoth()
+    await user.selectOptions(npType(), 'aoe')
+    expect(screen.getByRole('status')).toHaveTextContent('宝具の種類を読み込み中です')
+    expect(shownIds()).toEqual(['svt-1', 'svt-2'])
+
+    act(() => fail())
+    await vi.waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('宝具の種類を読み込めないので、絞り込まずに出しています'),
+    )
+    expect(shownIds()).toEqual(['svt-1', 'svt-2'])
+  })
+
+  it('保存した宝具の種類で隠れる騎へ #svt- で飛ぶと、読めた後に絞り込みを外して移動する', async () => {
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    let resolve: () => void = () => {}
+    fetchMock.mockImplementation((url) =>
+      url === '/api/servant-np'
+        ? new Promise((done) => { resolve = () => done(new Response(JSON.stringify(npData))) })
+        : npResponse(url),
+    )
+    setLocalStorage('material/view', { npType: 'support' })
+    window.location.hash = '#svt-1'
+    renderBoth()
+
+    // スクロールの待ち時間（400ms）より後にデータが届いても飛べる
+    await act(() => new Promise((done) => setTimeout(done, 500)))
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    act(() => resolve())
+
+    await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
+    expect(shownIds()).toEqual(['svt-1', 'svt-2'])
+    expect(storedView()).toMatchObject({ npType: 'support' })
+  })
+
+  it('「未入力のみ」の一覧で値を入れてカードが外れたら、フォーカスを育成状態の選択欄へ移す', async () => {
+    setLocalStorage('servantLevels', { '1': { lv: 90 } })
+    setLocalStorage('material/view', { servantFilter: 'level-missing' })
+    const user = userEvent.setup()
+    render(<Index servants={[servant]} materials={materials} items={items} />)
+    const select = screen.getByDisplayValue('Lv・宝具Lvが未入力のみ')
+
+    await user.click(screen.getByTestId('servant-card-level'))
+    await vi.waitFor(() => expect(screen.getByLabelText('Lv')).toHaveFocus())
+    await user.type(within(screen.getByRole('dialog')).getByLabelText('宝具Lv'), '2')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(shownIds()).toEqual([])
+    await vi.waitFor(() => expect(select).toHaveFocus())
+  })
+
+  it('フォウくんの保存値があるカードだけに、3桁区切りで出す', () => {
+    renderBoth()
+    const [a, b] = screen.getAllByTestId('servant-card-level')
+    expect(a).toHaveTextContent(/^Lv 90・宝具 1$/)
+    expect(b).toHaveTextContent(/^Lv 80・宝具 5・フォウ 2,000$/)
   })
 })

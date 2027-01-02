@@ -27,9 +27,10 @@ type Props = {
     prevStart: number,
     newStart: number
   ) => void
-  /** 保存されている Lv・宝具Lv（所持のカードにだけ出す） */
+  /** 保存されている Lv・宝具Lv・フォウくん（所持のカードにだけ出す） */
   lv?: number
   npLv?: number
+  fouAtk?: number
   /** 所持のカードの Lv・宝具Lv のボタンが押された（押されたボタンを戻り先のフォーカスに使う） */
   onEditLevel?: (servantId: number, button: HTMLButtonElement) => void
 }
@@ -97,11 +98,13 @@ const getTierClass = (ascDone: boolean, skillDone: boolean, appendDone: boolean)
 const formatLevelText = (
   lv: number | undefined,
   npLv: number | undefined,
+  fouAtk: number | undefined,
   t: ReturnType<typeof useTranslation<'material'>>['t'],
 ): string =>
   [
     lv === undefined ? null : t('servant-card-lv', 'Lv {{lv}}', { lv }),
     npLv === undefined ? null : t('servant-card-np-lv', '宝具 {{npLv}}', { npLv }),
+    fouAtk === undefined ? null : t('servant-card-fou', 'フォウ {{fou}}', { fou: fouAtk.toLocaleString('ja-JP') }),
   ]
     .filter(Boolean)
     .join(t('servant-card-level-separator', '・')) || t('servant-card-level-empty', 'Lv –')
@@ -318,6 +321,7 @@ const ServantCardComponent = ({
   onStartChange,
   lv,
   npLv,
+  fouAtk,
   onEditLevel,
 }: Props) => {
   const { t } = useTranslation('material')
@@ -353,7 +357,7 @@ const ServantCardComponent = ({
     [setState, onWillStartChange, onStartChange]
   )
 
-  const levelText = formatLevelText(lv, npLv, t)
+  const levelText = formatLevelText(lv, npLv, fouAtk, t)
 
   return (
     <div id={`svt-${servant.id}`} className={`c-servant-card${state.disabled ? ' unowned' : ''}${tierClass ? ` ${tierClass}` : ''}`}>

@@ -5,27 +5,12 @@ import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CLASS_LIST, type ClassId } from '../../../constants/classes'
 import type { ChaldeaState, ServantState } from '../../../hooks/create-chaldea-state'
+import type { ServantNpStatus } from '../../../hooks/use-servant-np'
 import type { ActiveEventBonuses, EventBonusGroup } from '../../../lib/event-bonus'
 import { getClassIconUrl } from '../../../lib/get-class-icon-url'
-import type { MaterialCatalogServant } from '../../../lib/material-catalog'
-import type { ServantFilter, ServantSortMode } from '../../../lib/material-view'
+import type { NpTypeFilter, ServantFilter, ServantSortMode } from '../../../lib/material-view'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-
-export function isServantDone(
-  st: ServantState | undefined,
-  gtAsc: number,
-  gtSkill: number,
-  gtAppend: number,
-): boolean {
-  if (!st || st.disabled) return false
-  if ((st.targets.ascension.ranges[0]?.start ?? 0) < gtAsc) return false
-  if (!st.targets.skill.ranges.every((r) => r.start >= gtSkill)) return false
-  for (let i = 0; i < 5; i++) {
-    if ((st.targets.appendSkill.ranges.at(i)?.start ?? 0) < gtAppend) return false
-  }
-  return true
-}
 
 export function applyGlobalTargetToState(
   prev: ChaldeaState,
@@ -53,66 +38,6 @@ export function applyGlobalTargetToState(
     },
   })
   return Object.fromEntries(Object.entries(prev).map(([id, s]) => [id, updateServant(s)]))
-}
-
-export type FilterServantParams = {
-  selClass: ClassId
-  selRarities: number[]
-  activeEventBonusFilter: string
-  eventBonusIds: Set<number> | undefined
-  servantFilter: ServantFilter
-  chaldeaState: ChaldeaState
-  gtAsc: number
-  gtSkill: number
-  gtAppend: number
-}
-
-function matchesClass(className: string, selClass: ClassId): boolean {
-  if (selClass === 'all') return true
-  // beastEresh starts with 'beast'; unBeastOlgaMarie contains 'Beast'
-  const normalized = className.toLowerCase().includes('beast') ? 'beast' : className
-  return selClass === normalized
-}
-
-export function matchesServantFilter(
-  s: MaterialCatalogServant,
-  params: FilterServantParams,
-): boolean {
-  if (!matchesClass(s.className, params.selClass)) return false
-  if (params.selRarities.length > 0 && !params.selRarities.includes(Number(s.rarity))) return false
-  if (params.activeEventBonusFilter && !params.eventBonusIds?.has(s.id)) return false
-
-  const st = Reflect.get(params.chaldeaState, String(s.id)) as ServantState | undefined
-  const unowned = st?.disabled ?? true
-  if (params.servantFilter === 'hide-unowned') return !unowned
-  if (params.servantFilter === 'only-unowned') return unowned
-  if (params.servantFilter === 'hide-done') {
-    return !isServantDone(st, params.gtAsc, params.gtSkill, params.gtAppend)
-  }
-  if (params.servantFilter === 'only-done') {
-    return isServantDone(st, params.gtAsc, params.gtSkill, params.gtAppend)
-  }
-  return true
-}
-
-export function sortServants(
-  filtered: MaterialCatalogServant[],
-  sortMode: ServantSortMode,
-): MaterialCatalogServant[] {
-  if (sortMode === 'new') {
-    return [...filtered].sort((a, b) => b.collectionNo - a.collectionNo)
-  }
-  if (sortMode === 'rarity-desc') {
-    return [...filtered].sort((a, b) =>
-      b.rarity !== a.rarity ? b.rarity - a.rarity : a.collectionNo - b.collectionNo,
-    )
-  }
-  if (sortMode === 'rarity-asc') {
-    return [...filtered].sort((a, b) =>
-      a.rarity !== b.rarity ? a.rarity - b.rarity : a.collectionNo - b.collectionNo,
-    )
-  }
-  return filtered
 }
 
 export const MaterialStatsAside = ({
@@ -378,6 +303,11 @@ export type MaterialFilterBarProps = {
   servantFilter: ServantFilter
   setServantFilter: (f: ServantFilter) => void
   servantFilterRef: RefObject<HTMLSelectElement | null>
+  npLv: number
+  setNpLv: (v: number) => void
+  npType: NpTypeFilter
+  setNpType: (v: NpTypeFilter) => void
+  npStatus: ServantNpStatus
   hasActiveFilter: boolean
   clearButton: React.ReactNode
 }
@@ -419,6 +349,94 @@ const ClassFilterTabs = ({
   </div>
 )
 
+const SortSelect = ({ sortMode, setSortMode }: Pick<MaterialFilterBarProps, 'sortMode' | 'setSortMode'>) => {
+  const { t } = useTranslation('material')
+  return (
+    <select
+      className={`c-filter-select${sortMode !== 'collectionNo' ? ' active' : ''}`}
+      value={sortMode}
+      onChange={(e) => setSortMode(e.target.value as ServantSortMode)}
+    >
+      <option value="collectionNo">{t('sort-collection-no', '図鑑No.順')}</option>
+      <option value="new">{t('sort-new', '新しい順')}</option>
+      <option value="rarity-desc">{t('sort-rarity-desc', 'レアリティ↓')}</option>
+      <option value="rarity-asc">{t('sort-rarity-asc', 'レアリティ↑')}</option>
+      <option value="np-lv-desc">{t('sort-np-lv-desc', '宝具Lv↓')}</option>
+      <option value="np-lv-asc">{t('sort-np-lv-asc', '宝具Lv↑')}</option>
+      <option value="lv-desc">{t('sort-lv-desc', 'Lv↓')}</option>
+      <option value="lv-asc">{t('sort-lv-asc', 'Lv↑')}</option>
+      <option value="fou-desc">{t('sort-fou-desc', 'フォウくん(ATK)↓')}</option>
+      <option value="fou-asc">{t('sort-fou-asc', 'フォウくん(ATK)↑')}</option>
+    </select>
+  )
+}
+
+const ServantStateSelect = ({
+  servantFilter,
+  setServantFilter,
+  servantFilterRef,
+}: Pick<MaterialFilterBarProps, 'servantFilter' | 'setServantFilter' | 'servantFilterRef'>) => {
+  const { t } = useTranslation('material')
+  return (
+    <select
+      ref={servantFilterRef}
+      className={`c-filter-select${servantFilter !== 'all' ? ' active' : ''}`}
+      value={servantFilter}
+      onChange={(e) => setServantFilter(e.target.value as ServantFilter)}
+    >
+      <option value="all">{t('state-filter-all', '全表示')}</option>
+      <option value="hide-unowned">{t('state-filter-hide-unowned', '未所持を隠す')}</option>
+      <option value="only-unowned">{t('state-filter-only-unowned', '未所持のみ')}</option>
+      <option value="hide-done">{t('state-filter-hide-done', '育成完了を隠す')}</option>
+      <option value="only-done">{t('state-filter-only-done', '育成完了のみ')}</option>
+      <option value="level-missing">{t('state-filter-level-missing', 'Lv・宝具Lvが未入力のみ')}</option>
+    </select>
+  )
+}
+
+const NpFilterSelects = ({
+  npLv,
+  setNpLv,
+  npType,
+  setNpType,
+  npStatus,
+}: Pick<MaterialFilterBarProps, 'npLv' | 'setNpLv' | 'npType' | 'setNpType' | 'npStatus'>) => {
+  const { t } = useTranslation('material')
+  return (
+    <>
+      <select
+        className={`c-filter-select${npLv !== 0 ? ' active' : ''}`}
+        aria-label={t('np-lv-filter', '宝具Lv')}
+        value={npLv}
+        onChange={(e) => setNpLv(Number(e.target.value))}
+      >
+        <option value={0}>{t('np-lv-filter', '宝具Lv')}</option>
+        {[1, 2, 3, 4, 5].map((v) => (
+          <option key={v} value={v}>{t('np-lv-filter-option', '宝具Lv {{npLv}}', { npLv: v })}</option>
+        ))}
+      </select>
+      <select
+        className={`c-filter-select${npType !== 'all' ? ' active' : ''}`}
+        aria-label={t('np-type-filter', '宝具の種類')}
+        value={npType}
+        onChange={(e) => setNpType(e.target.value as NpTypeFilter)}
+      >
+        <option value="all">{t('np-type-filter', '宝具の種類')}</option>
+        <option value="aoe">{t('np-type-aoe', '全体宝具')}</option>
+        <option value="single">{t('np-type-single', '単体宝具')}</option>
+        <option value="support">{t('np-type-support', '補助宝具')}</option>
+      </select>
+      {npType !== 'all' && (npStatus === 'loading' || npStatus === 'error') && (
+        <span role="status" className="c-global-note self-center">
+          {npStatus === 'loading'
+            ? t('np-type-loading', '宝具の種類を読み込み中です')
+            : t('np-type-failed', '宝具の種類を読み込めないので、絞り込まずに出しています')}
+        </span>
+      )}
+    </>
+  )
+}
+
 export const MaterialFilterBar = ({ servantFilterRef, ...props }: MaterialFilterBarProps) => (
   <div className="c-filter-bar">
     <ClassFilterTabs selClass={props.selClass} setSelClass={props.setSelClass} />
@@ -446,28 +464,19 @@ export const MaterialFilterBar = ({ servantFilterRef, ...props }: MaterialFilter
           onChange={props.setEventBonusFilter}
         />
       )}
-      <select
-        className={`c-filter-select${props.sortMode !== 'collectionNo' ? ' active' : ''}`}
-        value={props.sortMode}
-        onChange={(e) => props.setSortMode(e.target.value as ServantSortMode)}
-      >
-        <option value="collectionNo">図鑑No.順</option>
-        <option value="new">新しい順</option>
-        <option value="rarity-desc">レアリティ↓</option>
-        <option value="rarity-asc">レアリティ↑</option>
-      </select>
-      <select
-        ref={servantFilterRef}
-        className={`c-filter-select${props.servantFilter !== 'all' ? ' active' : ''}`}
-        value={props.servantFilter}
-        onChange={(e) => props.setServantFilter(e.target.value as ServantFilter)}
-      >
-        <option value="all">全表示</option>
-        <option value="hide-unowned">未所持を隠す</option>
-        <option value="only-unowned">未所持のみ</option>
-        <option value="hide-done">育成完了を隠す</option>
-        <option value="only-done">育成完了のみ</option>
-      </select>
+      <SortSelect sortMode={props.sortMode} setSortMode={props.setSortMode} />
+      <ServantStateSelect
+        servantFilter={props.servantFilter}
+        setServantFilter={props.setServantFilter}
+        servantFilterRef={servantFilterRef}
+      />
+      <NpFilterSelects
+        npLv={props.npLv}
+        setNpLv={props.setNpLv}
+        npType={props.npType}
+        setNpType={props.setNpType}
+        npStatus={props.npStatus}
+      />
       {props.hasActiveFilter && props.clearButton}
     </div>
   </div>
