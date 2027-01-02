@@ -133,6 +133,31 @@ describe('強さの理由', () => {
     expect(b?.reasons.map(f => f.key)).toEqual(keys)
   })
 
+  it('宝具が2つ以上ある騎は、その役割で使う宝具の内訳を出す', () => {
+    const attack = (range: 'all' | 'one', power: number, finalPower: number, card: NpParts['card']) =>
+      ({ range, power: Array(5).fill(power), finalPower: Array(5).fill(finalPower), parts: parts(1, { card }) })
+    const source = data({
+      // 全体は、道中なら arts、最終なら buster のほうが高い
+      1: svt(1, { attacks: [attack('one', 9, 9, 'quick'), attack('all', 3, 4, 'arts'), attack('all', 2, 5, 'buster')] }),
+      2: svt(1),
+    })
+    const of = (role: 'finalAll' | 'finalOne' | 'midAll') =>
+      rankStrength(source, [quest(1, pair(), pair()), quest(2, [enemy()])], everyMember(source, 1, view()), role)
+        .rows.find(r => r.member.id === 1)?.breakdown
+
+    expect(of('finalOne')?.parts.card).toBe('quick')
+    expect(of('midAll')?.parts.card).toBe('arts')
+    expect(of('finalAll')?.parts.card).toBe('buster')
+  })
+
+  it('味方の特攻を入れているのは、攻撃宝具がすべて Buster の騎だけ', () => {
+    const [buster] = svt(1).attacks
+    const [arts] = svt(1, {}, { card: 'arts' }).attacks
+    const rows = rankAll({ 1: svt(3), 2: svt(2, { attacks: [buster, arts].flatMap(a => a ?? []) }) }, [quest(1, pair())]).rows
+
+    expect(rows.map(r => r.breakdown?.allySpecial)).toEqual([true, false])
+  })
+
   it('理由は高い順に2つまで', () => {
     const b = rowOf({ ...strong, classRate: 1.5, attack: { self: 0.4, ally: 0 } })
 

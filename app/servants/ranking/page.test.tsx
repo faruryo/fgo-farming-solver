@@ -82,8 +82,10 @@ describe('周回の強さ: 強さ', () => {
   it('全員は上限 Lv と選んだ宝具Lv で比べ、手持ちに印を付ける', async () => {
     own({ 5: { npLv: 5, lv: 120 } })
     await open()
+    expect(screen.queryByText(/手持ちの育成は使わず/)).toBeNull()
     press('全員')
 
+    expect(screen.getByText(/手持ちの育成は使わず、どの騎も上限 Lv・フォウくん \+1000/)).toBeInTheDocument()
     expect(ids()).toEqual(['1', '2', '3', '4', '5'])
     expect(ranking().at(-1)).toBe('5鯖5 セイバー・宝具1手持ち強さ 53上位3騎 0/1件')
     press('宝具5')
@@ -129,6 +131,19 @@ describe('周回の強さ: 強さ', () => {
     ])
     expect(detail).toHaveTextContent('味方はルーラーのスカサハ＝スカディ2騎の前提です。')
     expect(detail).not.toHaveTextContent('コヤンスカヤ')
+  })
+
+  it.each([
+    ['Buster だけの騎', [], '味方が付ける特攻は、敵への相性と特攻に入っています。'],
+    ['宝具の色が複数ある騎', ['arts' as const], '味方が付ける特攻は計算に入れていません。'],
+  ])('味方の特攻を計算に入れたかを書く: %s', async (_, others, text) => {
+    const [id, servant] = svt(1, 6, { ...parts(6, 0, 1), card: 'buster' })
+    const more = others.map((card) => ({ range: 'one' as const, power: [1], parts: { ...parts(1, 0, 1), card } }))
+    io.np = { ...NP, servants: { [id]: { ...servant, attacks: [...servant.attacks, ...more] } } }
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: /鯖1 / }))
+
+    expect(screen.getByText(/光のコヤンスカヤ2騎/)).toHaveTextContent(text)
   })
 
   it('高いものが無い騎は、理由の文を出さずに内訳だけを出す', async () => {

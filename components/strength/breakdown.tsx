@@ -75,7 +75,9 @@ const Detail = ({ breakdown }: { breakdown: Data }) => {
   const { t } = useTranslation('gacha')
   const name = useFactorName()
   const allies = new Map<NpCard, string>([
-    ['buster', t('strength-ally-buster', '味方は光のコヤンスカヤ2騎の前提です。味方が付ける特攻は、敵への相性と特攻に入っています。')],
+    ['buster', t('strength-ally-buster', '味方は光のコヤンスカヤ2騎の前提です。') + (breakdown.allySpecial
+      ? t('strength-ally-special', '味方が付ける特攻は、敵への相性と特攻に入っています。')
+      : t('strength-ally-no-special', '宝具の色が複数ある騎なので、味方が付ける特攻は計算に入れていません。'))],
     ['arts', t('strength-ally-arts', '味方はアルトリア・キャスター2騎の前提です。')],
     ['quick', t('strength-ally-quick', '味方はルーラーのスカサハ＝スカディ2騎の前提です。')],
   ])

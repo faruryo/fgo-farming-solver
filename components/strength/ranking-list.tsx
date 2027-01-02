@@ -80,6 +80,7 @@ export const RankingList = ({ data, quests, holdings, levels, view, role, scope,
     <div>
       <p className="mb-1 text-xs text-[color:var(--text2)]">
         {t('strength-rank-lead', 'この役割で戦うウェーブすべての敵への威力の平均で並べ、1位を100にしています。騎を押すと理由が出ます。')}
+        {scope === 'all' && t('strength-all-lead', '手持ちの育成は使わず、どの騎も上限 Lv・フォウくん +1000 で比べます。')}
       </p>
       {rows.length === 0 && (
         <p className="text-[13px]">
