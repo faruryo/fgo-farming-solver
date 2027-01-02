@@ -114,11 +114,13 @@ describe('比べる威力', () => {
     expect(pair(lv, rarity)).toBeCloseTo(power)
   })
 
-  it('フォウくんの値が入っていればその値で、入っていなければ +1000 で比べる', () => {
+  it('フォウくんの値が +1000 を超えていればその値で、届いていないか入っていなければ +1000 で比べる', () => {
     const servants = { 1: svt(100, { atk: [1000] }) }
     const power = (levels: ServantLevels) => ranking({ servants, own: { 1: 1 }, levels }).top('finalAll', 'mix')[0]?.power
     expect(power({ 1: { fouAtk: 2000 } })).toBeCloseTo(300_000)
-    expect(power({ 1: { fouAtk: 0 } })).toBeCloseTo(100_000)
+    expect(power({ 1: { fouAtk: 1000 } })).toBeCloseTo(200_000)
+    expect(power({ 1: { fouAtk: 500 } })).toBeCloseTo(200_000)
+    expect(power({ 1: { fouAtk: 0 } })).toBeCloseTo(200_000)
     expect(power({ 1: { lv: 90 } })).toBeCloseTo(200_000)
   })
 
