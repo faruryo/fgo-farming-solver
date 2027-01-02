@@ -22,6 +22,7 @@ const battlesOf = (wave: readonly WaveEnemy[], last: boolean): Battle[] => {
       return { className, attribute, weight: hp / total, has: trait => owned.has(trait) }
     })
     .toSorted((a, b) => b.weight - a.weight)
+  // HP がちょうど半々の2体なら、先に載っているほうだけを相手にする
   const boss = targets.filter(t => t.weight >= 0.5).slice(0, 1)
   const battles: Battle[] = []
   if (targets.length >= 2) battles.push({ role: last ? 'finalAll' : 'midAll', targets })
