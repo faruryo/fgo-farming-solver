@@ -304,7 +304,7 @@ describe('宝具を重ねたい順: 未所持の騎', () => {
   })
 })
 
-describe('宝具を重ねたい順: 道中担当', () => {
+describe('宝具を重ねたい順: 道中', () => {
   it('宝具1でも使えることと、味方への効果を添える', async () => {
     const [, buffer] = svt(3, 100, 'all', { party: { boost: 1.3, charge: 20, card: 'arts' } })
     const [, fixed] = svt(9, 0, 'all', { support: [{ name: 'Arts強化', values: [30, 30, 30, 30, 30] }] })
@@ -312,7 +312,7 @@ describe('宝具を重ねたい順: 道中担当', () => {
     own(OWNED)
     serveAll()
     await open()
-    expect(row(3)).toHaveTextContent('道中担当は宝具1でも可：味方のArts宝具 約+30%、味方のNP +20%')
+    expect(row(3)).toHaveTextContent('道中なら宝具1でも可：味方のArts宝具 約+30%、味方のNP +20%')
     // 宝具Lv で値が変わらない効果は「重ねると」に出さない
     expect(row(9)).not.toHaveTextContent('重ねると')
   })

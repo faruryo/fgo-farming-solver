@@ -18,7 +18,7 @@ const KNIGHTS = ENEMY_CLASSES.slice(0, 7)
 const TOP = 3
 /** 威力の差がこの割合より小さいときは、上がったと数えない */
 const MARGIN = 1.03
-/** 道中担当とみなす、味方の宝具の威力の倍率と、味方に渡す NP（%） */
+/** 道中で比べる騎の、味方の宝具の威力の倍率と、味方に渡す NP（%） */
 const MID_BOOST = 1.2
 const MID_CHARGE = 20
 
@@ -46,7 +46,7 @@ export const readNpView = (stored: unknown): NpView => {
 }
 
 /** この役割で比べる騎か。道中は、味方の宝具の威力か NP を上げられる騎だけ */
-export const playsRole = (servant: ServantNp, role: NpRole): boolean => {
+const playsRole = (servant: ServantNp, role: NpRole): boolean => {
   const range = roleRange(role)
   const supports = servant.party.boost >= MID_BOOST || servant.party.charge >= MID_CHARGE
   return servant.attacks.some(a => a.range === range) && (supports || !isMid(role))

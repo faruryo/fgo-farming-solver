@@ -1155,7 +1155,7 @@
     "special-lead": "特攻の相手なら：",
     "special-item": "{{target}}で{{top}}位",
     "special-more": "ほか",
-    "party-lead": "道中担当は宝具1でも可：",
+    "party-lead": "道中なら宝具1でも可：",
     "party-boost": "味方の{{card}}宝具 約+{{n}}%",
     "party-charge": "味方のNP +{{n}}%",
     "method-title": "威力の見方（目安）",
