@@ -88,7 +88,7 @@ describe('ServantLevelDialog', () => {
     await user.type(lvInput(), '100')
     await user.click(saveButton())
     expect(onSave).toHaveBeenCalledTimes(1)
-    expect(onSave).toHaveBeenCalledWith(100100, { lv: 100, npLv: 2 })
+    expect(onSave).toHaveBeenCalledWith(100100, { lv: 100, npLv: 2, fouAtk: null })
     expect(onOpenChange).toHaveBeenLastCalledWith(false)
   })
 
@@ -100,7 +100,21 @@ describe('ServantLevelDialog', () => {
     await user.click(npLvInput())
     await user.keyboard('1{Enter}')
     expect(onSave).toHaveBeenCalledTimes(1)
-    expect(onSave).toHaveBeenCalledWith(100100, { lv: 80, npLv: 1 })
+    expect(onSave).toHaveBeenCalledWith(100100, { lv: 80, npLv: 1, fouAtk: null })
+  })
+
+  it('フォウくんで上げた攻撃力を入れて保存する。範囲に無い値は保存しない', async () => {
+    const user = userEvent.setup()
+    const { onSave } = renderDialog({ lv: 90, npLv: 2, fouAtk: 1000 })
+    const fou = screen.getByLabelText('フォウくん（ATK）')
+    expect(fou).toHaveValue('1000')
+    await user.clear(fou)
+    await user.type(fou, '3001')
+    expect(saveButton()).toBeDisabled()
+    await user.clear(fou)
+    await user.type(fou, '2000')
+    await user.click(saveButton())
+    expect(onSave).toHaveBeenCalledWith(100100, { lv: 90, npLv: 2, fouAtk: 2000 })
   })
 
   it('空の欄は null で渡る', async () => {
@@ -109,12 +123,12 @@ describe('ServantLevelDialog', () => {
     await waitFor(() => expect(lvInput()).toHaveFocus())
     await user.clear(npLvInput())
     await user.click(saveButton())
-    expect(onSave).toHaveBeenCalledWith(100100, { lv: 90, npLv: null })
+    expect(onSave).toHaveBeenCalledWith(100100, { lv: 90, npLv: null, fouAtk: null })
 
     onSave.mockClear()
     await user.clear(lvInput())
     await user.click(saveButton())
-    expect(onSave).toHaveBeenCalledWith(100100, { lv: null, npLv: null })
+    expect(onSave).toHaveBeenCalledWith(100100, { lv: null, npLv: null, fouAtk: null })
   })
 
   it('レア度や聖杯の刻みで弾かない: 途中の Lv 73 も通す', async () => {
@@ -123,7 +137,7 @@ describe('ServantLevelDialog', () => {
     await waitFor(() => expect(lvInput()).toHaveFocus())
     await user.type(lvInput(), '73')
     await user.click(saveButton())
-    expect(onSave).toHaveBeenCalledWith(100100, { lv: 73, npLv: null })
+    expect(onSave).toHaveBeenCalledWith(100100, { lv: 73, npLv: null, fouAtk: null })
   })
 
   it.each([
@@ -163,7 +177,7 @@ describe('ServantLevelDialog', () => {
     await user.type(lvInput(), '９０')
     expect(lvInput()).not.toHaveAttribute('aria-invalid')
     await user.click(saveButton())
-    expect(onSave).toHaveBeenCalledWith(100100, { lv: 90, npLv: null })
+    expect(onSave).toHaveBeenCalledWith(100100, { lv: 90, npLv: null, fouAtk: null })
   })
 
   it('全角の数字を貼ると半角の数として保存する', async () => {
@@ -172,7 +186,7 @@ describe('ServantLevelDialog', () => {
     await waitFor(() => expect(lvInput()).toHaveFocus())
     await user.paste('９０')
     await user.click(saveButton())
-    expect(onSave).toHaveBeenCalledWith(100100, { lv: 90, npLv: null })
+    expect(onSave).toHaveBeenCalledWith(100100, { lv: 90, npLv: null, fouAtk: null })
   })
 
   it('値 90 の欄に「Lv 90」を貼っても 90 のまま', async () => {
@@ -284,7 +298,7 @@ describe('ServantLevelDialog', () => {
     expect(lvInput()).toHaveValue('95')
     expect(npLvInput()).toHaveValue('')
     await user.click(saveButton())
-    expect(onSave).toHaveBeenCalledWith(100100, { lv: 95, npLv: null })
+    expect(onSave).toHaveBeenCalledWith(100100, { lv: 95, npLv: null, fouAtk: null })
   })
 
   it('開き直すとその時の保存値で欄を始める', async () => {

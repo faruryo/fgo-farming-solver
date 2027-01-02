@@ -3,6 +3,8 @@
  * 長さは見出し「強化するサーヴァントを選択してください」の枠の高さを 1 とした倍数で持つ。
  */
 
+import type { RosterScreen } from './types'
+
 /** 見出しの見分け（1つの枠の文字から空白と記号を除いたものがこれを含む） */
 export const ROSTER_HEADING_TEXT = '強化するサーヴァントを選択'
 
@@ -27,13 +29,14 @@ export const SKILL_HEADING = {
 
 /**
  * 「6列の表示」と「5列の表示」（カードが大きい表示）。どちらの画面でも、7列の表示を、いちばん左の列の顔の左端と
- * 格子の上の端を軸に、この倍率で広げた配置。読み取らず、見分けて案内するためだけに使う。
+ * 格子の上の端を軸に、この倍率で広げた配置。readable に無い画面では読み取らず、見分けて案内するためだけに使う
+ * （実物の画像で値の読みまで確かめた画面だけを readable に入れる）。
  * 倍率は実物の画像（2796×1290）で、両画面とも顔の当たる位置がいちばん多かった値。
  */
 export const WIDE_COLUMN_LAYOUTS = [
-  { columns: 6, scale: 1.17 },
-  { columns: 5, scale: 1.41 },
-] as const
+  { columns: 6, scale: 1.17, readable: ['enhance', 'fou'] },
+  { columns: 5, scale: 1.41, readable: [] },
+] as const satisfies readonly { columns: number; scale: number; readable: readonly RosterScreen[] }[]
 
 /** スキルLv の範囲 */
 export const SKILL_LV_RANGE = { min: 1, max: 10 } as const
@@ -71,7 +74,7 @@ export const ROSTER_LAYOUT = {
 /**
  * 顔の照合の定数。
  * - cellRows・cellColumns: 16×16 の升目のうち比べる段と列（0 始まり、両端を含む）。上から 4〜11 番目の段、左から 4〜16 番目の列
- * - skillCellRows: スキル強化の画面で cellRows の代わりに比べる段（上から 4〜7 番目）
+ * - skillCellRows・fouCellRows: スキル強化と「ATK強化順」の画面で cellRows の代わりに比べる段（上から 4〜7 番目と 4〜6 番目）
  * - search: 段と列で決めた位置のまわりで位置と一辺を振る幅（顔の一辺の割合。5% 刻みで 27 通り）
  * - rowScanStep: 段の位置を探すときに顔の正方形を縦にずらす刻み（顔の一辺の割合）
  * - maxDiff: 一番近いサーヴァントの差がこれを超えれば「どのサーヴァントにも近くない」
@@ -82,6 +85,8 @@ export const FACE_MATCH = {
   cellRows: { from: 3, to: 10 },
   /** スキル強化の画面で比べる段。顔の中ほどに「強化可能」「スキル Lv.MAX」が重なるので、その上（目のあたり）だけ */
   skillCellRows: { from: 3, to: 6 },
+  /** 「ATK強化順」の画面で比べる段。「2,000〜3,000 強化可能」が2行で重なり、スキル強化の画面より高い所から始まる */
+  fouCellRows: { from: 3, to: 5 },
   cellColumns: { from: 3, to: 15 },
   search: { horizontal: 0.05, vertical: 0.05, side: 0.05 },
   rowScanStep: 0.02,

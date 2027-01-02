@@ -17,6 +17,7 @@ const row = (overrides: Partial<RosterRow> = {}): RosterRow => ({
   servantId: 1,
   lv: 90,
   npLv: 2,
+  fouAtk: null,
   skills: null,
   review: null,
   crop: '',
@@ -27,6 +28,7 @@ const edit = (overrides: Partial<RosterRowEdit> = {}): RosterRowEdit => ({
   servantId: 1,
   lv: 90,
   npLv: 2,
+  fouAtk: null,
   skills: [null, null, null],
   included: true,
   ...overrides,
@@ -70,6 +72,7 @@ describe('確かめの画面の行', () => {
       servantId: 1,
       lv: 90,
       npLv: null,
+      fouAtk: null,
       skills: [null, null, null],
       included: true,
     })
@@ -95,8 +98,10 @@ describe('確かめの画面の行', () => {
       servantCandidates: [],
       lvCandidates: [],
       npLvCandidates: [],
+      fouAtkCandidates: [],
       lvRange: null,
       npLvRange: null,
+      fouAtkRange: null,
       undecidedSkills: [],
       skillCandidates: [[], [], []],
     }
@@ -105,8 +110,14 @@ describe('確かめの画面の行', () => {
     expect(isRowDecided(reviewRow, edit({ npLv: 5 }))).toBe(true)
   })
 
+  it('フォウくんの欄も、読んだ値で始め、0〜3000 の整数だけを取り込む', () => {
+    expect(initialRowEdit(row({ fouAtk: 2000 })).fouAtk).toBe(2000)
+    expect(importRows([row()], [edit({ fouAtk: 0 })])).toEqual([{ id: 1, lv: 90, npLv: 2, fouAtk: 0 }])
+    expect(importRows([row()], [edit({ fouAtk: 3001 })])).toEqual([])
+  })
+
   it('取り込む行は空の欄を null にする', () => {
-    expect(importRows([row()], [edit({ npLv: null })])).toEqual([{ id: 1, lv: 90, npLv: null }])
+    expect(importRows([row()], [edit({ npLv: null })])).toEqual([{ id: 1, lv: 90, npLv: null, fouAtk: null }])
   })
 })
 
@@ -134,7 +145,7 @@ describe('確かめの画面のスキルLv', () => {
 
   it('取り込む行にスキルLv を付ける（空の欄は null）', () => {
     expect(importRows([row()], [edit({ skills: [9, null, 10] })])).toEqual([
-      { id: 1, lv: 90, npLv: 2, skills: [9, null, 10] },
+      { id: 1, lv: 90, npLv: 2, fouAtk: null, skills: [9, null, 10] },
     ])
   })
 
@@ -150,8 +161,10 @@ describe('育成計算機のスキルの今の値より低くて空にしたス�
     servantCandidates: [],
     lvCandidates: [],
     npLvCandidates: [],
+    fouAtkCandidates: [],
     lvRange: null,
     npLvRange: null,
+    fouAtkRange: null,
     undecidedSkills: [1],
     skillCandidates: [[], [7, 9], []],
   }
@@ -171,7 +184,7 @@ describe('育成計算機のスキルの今の値より低くて空にしたス�
 
   it('決めるまで取り込みに入れない。候補を入れて決めれば、その値で取り込む', () => {
     expect(importRows([reviewRow], [edit({ skills: [9, null, 9] })])).toEqual([])
-    expect(importRows([reviewRow], [edit({ skills: [9, 7, 9] })])).toEqual([{ id: 1, lv: 90, npLv: 2, skills: [9, 7, 9] }])
+    expect(importRows([reviewRow], [edit({ skills: [9, 7, 9] })])).toEqual([{ id: 1, lv: 90, npLv: 2, fouAtk: null, skills: [9, 7, 9] }])
   })
 
   it('決めた行へ変えた時点で印が自動で付く', () => {

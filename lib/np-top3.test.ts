@@ -116,6 +116,22 @@ describe('比べる威力', () => {
     expect(pair(lv, rarity)).toBeCloseTo(power)
   })
 
+  it('フォウくんの値が +1000 を超えていればその値で、届いていないか入っていなければ +1000 で比べる', () => {
+    const servants = { 1: svt(100, { atk: [1000] }) }
+    const power = (levels: ServantLevels) => ranking({ servants, own: { 1: 1 }, levels }).top('finalAll', 'mix')[0]?.power
+    expect(power({ 1: { fouAtk: 2000 } })).toBeCloseTo(300_000)
+    expect(power({ 1: { fouAtk: 1000 } })).toBeCloseTo(200_000)
+    expect(power({ 1: { fouAtk: 500 } })).toBeCloseTo(200_000)
+    expect(power({ 1: { fouAtk: 0 } })).toBeCloseTo(200_000)
+    expect(power({ 1: { lv: 90 } })).toBeCloseTo(200_000)
+  })
+
+  it('未所持の騎に残ったフォウくんの値は使わない', () => {
+    const servants = { 1: svt(100, { atk: [1000] }), 2: svt(100, { atk: [1100] }), 3: svt(100, { atk: [1100] }), 4: svt(100, { atk: [1100] }) }
+    const r = ranking({ servants, own: { 2: 1, 3: 1, 4: 1 }, levels: { 1: { fouAtk: 3000 } } })
+    expect(r.judge(1)).toMatchObject({ kind: 'unowned', drawn: { kind: 'low' } })
+  })
+
   it('混成は七騎士への相性の平均で比べる（八騎士目より後は入れない）', () => {
     const affinity = { saber: { saber: 1, archer: 0.5, lancer: 2, rider: 1, caster: 1, assassin: 1, berserker: 1.5, ruler: 100 } } as unknown as ServantNpData['affinity']
     const power = ranking({ servants: { 1: svt(100) }, own: { 1: 1 }, affinity }).top('finalAll', 'mix')[0]?.power

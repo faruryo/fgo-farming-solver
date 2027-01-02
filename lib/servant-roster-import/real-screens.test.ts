@@ -11,7 +11,7 @@ import { readCardValues } from './values'
 type Card = (typeof fixture.cards)[number] & { screen: RosterScreen; base: Rect }
 const cards = fixture.cards as Card[]
 const ids = new Set(fixture.icons.map((i) => i.servantId))
-const candidates = { enhance: faceCandidates(fixture, ids, 'enhance'), skill: faceCandidates(fixture, ids, 'skill') }
+const candidates = { enhance: faceCandidates(fixture, ids, 'enhance'), fou: faceCandidates(fixture, ids, 'fou'), skill: faceCandidates(fixture, ids, 'skill') }
 const cropsOf = (card: Card) =>
   card.crops.map(({ rect, crop }) => {
     const pixels = decodeFacePixels(crop)

@@ -4,7 +4,7 @@
  */
 
 import { ROSTER_LAYOUT } from './constants'
-import type { OcrBox, Rect, SortKey, SortOrder } from './types'
+import type { OcrBox, Rect, RosterScreen, SortKey, SortOrder } from './types'
 import { bestFraction } from './values'
 
 type Offset = { right: number; down: number; width: number; height: number }
@@ -40,15 +40,25 @@ const single = <T>(results: (T | null)[]): T | null => {
   return found.size === 1 ? [...found][0] : null
 }
 
+const plainOf = (text: string): string => text.replace(/[\s\p{P}\p{S}]/gu, '')
+
+/** 「HP強化順」か。カードに出るのはフォウくんで上げた HP で、攻撃力ではない */
+export const isHpSort = (boxes: readonly OcrBox[]): boolean => textsOf(boxes).some((text) => /HP強化順$/i.test(plainOf(text)))
+
 const classifySortKey = (text: string): SortKey | null => {
-  const plain = text.replace(/[\s\p{P}\p{S}]/gu, '')
+  const plain = plainOf(text)
   if (plain.includes('順') && /[宝具]/.test(plain)) return 'npLv'
   if (plain.toLowerCase() === 'lv順') return 'lv'
+  // 「HP強化順」と取り違えないように、ATK が読めたときだけ
+  if (/ATK強化順$/i.test(plain)) return 'fouAtk'
   return null
 }
 
-/** 並びの項目（宝具Lv.順・Lv.順）。どちらでもなければ null */
-export const readSortKey = (boxes: readonly OcrBox[]): SortKey | null => single(textsOf(boxes).map(classifySortKey))
+/** 並びの項目（宝具Lv.順・Lv.順・ATK強化順）。どれでもなければ null。スキル強化の画面はフォウくんの値を出さないので、ATK強化順を読まない */
+export const readSortKey = (boxes: readonly OcrBox[], screen: RosterScreen = 'enhance'): SortKey | null => {
+  const key = single(textsOf(boxes).map(classifySortKey))
+  return key === 'fouAtk' && screen === 'skill' ? null : key
+}
 
 const classifySortOrder = (text: string): SortOrder | null => {
   const desc = text.includes('降順')

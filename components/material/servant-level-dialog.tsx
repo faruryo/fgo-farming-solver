@@ -6,10 +6,16 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { NumberField } from '@/components/ui/number-field'
 import { Label } from '@/components/ui/label'
-import type { ServantLevel, ServantLevelEdit } from '../../lib/servant-levels'
-import { levelFieldRange, levelFieldValue, readLevelField, type LevelField } from '../../lib/servant-roster-review'
+import {
+  levelOf,
+  SERVANT_LEVEL_FIELDS,
+  type ServantLevel,
+  type ServantLevelEdit,
+  type ServantLevelField,
+} from '../../lib/servant-levels'
+import { levelFieldRange, levelFieldValue, readLevelField } from '../../lib/servant-roster-review'
 
-type Fields = Record<LevelField, number | null>
+type Fields = Record<ServantLevelField, number | null>
 
 type Props = {
   open: boolean
@@ -30,6 +36,7 @@ type Props = {
 const fieldsOf = (level: ServantLevel | undefined): Fields => ({
   lv: level?.lv ?? null,
   npLv: level?.npLv ?? null,
+  fouAtk: level?.fouAtk ?? null,
 })
 
 /** ラベルつきの数字の欄（範囲に無い値は aria-invalid で示す） */
@@ -42,7 +49,7 @@ const LevelInput = ({
   inputRef,
   onChange,
 }: {
-  field: LevelField
+  field: ServantLevelField
   id: string
   label: string
   value: number | null
@@ -64,6 +71,44 @@ const LevelInput = ({
   </div>
 )
 
+/** Lv・宝具Lv・フォウくんの欄 */
+const LevelInputs = ({
+  id,
+  fields,
+  invalid,
+  lvInputRef,
+  onChange,
+}: {
+  id: string
+  fields: Fields
+  invalid: (field: ServantLevelField) => boolean
+  lvInputRef: RefObject<HTMLInputElement | null>
+  onChange: (field: ServantLevelField, value: number | null) => void
+}) => {
+  const { t } = useTranslation('material')
+  const labels = {
+    lv: t('servant-level-dialog-lv', 'Lv'),
+    npLv: t('servant-level-dialog-np-lv', '宝具Lv'),
+    fouAtk: t('servant-level-dialog-fou-atk', 'フォウくん（ATK）'),
+  }
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      {SERVANT_LEVEL_FIELDS.map(field => (
+        <LevelInput
+          key={field}
+          field={field}
+          id={`${id}-${field}`}
+          label={levelOf(labels, field)}
+          value={levelOf(fields, field)}
+          invalid={invalid(field)}
+          inputRef={field === 'lv' ? lvInputRef : undefined}
+          onChange={value => onChange(field, value)}
+        />
+      ))}
+    </div>
+  )
+}
+
 /** 欄の入力。開いた時点の保存値で始め、開いている間に保存値が変わっても書き換えない */
 const useLevelFields = (open: boolean, level: ServantLevel | undefined) => {
   const [fields, setFields] = useState<Fields>(() => fieldsOf(level))
@@ -72,12 +117,14 @@ const useLevelFields = (open: boolean, level: ServantLevel | undefined) => {
     setPrevOpen(open)
     if (open) setFields(fieldsOf(level))
   }
-  const setField = (field: LevelField, value: number | null) =>
-    setFields(prev => (field === 'lv' ? { ...prev, lv: value } : { ...prev, npLv: value }))
-  const lvInvalid = readLevelField('lv', fields.lv).kind === 'invalid'
-  const npLvInvalid = readLevelField('npLv', fields.npLv).kind === 'invalid'
-  const edit: ServantLevelEdit = { lv: levelFieldValue('lv', fields.lv), npLv: levelFieldValue('npLv', fields.npLv) }
-  return { fields, setField, lvInvalid, npLvInvalid, edit }
+  const setField = (field: ServantLevelField, value: number | null) => setFields(prev => ({ ...prev, [field]: value }))
+  const invalid = (field: ServantLevelField) => readLevelField(field, levelOf(fields, field)).kind === 'invalid'
+  const edit: Fields = {
+    lv: levelFieldValue('lv', fields.lv),
+    npLv: levelFieldValue('npLv', fields.npLv),
+    fouAtk: levelFieldValue('fouAtk', fields.fouAtk),
+  }
+  return { fields, setField, invalid, anyInvalid: SERVANT_LEVEL_FIELDS.some(invalid), edit }
 }
 
 const LevelDialogFooter = ({
@@ -107,7 +154,7 @@ const LevelDialogFooter = ({
 }
 
 /**
- * 1騎の Lv・宝具Lv を手で入れる小窓。欄の入力はこの部品の中に持ち、開いたときの保存値で始める
+ * 1騎の Lv・宝具Lv・フォウくんで上げた攻撃力を手で入れる小窓。欄の入力はこの部品の中に持ち、開いたときの保存値で始める
  * （開いている間に同期で保存値が変わっても、打っている欄は書き換えない）。
  */
 export const ServantLevelDialog = ({
@@ -123,12 +170,12 @@ export const ServantLevelDialog = ({
   const { t } = useTranslation('material')
   const lvInputRef = useRef<HTMLInputElement>(null)
   const id = useId()
-  const { fields, setField, lvInvalid, npLvInvalid, edit } = useLevelFields(open, level)
+  const { fields, setField, invalid, anyInvalid, edit } = useLevelFields(open, level)
 
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!servant || lvInvalid || npLvInvalid) return
-    if (edit.lv !== (level?.lv ?? null) || edit.npLv !== (level?.npLv ?? null)) onSave(servant.id, edit)
+    if (!servant || anyInvalid) return
+    if (SERVANT_LEVEL_FIELDS.some(field => levelOf(edit, field) !== ((level && levelOf(level, field)) ?? null))) onSave(servant.id, edit)
     onOpenChange(false)
   }
 
@@ -141,28 +188,10 @@ export const ServantLevelDialog = ({
           <DialogHeader>
             <DialogTitle>{servant?.name}</DialogTitle>
           </DialogHeader>
-          <div className="grid grid-cols-2 gap-3">
-            <LevelInput
-              field="lv"
-              id={`${id}-lv`}
-              label={t('servant-level-dialog-lv', 'Lv')}
-              value={fields.lv}
-              invalid={lvInvalid}
-              inputRef={lvInputRef}
-              onChange={value => setField('lv', value)}
-            />
-            <LevelInput
-              field="npLv"
-              id={`${id}-npLv`}
-              label={t('servant-level-dialog-np-lv', '宝具Lv')}
-              value={fields.npLv}
-              invalid={npLvInvalid}
-              onChange={value => setField('npLv', value)}
-            />
-          </div>
+          <LevelInputs id={id} fields={fields} invalid={invalid} lvInputRef={lvInputRef} onChange={setField} />
           <DialogDescription>{t('servant-level-dialog-note', '空にして保存すると消えます')}</DialogDescription>
           <LevelDialogFooter
-            saveDisabled={lvInvalid || npLvInvalid}
+            saveDisabled={anyInvalid}
             onMarkUnowned={handleMarkUnowned}
             onCancel={() => onOpenChange(false)}
           />

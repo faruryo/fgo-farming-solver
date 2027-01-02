@@ -31,7 +31,7 @@ describe('readServantLevels', () => {
 
 describe('countServantLevels', () => {
   it('Lv か宝具Lv の値を持つサーヴァントだけを数える', () => {
-    expect(countServantLevels({ a: { lv: 90 }, b: { npLv: 2 }, c: { lv: 'x' }, d: {}, e: { future: 1 } })).toBe(2)
+    expect(countServantLevels({ a: { lv: 90 }, b: { npLv: 2 }, c: { lv: 'x' }, d: {}, e: { future: 1 }, f: { fouAtk: 2000 } })).toBe(2)
     expect(countServantLevels(null)).toBe(0)
     expect(countServantLevels({})).toBe(0)
   })
@@ -78,6 +78,28 @@ describe('withServantLevels', () => {
     expect(withServantLevels({}, [{ id: 1 }, { id: 2, lv: 121, npLv: 0 }])).toEqual({})
     expect(withServantLevels({ 1: 'broken' }, [{ id: 1, lv: 10 }])).toEqual({ 1: { lv: 10 } })
     expect(withServantLevels(null, [{ id: 1, npLv: 5 }])).toEqual({ 1: { npLv: 5 } })
+  })
+})
+
+describe('フォウくんで上げた攻撃力', () => {
+  it('0〜3000 の整数だけを読み、フォウくんの値だけの項目も読む', () => {
+    expect(readServantLevels({ 1: { fouAtk: 0 }, 2: { lv: 90, fouAtk: 3000 }, 3: { lv: 90, fouAtk: 3001 }, 4: { fouAtk: '1000' } })).toEqual({
+      1: { fouAtk: 0 },
+      2: { lv: 90, fouAtk: 3000 },
+      3: { lv: 90 },
+    })
+  })
+
+  it('取り込みで Lv・宝具Lv を残して重ね、値の無い取り込みでは消えない', () => {
+    const merged = withServantLevels({ 1: { lv: 90, npLv: 2 } }, [{ id: 1, lv: 100, npLv: null, fouAtk: 2000 }])
+    expect(merged).toEqual({ 1: { lv: 100, npLv: 2, fouAtk: 2000 } })
+    expect(withServantLevels(merged, [{ id: 1, lv: 110, npLv: 3, fouAtk: null }])).toEqual({ 1: { lv: 110, npLv: 3, fouAtk: 2000 } })
+  })
+
+  it('手入力は、null なら消し、欄を渡さなければ残す', () => {
+    const prev = { 1: { lv: 90, fouAtk: 2000 } }
+    expect(withServantLevel(prev, 1, { fouAtk: null })).toEqual({ 1: { lv: 90 } })
+    expect(withServantLevel(prev, 1, { lv: 100 })).toEqual({ 1: { lv: 100, fouAtk: 2000 } })
   })
 })
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { RgbaImage } from '../shop-screenshot-import/icon-match'
 import { FACE_MATCH } from './constants'
-import { decideFace, decodeFacePixels, faceCandidates, matchFace } from './face-match'
+import { decideFace, decodeFacePixels, faceCandidates, maskFaceCells, matchFace as matchCard } from './face-match'
 import type { FaceIconData, Rect } from './types'
 
 const SIZE = FACE_MATCH.size
@@ -133,6 +133,8 @@ describe('faceCandidates', () => {
     expect(decodeFacePixels(encode(B))).toEqual(B)
   })
 })
+
+const matchFace = (...args: Parameters<typeof matchCard>) => matchCard(...args).face
 
 describe('matchFace', () => {
   it('顔で当てる: 第3段階のアイコンにだけ近いカードをそのサーヴァントに当てる', () => {
@@ -287,5 +289,21 @@ describe('decideFace', () => {
     const match = decideFace(many, rect)
     expect(match).toMatchObject({ kind: 'review', reason: 'unknown-face' })
     if (match.kind === 'review') expect(match.nearest).toEqual([8, 7, 6, 5, 4].slice(0, FACE_MATCH.reviewCandidates))
+  })
+})
+
+describe('「ATK強化順」の画面の照合', () => {
+  it('4〜6 番目の段だけを比べ、その下に重なる文字は使わない', () => {
+    const masked = maskFaceCells(new Uint8ClampedArray(16 * 16 * 4).fill(255), 'fou')
+    const rows = Array.from({ length: 16 }, (_, y) => masked[(y * 16 + 8) * 4 + 3] > 0)
+    expect(rows.flatMap((used, y) => (used ? [y] : []))).toEqual([3, 4, 5])
+  })
+
+  it('位置が粗い刻みの間に来て決まらないカードは、細かい刻みで比べ直して当てる', () => {
+    const offset = { ...FACE, x: FACE.x + FACE.width / 30, y: FACE.y + FACE.width / 30 }
+    const result = matchCard(screenshot(B), offset, STANDARD, 'enhance', true)
+    expect(result.face).toMatchObject({ kind: 'matched', servantId: SERVANT_B })
+    // 7列の画像では比べ直さず「要確認」のまま
+    expect(matchCard(screenshot(B), offset, STANDARD).face).toMatchObject({ kind: 'review' })
   })
 })

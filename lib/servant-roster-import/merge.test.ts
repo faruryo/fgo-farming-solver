@@ -29,6 +29,7 @@ const accepted = (lv: number | null, npLv: number | null, crop = 'crop-0-0-0', s
   servantId: SERVANT,
   lv,
   npLv,
+  fouAtk: null,
   skills,
   review: null,
   crop,
@@ -88,6 +89,7 @@ describe('mergeRoster: 複数の画像のまとめ', () => {
         servantId: SERVANT,
         lv: null,
         npLv: 5,
+        fouAtk: null,
         skills: null,
         review: {
           reasons: ['out-of-range'],
@@ -95,8 +97,10 @@ describe('mergeRoster: 複数の画像のまとめ', () => {
           servantCandidates: [],
           lvCandidates: [83],
           npLvCandidates: [],
+          fouAtkCandidates: [],
           lvRange: null,
           npLvRange: null,
+          fouAtkRange: null,
           undecidedSkills: [],
           skillCandidates: [[], [], []],
         },
@@ -188,6 +192,7 @@ describe('mergeRoster: 顔が「要確認」のカード', () => {
       servantId: null,
       lv: 90,
       npLv: 2,
+      fouAtk: null,
       skills: null,
       review: {
         reasons: ['ambiguous-face'],
@@ -195,8 +200,10 @@ describe('mergeRoster: 顔が「要確認」のカード', () => {
         servantCandidates: [7, 8],
         lvCandidates: [],
         npLvCandidates: [],
+        fouAtkCandidates: [],
         lvRange: null,
         npLvRange: null,
+        fouAtkRange: null,
         undecidedSkills: [],
         skillCandidates: [[], [], []],
       },
@@ -232,8 +239,10 @@ describe('mergeRoster: 前に取り込んだ保存値との比較', () => {
       servantCandidates: [],
       lvCandidates: [80, 90],
       npLvCandidates: [],
+      fouAtkCandidates: [],
       lvRange: null,
       npLvRange: null,
+      fouAtkRange: null,
       undecidedSkills: [],
       skillCandidates: [[], [], []],
     })
@@ -266,6 +275,7 @@ describe('mergeRoster: 前に取り込んだ保存値との比較', () => {
       undecided: ['lv', 'npLv'],
       lvCandidates: [85],
       npLvCandidates: [3, 5],
+      fouAtkCandidates: [],
     })
   })
 

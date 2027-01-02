@@ -1,45 +1,37 @@
 /**
  * サーヴァント強化の選択画面のスクリーンショットから取り込むときの、確かめの画面の入力を扱う純粋関数。
- * 行ごとに、利用者が決めたサーヴァント・Lv・宝具Lv と「取り込みに入れる」印を持ち、取り込める行・重なり・取り込む値を決める。
+ * 行ごとに、利用者が決めたサーヴァント・Lv・宝具Lv・フォウくんの値と「取り込みに入れる」印を持ち、取り込める行・重なり・取り込む値を決める。
  */
 import {
-  isValidServantLv,
-  isValidServantNpLv,
-  SERVANT_LV_MAX,
-  SERVANT_LV_MIN,
-  SERVANT_NP_LV_MAX,
-  SERVANT_NP_LV_MIN,
+  isValidLevelValue,
+  levelOf,
+  SERVANT_LEVEL_FIELDS,
+  SERVANT_LEVEL_RANGES,
+  type ServantLevelField,
   type ServantLevelImportRow,
 } from './servant-levels'
 import { SKILL_LV_RANGE } from './servant-roster-import/constants'
 import type { RosterRow } from './servant-roster-import/types'
 
-export type LevelField = 'lv' | 'npLv'
-
 /** 欄が受ける値の範囲 */
-export const levelFieldRange = (field: LevelField): { min: number; max: number } =>
-  field === 'lv' ? { min: SERVANT_LV_MIN, max: SERVANT_LV_MAX } : { min: SERVANT_NP_LV_MIN, max: SERVANT_NP_LV_MAX }
+export const levelFieldRange = (field: ServantLevelField): { min: number; max: number } =>
+  levelOf(SERVANT_LEVEL_RANGES, field)
 
 /** 確かめの画面の1行の入力 */
-export type RosterRowEdit = {
+export type RosterRowEdit = Record<ServantLevelField, number | null> & {
   servantId: number | null
-  lv: number | null
-  npLv: number | null
   /** スキル1〜3の欄（読めなかった行は3つとも null） */
   skills: (number | null)[]
   included: boolean
 }
 
-/** 欄の値の読み。空は 'empty'、1〜120（宝具Lv は 1〜5）の整数でなければ 'invalid' */
+/** 欄の値の読み。空は 'empty'、欄の範囲の整数でなければ 'invalid' */
 export type FieldValue = { kind: 'empty' } | { kind: 'invalid' } | { kind: 'value'; value: number }
 
-const isValid = (field: LevelField, value: number): boolean =>
-  field === 'lv' ? isValidServantLv(value) : isValidServantNpLv(value)
-
-/** 欄の値（空の欄は null）を Lv・宝具Lv の範囲で読む */
-export const readLevelField = (field: LevelField, value: number | null): FieldValue => {
+/** 欄の値（空の欄は null）を欄の範囲で読む */
+export const readLevelField = (field: ServantLevelField, value: number | null): FieldValue => {
   if (value === null) return { kind: 'empty' }
-  return isValid(field, value) ? { kind: 'value', value } : { kind: 'invalid' }
+  return isValidLevelValue(field, value) ? { kind: 'value', value } : { kind: 'invalid' }
 }
 
 /** スキルLv の欄の値（空は 'empty'、1〜10 の整数でなければ 'invalid'） */
@@ -50,26 +42,24 @@ export const readSkillField = (value: number | null): FieldValue => {
 }
 
 /** 欄の値のうち、範囲に入る値だけ（空と範囲に無い値は null） */
-export const levelFieldValue = (field: LevelField, value: number | null): number | null => {
+export const levelFieldValue = (field: ServantLevelField, value: number | null): number | null => {
   const read = readLevelField(field, value)
   return read.kind === 'value' ? read.value : null
 }
-
-const valueOfEdit = (edit: RosterRowEdit, field: LevelField): number | null => (field === 'lv' ? edit.lv : edit.npLv)
 
 /** 読み取りの結果から作る初めの入力。「要確認」の行は印を外して出す */
 export const initialRowEdit = (row: RosterRow): RosterRowEdit => ({
   servantId: row.servantId,
   lv: row.lv,
   npLv: row.npLv,
+  fouAtk: row.fouAtk,
   skills: row.skills ? [...row.skills] : [null, null, null],
   included: row.review === null,
 })
 
 /** 範囲に無い値が入っている欄があるか */
 export const hasInvalidField = (edit: RosterRowEdit): boolean =>
-  readLevelField('lv', edit.lv).kind === 'invalid' ||
-  readLevelField('npLv', edit.npLv).kind === 'invalid' ||
+  SERVANT_LEVEL_FIELDS.some(field => readLevelField(field, levelOf(edit, field)).kind === 'invalid') ||
   edit.skills.some(value => readSkillField(value).kind === 'invalid')
 
 /**
@@ -81,7 +71,7 @@ export const isRowDecided = (row: RosterRow, edit: RosterRowEdit): boolean => {
   const undecided = row.review?.undecided ?? []
   const undecidedSkills = row.review?.undecidedSkills ?? []
   return (
-    undecided.every(field => readLevelField(field, valueOfEdit(edit, field)).kind === 'value') &&
+    undecided.every(field => readLevelField(field, levelOf(edit, field)).kind === 'value') &&
     undecidedSkills.every(index => readSkillField(edit.skills.at(index) ?? null).kind === 'value')
   )
 }
@@ -126,6 +116,7 @@ export const importRows = (rows: readonly RosterRow[], edits: readonly RosterRow
         id: edit.servantId,
         lv: levelFieldValue('lv', edit.lv),
         npLv: levelFieldValue('npLv', edit.npLv),
+        fouAtk: levelFieldValue('fouAtk', edit.fouAtk),
         ...(skills.some(value => value !== null) ? { skills } : {}),
       },
     ]

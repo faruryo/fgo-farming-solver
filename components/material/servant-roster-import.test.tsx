@@ -44,6 +44,7 @@ const matched = (servantId: number, lv: number | null, npLv: number | null, skil
   servantId,
   lv,
   npLv,
+  fouAtk: null,
   skills,
   review: null,
   crop: CROP,
@@ -55,6 +56,7 @@ const needsReview = (key: string, row: Partial<Omit<RosterRow, 'review'>>, revie
   servantId: null,
   lv: null,
   npLv: null,
+  fouAtk: null,
   skills: null,
   crop: CROP,
   ...row,
@@ -64,8 +66,10 @@ const needsReview = (key: string, row: Partial<Omit<RosterRow, 'review'>>, revie
     servantCandidates: [],
     lvCandidates: [],
     npLvCandidates: [],
+    fouAtkCandidates: [],
     lvRange: null,
     npLvRange: null,
+    fouAtkRange: null,
     undecidedSkills: [],
     skillCandidates: [[], [], []],
     ...review,
@@ -77,6 +81,7 @@ const done = (rows: RosterRow[], overrides: Partial<Extract<RosterImportResult, 
   imageCount: 1,
   unreadableImages: [],
   wideColumnImages: [],
+  hpSortImages: [],
   unsortedImageCount: 0,
   shortfall: null,
   rows,
@@ -143,8 +148,9 @@ describe('スクリーンショットから取り込む入口', () => {
     expect(screen.getByText(/並びを「宝具Lv.順」にして、上から下まで少しずつ重ねて撮ってください/)).toBeInTheDocument()
     expect(screen.getByText('「Lv.順」の画像も読めますが、その画像からは Lv だけを取り込みます。')).toBeInTheDocument()
     expect(screen.getByText(/「サーヴァントスキル強化」でサーヴァントを選ぶ画面は、7列の表示で同じように撮ってください。宝具Lv とスキルLv を読み取り/)).toBeInTheDocument()
-    expect(screen.getByText(/6列・5列の表示は読み取れません。$/)).toBeInTheDocument()
-    expect(screen.getByText(/サーヴァント強化・サーヴァントスキル強化の選択画面のスクリーンショットから、所持サーヴァントと Lv・宝具Lv・スキルLv を読み取ります/)).toBeInTheDocument()
+    expect(screen.getByText(/^「サーヴァント強化」は7列か6列、/)).toBeInTheDocument()
+    expect(screen.getByText(/^「ATK強化順」の画像からは、/)).toBeInTheDocument()
+    expect(screen.getByText(/サーヴァント強化・サーヴァントスキル強化の選択画面のスクリーンショットから、所持サーヴァントと Lv・宝具Lv・スキルLv・フォウくんで上げた攻撃力を読み取ります/)).toBeInTheDocument()
     expect(analyzeButton()).toBeDisabled()
     expect(analyzeMock.fn).not.toHaveBeenCalled()
   })
@@ -243,6 +249,14 @@ describe('取り込む前の確かめ', () => {
     expect(screen.getByText('読めなかった画像: 1枚（IMG_3.png）')).toBeInTheDocument()
   })
 
+  it('「HP強化順」の画像: 名前を挙げて「ATK強化順」で撮るよう赤字で知らせる', async () => {
+    renderIndex()
+    await importWith(done([], { imageCount: 2, hpSortImages: ['a.png', 'b.png'] }))
+    expect(screen.getByText('「HP強化順」の画像は読み取れません。フォウくんの攻撃力は「ATK強化順」で撮ってください: a.png、b.png')).toHaveStyle({ color: 'var(--red)' })
+    expect(screen.queryByText(/読めなかった画像/)).not.toBeInTheDocument()
+    expect(confirmButton()).toBeDisabled()
+  })
+
   it('6列・5列の表示の画像が無いときは知らせない', async () => {
     renderIndex()
     await importWith(done([matched(MASH, 80, 1)]))
@@ -255,6 +269,23 @@ describe('取り込む前の確かめ', () => {
     expect(screen.getByText('読み取れたサーヴァントがありません')).toBeInTheDocument()
     expect(screen.getByText('6列の表示は読み取れません。7列の表示で撮ってください: a.png')).toBeInTheDocument()
     expect(confirmButton()).toBeDisabled()
+  })
+
+  it('フォウくん: 「ATK強化順」から読んだときだけ欄を出し、読んだ値を保存する（空の欄は前の値のまま）', async () => {
+    localStorage.setItem(LEVELS_KEY, JSON.stringify({ [MASH]: { lv: 80, fouAtk: 500 } }))
+    renderIndex()
+    await importWith(done([{ ...matched(ARTORIA, 120, null), fouAtk: 2000 }, matched(MASH, 80, null)]))
+    expandMatched()
+    expect(screen.getByLabelText('アルトリア の フォウくん（ATK）')).toHaveValue('2000')
+    fireEvent.click(confirmButton())
+    expect(storedLevels()).toEqual({ [ARTORIA]: { lv: 120, fouAtk: 2000 }, [MASH]: { lv: 80, fouAtk: 500 } })
+  })
+
+  it('フォウくん: 読んだ行が無ければ欄を出さない', async () => {
+    renderIndex()
+    await importWith(done([matched(ARTORIA, 120, 2)]))
+    expandMatched()
+    expect(screen.queryByLabelText('アルトリア の フォウくん（ATK）')).not.toBeInTheDocument()
   })
 
   it('「要確認」の行を先に出し、理由と切り抜きを添え、当てた行は畳んで件数を出す', async () => {

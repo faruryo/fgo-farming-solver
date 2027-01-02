@@ -8,16 +8,21 @@
  * - 決め方: サーヴァントごとに一番近いアイコンの差を取り、一番近いサーヴァントの差が上限を超えれば「要確認」
  *   （どのサーヴァントにも近くない）、超えなければ次に近い別のサーヴァントの差との比で決める
  */
-import { coarseRects, cropCells, iconPixelDiff, integralImage, rawPixelDiff, type RgbaImage } from '../shop-screenshot-import/icon-match'
+import { coarseRects, cropCells, fineRects, iconPixelDiff, integralImage, rawPixelDiff, type RgbaImage } from '../shop-screenshot-import/icon-match'
 import { FACE_MATCH } from './constants'
 import type { FaceCandidate, FaceIconData, FaceMatch, Rect, RosterScreen } from './types'
 
 const CELL_COUNT = FACE_MATCH.size * FACE_MATCH.size
 
+const comparedRows = (screen: RosterScreen): { from: number; to: number } => {
+  if (screen === 'fou') return FACE_MATCH.fouCellRows
+  return screen === 'skill' ? FACE_MATCH.skillCellRows : FACE_MATCH.cellRows
+}
+
 const comparedCell = (cell: number, screen: RosterScreen): boolean => {
   const row = Math.floor(cell / FACE_MATCH.size)
   const column = cell % FACE_MATCH.size
-  const rows = screen === 'skill' ? FACE_MATCH.skillCellRows : FACE_MATCH.cellRows
+  const rows = comparedRows(screen)
   return (
     row >= rows.from &&
     row <= rows.to &&
@@ -130,9 +135,14 @@ export const darkenedDiff = (crop: Uint8ClampedArray, ref: Uint8ClampedArray): n
 /** 照合に渡す 16×16 の切り出しと、その矩形 */
 export type FaceCrop = { crop: Uint8ClampedArray; rect: Rect }
 
-/** 画像の顔の正方形 `base` のまわりの 27 通りの切り出し（画像の外は除く） */
-export const faceCrops = (image: RgbaImage, base: Rect): FaceCrop[] => {
-  const rects = coarseRects(base, FACE_MATCH.search, image.width, image.height)
+/**
+ * 画像の顔の正方形 `base` のまわりの 27 通りの切り出し（画像の外は除く）。
+ * `around` を渡すと、代わりにその矩形のまわりを細かい刻みで切り出す
+ */
+export const faceCrops = (image: RgbaImage, base: Rect, around?: Rect): FaceCrop[] => {
+  const rects = around
+    ? fineRects(around, base.width, image.width, image.height)
+    : coarseRects(base, FACE_MATCH.search, image.width, image.height)
   if (rects.length === 0) return []
   const integral = integralImage(image, boundsOf(rects))
   return rects.map((rect) => ({ crop: cropCells(integral, rect, FACE_MATCH.size), rect }))
@@ -158,10 +168,21 @@ export const matchFaceCrops = (
   return normalized.kind === 'matched' && Number.isFinite(normalized.second) ? normalized : raw
 }
 
-/** 画像の顔の正方形 `base` のまわりを切り出して（faceCrops）サーヴァントを決める（matchFaceCrops） */
+/**
+ * 画像の顔の正方形 `base` のまわりを切り出して（faceCrops）サーヴァントを決める（matchFaceCrops）。
+ * 27 通りは刻みが粗く、カードが大きいか比べる升目が少ないと、位置が刻みの間に来たときに差が大きく出る。
+ * `refine` なら、決まらなかったときだけ一番近い位置のまわりを細かく比べ直す
+ */
 export const matchFace = (
   image: RgbaImage,
   base: Rect,
   candidates: readonly FaceCandidate[],
   screen: RosterScreen = 'enhance',
-): FaceMatch => matchFaceCrops(faceCrops(image, base), base, candidates, screen)
+  refine = false,
+): { face: FaceMatch; crops: FaceCrop[] } => {
+  const coarse = faceCrops(image, base)
+  const face = matchFaceCrops(coarse, base, candidates, screen)
+  if (face.kind === 'matched' || !refine) return { face, crops: coarse }
+  const crops = [...coarse, ...faceCrops(image, base, face.rect)]
+  return { face: matchFaceCrops(crops, base, candidates, screen), crops }
+}

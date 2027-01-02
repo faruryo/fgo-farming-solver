@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { headerRects, readOwnedCount, readSortKey, readSortOrder } from './header'
+import { headerRects, isHpSort, readOwnedCount, readSortKey, readSortOrder } from './header'
 import type { OcrBox, Rect } from './types'
 
 const box = (text: string, x: number, confidence = 0.99): OcrBox => ({ text, confidence, x, y: 0, width: 40, height: 20 })
@@ -52,16 +52,37 @@ describe('readSortKey', () => {
     [['宝具Lv.', '順'], 'npLv'],
     [['Lv.順', 'X'], 'lv'],
     [['宝具Lv.順', 'V'], 'npLv'],
+    [['ATK強化順'], 'fouAtk'],
+    [['ATK', '強化順'], 'fouAtk'],
   ] as const)('%j を読む', (texts, expected) => {
     expect(readSortKey(texts.map((t, i) => box(t, i * 50)))).toBe(expected)
   })
 
-  it.each([[['レア度順']], [['クラス順']], [['Lv']], [['宝具Lv.']], [['ALv.順']], [[]], [['宝具Lv.順', 'Lv.順']]])(
+  it('スキル強化の画面の「ATK強化順」は、並びを読めなかったものとする', () => {
+    expect(readSortKey([box('ATK強化順', 0)], 'skill')).toBeNull()
+    expect(readSortKey([box('宝具Lv.順', 0)], 'skill')).toBe('npLv')
+  })
+
+  it.each([[['ATK順']], [['HP強化順']], [['強化順']], [['レア度順']], [['クラス順']], [['Lv']], [['宝具Lv.']], [['ALv.順']], [[]], [['宝具Lv.順', 'Lv.順']]])(
     'どちらでもない %j は読めない',
     (texts) => {
       expect(readSortKey(texts.map((t, i) => box(t, i * 50)))).toBeNull()
     },
   )
+})
+
+describe('isHpSort', () => {
+  it.each([
+    [['HP強化順'], true],
+    [['HP', '強化順'], true],
+    [['HP強化順', 'V'], true],
+    [['ATK強化順'], false],
+    [['HP順'], false],
+    [['強化順'], false],
+    [[], false],
+  ] as const)('%j → %s', (texts, expected) => {
+    expect(isHpSort(texts.map((t, i) => box(t, i * 50)))).toBe(expected)
+  })
 })
 
 describe('readSortOrder', () => {

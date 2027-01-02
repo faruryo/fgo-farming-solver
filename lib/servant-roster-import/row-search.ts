@@ -9,8 +9,8 @@
 import { cropCells, integralImage, type RgbaImage } from '../shop-screenshot-import/icon-match'
 import { FACE_MATCH, ROSTER_LAYOUT, WIDE_COLUMN_LAYOUTS } from './constants'
 import { nearestCandidateDiff, type ScreenCandidates } from './face-match'
-import { gridTopY, readRosterGrid, wideColumnGrid } from './grid'
-import type { FaceCandidate, OcrBox, RosterGrid } from './types'
+import { gridTopY, wideColumnGrid } from './grid'
+import type { FaceCandidate, RosterGrid } from './types'
 
 /** 試す顔の上端の位置（上から順） */
 export const scanFaceTops = (grid: RosterGrid, imageHeight: number): number[] => {
@@ -80,25 +80,27 @@ export const countFaceHits = (
 
 export type RosterLocation =
   | { kind: 'unreadable' }
-  /** 6列・5列の表示（読み取らない） */
+  /** 6列・5列の表示のうち、読み取らない画面 */
   | { kind: 'wide-columns'; columns: number }
   | { kind: 'located'; grid: RosterGrid; rowTops: number[] }
 
 /**
- * 画像の格子と段。見出しが無いか、段が1つも見つからなければ読めなかった画像（unreadable）。
- * 6列・5列の表示の格子でも段を探し、顔の当たる位置が7列より多い列数があれば、そのうちいちばん多い列数の表示（wide-columns）
+ * 画像の格子と段。段が1つも見つからなければ読めなかった画像（unreadable）。
+ * 6列・5列の表示の格子でも段を探し、顔の当たる位置が7列より多い列数があれば、そのうちいちばん多い列数の表示。
+ * その列数で読まない画面なら wide-columns
  */
-export const locateRoster = (boxes: readonly OcrBox[], image: RgbaImage, screens: ScreenCandidates): RosterLocation => {
-  const grid = readRosterGrid(boxes)
-  if (grid === 'unreadable') return { kind: 'unreadable' }
+export const locateRoster = (grid: RosterGrid, image: RgbaImage, screens: ScreenCandidates): RosterLocation => {
   const candidates = screens[grid.screen]
-  const rowTops = findRowTops(image, grid, candidates)
-  let best: { columns: number; hits: number } = { columns: ROSTER_LAYOUT.columns, hits: countFaceHits(image, grid, rowTops, candidates) }
-  for (const layout of WIDE_COLUMN_LAYOUTS) {
-    const wide = wideColumnGrid(grid, layout)
-    const hits = countFaceHits(image, wide, findRowTops(image, wide, candidates), candidates)
-    if (hits > best.hits) best = { columns: layout.columns, hits }
+  const layoutOf = (g: RosterGrid, readable: boolean) => {
+    const rowTops = findRowTops(image, g, candidates)
+    return { grid: g, readable, rowTops, hits: countFaceHits(image, g, rowTops, candidates) }
   }
-  if (best.columns !== ROSTER_LAYOUT.columns) return { kind: 'wide-columns', columns: best.columns }
-  return rowTops.length > 0 ? { kind: 'located', grid, rowTops } : { kind: 'unreadable' }
+  let best = layoutOf(grid, true)
+  for (const layout of WIDE_COLUMN_LAYOUTS) {
+    const readable = layout.readable.some((screen) => screen === grid.screen)
+    const wide = layoutOf(wideColumnGrid(grid, layout), readable)
+    if (wide.hits > best.hits) best = wide
+  }
+  if (!best.readable) return { kind: 'wide-columns', columns: best.grid.columnXs.length }
+  return best.rowTops.length > 0 ? { kind: 'located', grid: best.grid, rowTops: best.rowTops } : { kind: 'unreadable' }
 }
