@@ -5,6 +5,7 @@
  * - つないだあとのカードの数を所持数と比べる
  */
 
+import { levelOf, SERVANT_LEVEL_FIELDS } from '../servant-levels'
 import type {
   CardReading,
   CardValues,
@@ -12,12 +13,10 @@ import type {
   ReviewReason,
   SortKey,
   SortOrder,
-  ValueFailure,
+  ValueKind,
   ValueRange,
   ValueRead,
 } from './types'
-
-export type ValueKind = ValueFailure['kind']
 
 /** 並びの項目の値の推定（前後が同じ値なら value、違えば range） */
 export type KeyEstimate = { kind: ValueKind; value: number | null; range: ValueRange | null }
@@ -33,8 +32,7 @@ export type ReadingCheck = {
 
 export const PASSED_CHECK: ReadingCheck = { reasons: [], failedKinds: [], estimate: null }
 
-export const valueOfKind = (values: CardValues, kind: ValueKind): ValueRead | null =>
-  kind === 'lv' ? values.lv : values.npLv
+export const valueOfKind = (values: CardValues, kind: ValueKind): ValueRead | null => levelOf(values, kind)
 
 export const readingKey = (r: Pick<CardReading, 'imageIndex' | 'row' | 'column'>): string =>
   `${r.imageIndex}:${r.row}:${r.column}`
@@ -84,7 +82,7 @@ export const checkReadingValues = (
       failed.add('lv')
     }
   }
-  return { reasons, failedKinds: (['lv', 'npLv'] as const).filter((k) => failed.has(k)), estimate: null }
+  return { reasons, failedKinds: SERVANT_LEVEL_FIELDS.filter((k) => failed.has(k)), estimate: null }
 }
 
 // ---- 並び順 ----
@@ -354,7 +352,7 @@ export const withSortChecks = (
     if (sort.violation) failed.add(key)
     out.set(id, {
       reasons,
-      failedKinds: (['lv', 'npLv'] as const).filter((k) => failed.has(k)),
+      failedKinds: SERVANT_LEVEL_FIELDS.filter((k) => failed.has(k)),
       estimate: sort.estimate,
     })
   }

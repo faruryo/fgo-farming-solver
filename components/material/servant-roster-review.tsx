@@ -12,7 +12,14 @@ import { Input } from '@/components/ui/input'
 import { NumberField } from '@/components/ui/number-field'
 import type { ChaldeaState, ServantState } from '../../hooks/create-chaldea-state'
 import type { MaterialCatalogServant } from '../../lib/material-catalog'
-import type { ServantLevel, ServantLevelImportRow, ServantLevels } from '../../lib/servant-levels'
+import {
+  levelOf,
+  SERVANT_LEVEL_FIELDS,
+  type ServantLevel,
+  type ServantLevelField,
+  type ServantLevelImportRow,
+  type ServantLevels,
+} from '../../lib/servant-levels'
 import type { ReviewReason, RosterImportResult, RosterRow, ValueRange } from '../../lib/servant-roster-import/types'
 import { SKILL_LV_RANGE } from '../../lib/servant-roster-import/constants'
 import { ClassIcon } from '../bond/servant-card'
@@ -27,7 +34,6 @@ import {
   overlappingServants,
   readLevelField,
   readSkillField,
-  type LevelField,
   type RosterRowEdit,
 } from '../../lib/servant-roster-review'
 
@@ -132,9 +138,28 @@ const ServantPicker: React.FC<{
   )
 }
 
-/** Lv か宝具Lv の欄。今保存されている値、入れる値、候補（押すと欄に入る）、推定した範囲を並べる */
+/** Lv・宝具Lv・フォウくんの欄の名前と、範囲に無い値の知らせ */
+const useLevelTexts = (): Record<ServantLevelField, { label: string; invalid: string }> => {
+  const { t } = useTranslation('material')
+  return {
+    lv: {
+      label: t('roster-import-lv', 'Lv'),
+      invalid: t('roster-import-lv-invalid', 'Lv は 1〜120 の整数で入れてください'),
+    },
+    npLv: {
+      label: t('roster-import-np-lv', '宝具Lv'),
+      invalid: t('roster-import-np-lv-invalid', '宝具Lv は 1〜5 の整数で入れてください'),
+    },
+    fouAtk: {
+      label: t('roster-import-fou-atk', 'フォウくん（ATK）'),
+      invalid: t('roster-import-fou-atk-invalid', 'フォウくんの攻撃力は 0〜3000 の整数で入れてください'),
+    },
+  }
+}
+
+/** 値の欄。今保存されている値、入れる値、候補（押すと欄に入る）、推定した範囲を並べる */
 const LevelInput: React.FC<{
-  field: LevelField
+  field: ServantLevelField
   name: string
   value: number | null
   stored?: number
@@ -144,8 +169,7 @@ const LevelInput: React.FC<{
 }> = ({ field, name, value, stored, candidates, range, onChange }) => {
   const { t } = useTranslation('material')
   const rangeText = useRangeText()(range)
-  const isLv = field === 'lv'
-  const label = isLv ? t('roster-import-lv', 'Lv') : t('roster-import-np-lv', '宝具Lv')
+  const { label, invalid: invalidText } = levelOf(useLevelTexts(), field)
   const invalid = readLevelField(field, value).kind === 'invalid'
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
@@ -169,11 +193,7 @@ const LevelInput: React.FC<{
       ))}
       {rangeText && <span>{rangeText}</span>}
       {invalid && (
-        <span style={{ color: 'var(--red)' }}>
-          {isLv
-            ? t('roster-import-lv-invalid', 'Lv は 1〜120 の整数で入れてください')
-            : t('roster-import-np-lv-invalid', '宝具Lv は 1〜5 の整数で入れてください')}
-        </span>
+        <span style={{ color: 'var(--red)' }}>{invalidText}</span>
       )}
     </span>
   )
@@ -244,6 +264,31 @@ const RowSkills: React.FC<{
     />
   )
 
+/** 1行の値の欄（Lv・宝具Lv・フォウくん） */
+const RowLevels: React.FC<{
+  row: RosterRow
+  edit: RosterRowEdit
+  name: string
+  stored?: ServantLevel
+  fields: readonly ServantLevelField[]
+  onChange: (patch: Partial<RosterRowEdit>) => void
+}> = ({ row, edit, name, stored, fields, onChange }) => (
+  <div className="flex flex-wrap items-center gap-3">
+    {fields.map(field => (
+      <LevelInput
+        key={field}
+        field={field}
+        name={name}
+        value={levelOf(edit, field)}
+        stored={stored && levelOf(stored, field)}
+        candidates={row.review?.[`${field}Candidates`] ?? []}
+        range={row.review?.[`${field}Range`] ?? null}
+        onChange={value => onChange({ [field]: value })}
+      />
+    ))}
+  </div>
+)
+
 /** 確かめの画面の1行（当てた行か「要確認」の行） */
 const RosterReviewRow: React.FC<{
   row: RosterRow
@@ -253,9 +298,11 @@ const RosterReviewRow: React.FC<{
   stored?: ServantLevel
   /** 決めたサーヴァントの育成計算機の状態（スキルの今の値を出す） */
   servantState?: ServantState
+  /** 出す値の欄 */
+  levelFields: readonly ServantLevelField[]
   overlap: boolean
   onChange: (patch: Partial<RosterRowEdit>) => void
-}> = ({ row, edit, servants, byId, stored, servantState, overlap, onChange }) => {
+}> = ({ row, edit, servants, byId, stored, servantState, levelFields, overlap, onChange }) => {
   const { t } = useTranslation('material')
   const reasonText = useReasonText()
   const review = row.review
@@ -283,26 +330,7 @@ const RosterReviewRow: React.FC<{
         />
         {review && <span className="basis-full" style={{ color: '#d97706' }}>{reasonText(review.reasons)}</span>}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <LevelInput
-          field="lv"
-          name={name}
-          value={edit.lv}
-          stored={stored?.lv}
-          candidates={review?.lvCandidates ?? []}
-          range={review?.lvRange ?? null}
-          onChange={lv => onChange({ lv })}
-        />
-        <LevelInput
-          field="npLv"
-          name={name}
-          value={edit.npLv}
-          stored={stored?.npLv}
-          candidates={review?.npLvCandidates ?? []}
-          range={review?.npLvRange ?? null}
-          onChange={npLv => onChange({ npLv })}
-        />
-      </div>
+      <RowLevels row={row} edit={edit} name={name} stored={stored} fields={levelFields} onChange={onChange} />
       <RowSkills row={row} edit={edit} name={name} servantState={servantState} onChange={onChange} />
       {overlap && <p style={{ color: 'var(--red)' }}>{t('roster-import-overlap-row', 'ほかの行と同じサーヴァントに決まっています')}</p>}
     </li>
@@ -387,6 +415,8 @@ const useRosterReview = (result: DoneResult, chaldeaState: ChaldeaState) => {
   const reviewIndices = indices.filter(i => result.rows.at(i)?.review)
   const matchedIndices = indices.filter(i => !result.rows.at(i)?.review)
   const overlaps = overlappingServants(result.rows, edits)
+  // フォウくんの欄は「ATK強化順」の画像を読んだときだけ出す
+  const hasFou = result.rows.some(row => row.fouAtk !== null || row.review?.undecided.includes('fouAtk'))
   const rows = importRows(result.rows, edits)
   const update = (index: number, patch: Partial<RosterRowEdit>) =>
     setEdits(prev =>
@@ -401,9 +431,24 @@ const useRosterReview = (result: DoneResult, chaldeaState: ChaldeaState) => {
     reviewIndices,
     matchedIndices,
     overlaps,
+    levelFields: SERVANT_LEVEL_FIELDS.filter(field => field !== 'fouAtk' || hasFou),
     rows,
     newlyOwned: countNewlyOwned(chaldeaState, rows.map(r => r.id)),
   }
+}
+
+/** 「要確認」の行の一覧。確かめてもらうので、畳まずに出す */
+const NeedsReviewSection: React.FC<{ count: number; children: React.ReactNode }> = ({ count, children }) => {
+  const { t } = useTranslation('material')
+  if (count === 0) return null
+  return (
+    <section className="flex flex-col">
+      <h3 className="text-xs font-semibold" style={{ color: 'var(--text)' }}>
+        {t('roster-import-review-heading', '要確認（{{count}}）', { count })}
+      </h3>
+      <ul>{children}</ul>
+    </section>
+  )
 }
 
 /** 当てた行の一覧。行が数百になるので、初めは畳んで件数だけを出す */
@@ -456,6 +501,7 @@ export const RosterReviewStage: React.FC<ReviewProps> = ({ result, servants, lev
         byId={byId}
         stored={lookupByServant(storedById, edit.servantId)}
         servantState={lookupByServant(chaldeaById, edit.servantId)}
+        levelFields={review.levelFields}
         overlap={edit.servantId !== null && isRowIncluded(row, edit) && review.overlaps.has(edit.servantId)}
         onChange={patch => review.update(index, patch)}
       />
@@ -474,14 +520,7 @@ export const RosterReviewStage: React.FC<ReviewProps> = ({ result, servants, lev
           {t('roster-import-empty', '読み取れたサーヴァントがありません')}
         </p>
       )}
-      {review.reviewIndices.length > 0 && (
-        <section className="flex flex-col">
-          <h3 className="text-xs font-semibold" style={{ color: 'var(--text)' }}>
-            {t('roster-import-review-heading', '要確認（{{count}}）', { count: review.reviewIndices.length })}
-          </h3>
-          <ul>{review.reviewIndices.map(renderRow)}</ul>
-        </section>
-      )}
+      <NeedsReviewSection count={review.reviewIndices.length}>{review.reviewIndices.map(renderRow)}</NeedsReviewSection>
       <MatchedSection count={review.matchedIndices.length}>{() => review.matchedIndices.map(renderRow)}</MatchedSection>
       {review.overlaps.size > 0 && (
         <p className="text-xs" style={{ color: 'var(--red)' }}>

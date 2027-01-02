@@ -1,28 +1,33 @@
 /**
  * 画像ごとのカードの読みを、サーヴァントごとの確かめの画面の行にまとめる純粋関数。
  * 同じサーヴァントの読みは、検査に通ったもののうち一番強い組（宝具Lv、同じなら Lv が高いもの）を1つ取り込む値にする。
+ * フォウくんの値は宝具Lv と同じ画面に出ないので、検査に通った読みのうちいちばん高いものを使う。
  * スキルLv（スキル強化の画面だけに出る）は、検査とは別に、読めた読みのうち合計が高いものを使い、
  * 育成計算機のスキルの今の値より低いスキルは Lv と同じく欄を空にして「要確認」にする。
  * 顔が「要確認」のカードは1枚ごとに1つの行にする。
  */
 
-import { isValidServantLv, isValidServantNpLv, type ServantLevel, type ServantLevels } from '../servant-levels'
-import { PASSED_CHECK, readingKey, valueOfKind, type ReadingCheck, type ValueKind } from './checks'
-import type { CardReading, FaceMatch, RosterRow, SkillLevels, StoredSkills, ValueRange } from './types'
+import { isValidLevelValue, levelOf, SERVANT_LEVEL_FIELDS, type ServantLevel, type ServantLevels } from '../servant-levels'
+import { PASSED_CHECK, readingKey, valueOfKind, type ReadingCheck } from './checks'
+import type { CardReading, FaceMatch, RosterRow, SkillLevels, StoredSkills, ValueKind, ValueRange } from './types'
 
-type Level = { lv: number | null; npLv: number | null }
+type Level = Record<ValueKind, number | null>
 type Entry = { reading: CardReading; check: ReadingCheck }
 type Review = NonNullable<RosterRow['review']>
 
-const KINDS: readonly ValueKind[] = ['lv', 'npLv']
-
 /** 検査に通った種類の値（通らなかった種類は無いものとする） */
-const usableLevel = ({ reading, check }: Entry): Level => ({
-  lv: check.failedKinds.includes('lv') ? null : (reading.values.lv?.current ?? null),
-  npLv: check.failedKinds.includes('npLv') ? null : (reading.values.npLv?.current ?? null),
-})
+const usableLevel = ({ reading, check }: Entry): Level => {
+  const usable = (kind: ValueKind) => (check.failedKinds.includes(kind) ? null : (valueOfKind(reading.values, kind)?.current ?? null))
+  return { lv: usable('lv'), npLv: usable('npLv'), fouAtk: usable('fouAtk') }
+}
 
-const hasValue = (level: Level) => level.lv !== null || level.npLv !== null
+const hasValue = (level: Level) => SERVANT_LEVEL_FIELDS.some((kind) => levelOf(level, kind) !== null)
+
+/** 読みのうちいちばん高い値。1つも無ければ null */
+const highest = (entries: readonly Entry[], kind: ValueKind): number | null => {
+  const values = entries.flatMap((e) => levelOf(usableLevel(e), kind) ?? [])
+  return values.length > 0 ? Math.max(...values) : null
+}
 
 /** 宝具Lv が高いほう、同じなら Lv が高いほうが前（無い値はどの値よりも低い） */
 const compareStrength = (a: Level, b: Level): number =>
@@ -40,9 +45,6 @@ const bestSkills = (entries: readonly Entry[]): SkillLevels | null => {
 const strongest = (entries: readonly Entry[]): Entry =>
   entries.reduce((best, e) => (compareStrength(usableLevel(e), usableLevel(best)) < 0 ? e : best))
 
-const isValidValue = (kind: ValueKind, value: number) =>
-  kind === 'lv' ? isValidServantLv(value) : isValidServantNpLv(value)
-
 /** 読んだ値（値を決めなかった読みの今の値を含む） */
 const readValue = (reading: CardReading, kind: ValueKind): number | null =>
   valueOfKind(reading.values, kind)?.current ?? reading.values.failures.find((f) => f.kind === kind)?.current ?? null
@@ -55,7 +57,7 @@ const unique = (values: readonly (number | null)[]): number[] => [
 const failedCandidates = ({ reading, check }: Entry, kind: ValueKind): number[] => {
   const read = readValue(reading, kind)
   const estimated = check.estimate?.kind === kind ? check.estimate.value : null
-  return unique([read, estimated]).filter((v) => isValidValue(kind, v))
+  return unique([read, estimated]).filter((v) => isValidLevelValue(kind, v))
 }
 
 const estimatedRange = (check: ReadingCheck, kind: ValueKind): ValueRange | null =>
@@ -67,8 +69,10 @@ const emptyReview = (): Review => ({
   servantCandidates: [],
   lvCandidates: [],
   npLvCandidates: [],
+  fouAtkCandidates: [],
   lvRange: null,
   npLvRange: null,
+  fouAtkRange: null,
   undecidedSkills: [],
   skillCandidates: [[], [], []],
 })
@@ -76,40 +80,45 @@ const emptyReview = (): Review => ({
 /** 検査に通らなかった種類の欄を空にした行の値と「要確認」 */
 const failedReview = (entry: Entry): { level: Level; review: Review } => {
   const { check } = entry
-  const undecided = KINDS.filter((k) => check.failedKinds.includes(k))
+  const undecided = SERVANT_LEVEL_FIELDS.filter((k) => check.failedKinds.includes(k))
+  const candidates = (k: ValueKind) => (undecided.includes(k) ? failedCandidates(entry, k) : [])
+  const range = (k: ValueKind) => (undecided.includes(k) ? estimatedRange(check, k) : null)
   return {
     level: usableLevel(entry),
     review: {
       ...emptyReview(),
       reasons: [...check.reasons],
       undecided,
-      lvCandidates: undecided.includes('lv') ? failedCandidates(entry, 'lv') : [],
-      npLvCandidates: undecided.includes('npLv') ? failedCandidates(entry, 'npLv') : [],
-      lvRange: undecided.includes('lv') ? estimatedRange(check, 'lv') : null,
-      npLvRange: undecided.includes('npLv') ? estimatedRange(check, 'npLv') : null,
+      lvCandidates: candidates('lv'),
+      npLvCandidates: candidates('npLv'),
+      fouAtkCandidates: candidates('fouAtk'),
+      lvRange: range('lv'),
+      npLvRange: range('npLv'),
+      fouAtkRange: range('fouAtk'),
     },
   }
 }
 
 /** 取り込む値を前に取り込んだ保存値と比べ、低い種類があれば欄を空にして「要確認」にする */
 const compareWithStored = (level: Level, saved: ServantLevel | undefined) => {
-  const valueOf = (k: ValueKind) => (k === 'lv' ? level.lv : level.npLv)
-  const savedOf = (k: ValueKind) => (k === 'lv' ? saved?.lv : saved?.npLv) ?? null
-  const lower = KINDS.filter((k) => {
-    const value = valueOf(k)
+  const savedOf = (k: ValueKind) => (saved && levelOf(saved, k)) ?? null
+  const lower = SERVANT_LEVEL_FIELDS.filter((k) => {
+    const value = levelOf(level, k)
     const before = savedOf(k)
     return value !== null && before !== null && value < before
   })
   if (lower.length === 0) return { level, review: null }
-  const candidates = (k: ValueKind) => (lower.includes(k) ? unique([valueOf(k), savedOf(k)]) : [])
+  const candidates = (k: ValueKind) => (lower.includes(k) ? unique([levelOf(level, k), savedOf(k)]) : [])
+  const keep = (k: ValueKind) => (lower.includes(k) ? null : levelOf(level, k))
   return {
-    level: { lv: lower.includes('lv') ? null : level.lv, npLv: lower.includes('npLv') ? null : level.npLv },
+    level: { lv: keep('lv'), npLv: keep('npLv'), fouAtk: keep('fouAtk') },
     review: {
       ...emptyReview(),
       reasons: ['lower-than-saved' as const],
       undecided: lower,
       lvCandidates: candidates('lv'),
       npLvCandidates: candidates('npLv'),
+      fouAtkCandidates: candidates('fouAtk'),
     },
   }
 }
@@ -140,8 +149,10 @@ const combineReviews = (a: Review | null, b: Review | null): Review | null => {
     servantCandidates: [...a.servantCandidates, ...b.servantCandidates],
     lvCandidates: [...a.lvCandidates, ...b.lvCandidates],
     npLvCandidates: [...a.npLvCandidates, ...b.npLvCandidates],
+    fouAtkCandidates: [...a.fouAtkCandidates, ...b.fouAtkCandidates],
     lvRange: a.lvRange ?? b.lvRange,
     npLvRange: a.npLvRange ?? b.npLvRange,
+    fouAtkRange: a.fouAtkRange ?? b.fouAtkRange,
     undecidedSkills: [...a.undecidedSkills, ...b.undecidedSkills],
     skillCandidates: a.skillCandidates.map((c, i) => [...c, ...(b.skillCandidates.at(i) ?? [])]),
   }
@@ -162,9 +173,9 @@ const servantRow = (
     const chosen = strongest(valued)
     // スキル強化の画面の読みは Lv を読まないので、その読みを選んだときだけ、ほかの読みの Lv を使う
     const picked = usableLevel(chosen)
-    const lvs = chosen.reading.screen === 'skill' ? valued.flatMap((e) => usableLevel(e).lv ?? []) : []
+    const lv = picked.lv ?? (chosen.reading.screen === 'skill' ? highest(valued, 'lv') : null)
     const { level, review } = compareWithStored(
-      { ...picked, lv: picked.lv ?? (lvs.length > 0 ? Math.max(...lvs) : null) },
+      { ...picked, lv, fouAtk: highest(valued, 'fouAtk') },
       stored[String(servantId)],
     )
     return { ...base, ...level, review: combineReviews(review, skillCheck.review), crop: chosen.reading.crop }
@@ -177,7 +188,7 @@ const servantRow = (
     const review = combineReviews(combineReviews(failedRow.review, lower.review), skillCheck.review)
     return { ...base, ...lower.level, review, crop: chosen.reading.crop }
   }
-  return { ...base, lv: null, npLv: null, review: skillCheck.review, crop: entries[0].reading.crop }
+  return { ...base, lv: null, npLv: null, fouAtk: null, review: skillCheck.review, crop: entries[0].reading.crop }
 }
 
 type ReviewFace = Extract<FaceMatch, { kind: 'review' }>

@@ -52,11 +52,13 @@ describe('readSortKey', () => {
     [['宝具Lv.', '順'], 'npLv'],
     [['Lv.順', 'X'], 'lv'],
     [['宝具Lv.順', 'V'], 'npLv'],
+    [['ATK強化順'], 'fouAtk'],
+    [['ATK', '強化順'], 'fouAtk'],
   ] as const)('%j を読む', (texts, expected) => {
     expect(readSortKey(texts.map((t, i) => box(t, i * 50)))).toBe(expected)
   })
 
-  it.each([[['レア度順']], [['クラス順']], [['Lv']], [['宝具Lv.']], [['ALv.順']], [[]], [['宝具Lv.順', 'Lv.順']]])(
+  it.each([[['ATK順']], [['HP強化順']], [['強化順']], [['レア度順']], [['クラス順']], [['Lv']], [['宝具Lv.']], [['ALv.順']], [[]], [['宝具Lv.順', 'Lv.順']]])(
     'どちらでもない %j は読めない',
     (texts) => {
       expect(readSortKey(texts.map((t, i) => box(t, i * 50)))).toBeNull()

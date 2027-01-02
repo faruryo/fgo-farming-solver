@@ -129,4 +129,35 @@ describe('summarizeRoster', () => {
       expect(row?.review?.reasons).toEqual(['sort-order'])
     })
   })
+
+  describe('「ATK強化順」の画像', () => {
+    const fou = (servant: number, value: number): CardSpec => ({ servant, lv: [90, 90], fou: [value, 3000] })
+    const sort = { key: 'fouAtk', order: 'desc', owned: 300, screen: 'fou' } as const
+
+    it('宝具Lv.順の画像と合わせる: 宝具Lv とフォウくんの値を1つの行にまとめる', () => {
+      const enhance = image(0, [[np(1, 5), np(2, 3)]], { key: 'npLv', order: 'desc', owned: 2 })
+      const rows = summarizeRoster([enhance, image(1, [[fou(2, 2000), fou(1, 1000)]], sort)], ctx).rows
+      expect(rows.map((r) => [r.servantId, r.lv, r.npLv, r.fouAtk, r.review])).toEqual([
+        [1, 80, 5, 1000, null],
+        [2, 80, 3, 2000, null],
+      ])
+    })
+
+    it('同じサーヴァントを2枚持つ: 高いほうの値を取り込む', () => {
+      const rows = summarizeRoster([image(0, [[fou(1, 2000), { servant: 1, lv: [1, 50], fou: [0, 3000] }]], sort)], ctx).rows
+      expect(rows).toMatchObject([{ servantId: 1, lv: 90, fouAtk: 2000, review: null }])
+    })
+
+    it('多く使った騎までしか撮らなくても、撮り漏れを知らせない', () => {
+      expect(summarizeRoster([image(0, [[fou(1, 2000)]], sort)], ctx).shortfall).toBeNull()
+    })
+
+    it('並び順に合わない値と、保存値より低い値は「要確認」にする', () => {
+      const images = [image(0, [[fou(1, 2000), fou(2, 200), fou(3, 2000), fou(4, 2000)]], sort)]
+      const row = summarizeRoster(images, ctx).rows.find((r) => r.servantId === 2)
+      expect(row).toMatchObject({ fouAtk: null, review: { reasons: ['sort-order'], undecided: ['fouAtk'], fouAtkCandidates: [200, 2000] } })
+      const [lower] = summarizeRoster(images, { ...ctx, stored: { '1': { fouAtk: 3000 } } }).rows
+      expect(lower).toMatchObject({ fouAtk: null, review: { reasons: ['lower-than-saved'], fouAtkCandidates: [2000, 3000] } })
+    })
+  })
 })

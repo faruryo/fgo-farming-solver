@@ -3,6 +3,7 @@
 export type { OcrBox } from '../possession-import/types'
 export type { Rect } from '../shop-screenshot-import/types'
 import type { Rect } from '../shop-screenshot-import/types'
+import type { ServantLevelField } from '../servant-levels'
 
 /** 照合用の顔のアイコンの1枚（配る形。16×16 の RGBA を base64 にしたもの） */
 export type FaceIconEntry = { servantId: number; url: string; pixels: string }
@@ -20,8 +21,8 @@ export type FaceIconData = {
 /** 照合の候補の1枚（縮めた画素。比べない升目は透明にしてある） */
 export type FaceCandidate = { servantId: number; pixels: Uint8ClampedArray }
 
-/** 読んだ選択画面（enhance: サーヴァント強化、skill: サーヴァントスキル強化） */
-export type RosterScreen = 'enhance' | 'skill'
+/** 読んだ選択画面（enhance: サーヴァント強化、fou: サーヴァント強化を「ATK強化順」で出した画面、skill: サーヴァントスキル強化） */
+export type RosterScreen = 'enhance' | 'fou' | 'skill'
 
 /** 見出しの枠から決めた格子の横の位置と大きさ */
 export type RosterGrid = {
@@ -32,7 +33,7 @@ export type RosterGrid = {
   unit: number
   /** 顔の正方形の一辺 */
   side: number
-  /** 7つの列の顔の正方形の左端 */
+  /** 列ごとの顔の正方形の左端 */
   columnXs: number[]
 }
 
@@ -48,10 +49,15 @@ export type ValueRead = { current: number; max: number }
 /** 値の範囲で値を決めなかった読み */
 export type ValueFailure = { kind: 'lv' | 'npLv'; current: number; max: number }
 
+/** 検査と確かめの画面で扱う値の種類 */
+export type ValueKind = ServantLevelField
+
 /** 1つのカードの文字の帯の読み（上と下の帯を合わせたもの） */
 export type CardValues = {
   lv: ValueRead | null
   npLv: ValueRead | null
+  /** 「ATK強化順」のカードの上の「2,000/3,000」。読めないか範囲の外なら null */
+  fouAtk: ValueRead | null
   /** スキル強化の画面のカードの下の「数字/数字/数字」（スキル1〜3の Lv）。読めないか範囲の外なら null */
   skills: SkillLevels | null
   failures: ValueFailure[]
@@ -75,7 +81,7 @@ export type CardReading = {
   crop: string | null
 }
 
-export type SortKey = 'npLv' | 'lv'
+export type SortKey = ServantLevelField
 export type SortOrder = 'desc' | 'asc'
 
 /** 1枚の画像の読み */
@@ -115,6 +121,7 @@ export type RosterRow = {
   /** 取り込む値。「要確認」で空にした欄と、読めなかった種類は null */
   lv: number | null
   npLv: number | null
+  fouAtk: number | null
   /**
    * スキル強化の画面から読んだスキル1〜3の Lv。読めなかった行は null。
    * 育成計算機のスキルの今の値より低かったスキルの欄は、利用者が決めるまで空（null）にする
@@ -124,13 +131,15 @@ export type RosterRow = {
   review: {
     reasons: ReviewReason[]
     /** 検査に通らなかったか保存値より低かったので空にした欄（利用者が決めるまで取り込まない） */
-    undecided: ('lv' | 'npLv')[]
+    undecided: ValueKind[]
     /** 顔が「要確認」のときの近いサーヴァント（近い順） */
     servantCandidates: number[]
     lvCandidates: number[]
     npLvCandidates: number[]
+    fouAtkCandidates: number[]
     lvRange: ValueRange | null
     npLvRange: ValueRange | null
+    fouAtkRange: ValueRange | null
     /** 育成計算機のスキルの今の値より低いので空にしたスキルの欄（0 始まり。利用者が決めるまで取り込まない） */
     undecidedSkills: number[]
     /** スキルごとの候補（空にしたスキルだけ、読んだ値と今の値） */
@@ -151,7 +160,7 @@ export type RosterImportResult =
       imageCount: number
       /** 読めなかった画像の名前 */
       unreadableImages: string[]
-      /** 6列・5列の表示の画像の列数と名前（読み取らない） */
+      /** 列の多さで読み取らなかった画像の列数と名前（WIDE_COLUMN_LAYOUTS の readable に無い画面） */
       wideColumnImages: { columns: number; name: string }[]
       /** 並びの項目か向きを読めなかった画像の数 */
       unsortedImageCount: number

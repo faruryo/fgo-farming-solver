@@ -56,9 +56,10 @@ export const summarizeRoster = (
   for (const { key, order, images: groupImages } of groups) {
     const rows = stitchImages(groupImages, keyValueOf(key, valueChecks), order)
     checks = withSortChecks(checks, checkSortOrder(rows, key, order, valueChecks), key)
-    readCount = Math.max(readCount, countCards(rows))
+    if (key !== 'fouAtk') readCount = Math.max(readCount, countCards(rows))
   }
-  const sortedOwned = groups.flatMap((g) => g.images.map((image) => image.ownedCount))
+  // 「ATK強化順」はフォウくんを多く使った騎までしか撮らないので、撮り漏れの検査に入れない
+  const sortedOwned = groups.filter((g) => g.key !== 'fouAtk').flatMap((g) => g.images.map((image) => image.ownedCount))
   return {
     rows: mergeRoster(readings, checks, ctx.stored, ctx.storedSkills),
     unsortedImageCount: images.filter((image) => image.sortKey === null || image.sortOrder === null).length,

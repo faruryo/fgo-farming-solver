@@ -10,6 +10,18 @@ import type { CardValues, OcrBox, RosterScreen, SkillLevels, ValueFailure, Value
 /** 宝具Lv の上限 */
 const NP_LV_CAP = 5
 
+/** 「2,000/3,000」の形。桁の区切りは「.」とも読まれる。頭が欠けた「,000/3,000」を 0 と読まない */
+const FOU_ATK_FORM = /(?<![\d,.，．])(0|[1-9]\d{0,2}|[1-3][,.，．]?\d{3})[/／]([1-3])[,.，．]?000(?!\d)/
+
+/** 「ATK強化順」のカードの上の帯から、フォウくんで上げた攻撃力を読む。形が無いか上限を超えれば null */
+export const readFouAtk = (boxes: readonly OcrBox[]): ValueRead | null => {
+  const match = FOU_ATK_FORM.exec(joinBoxes(boxes).text.replace(/\s+/g, ''))
+  if (!match) return null
+  const current = Number(match[1].replace(/\D/g, ''))
+  const max = Number(match[2]) * 1000
+  return current <= max ? { current, max } : null
+}
+
 /** Lv の上限になりうる数か（20 から 90 までの 5 刻みと、92 から 120 までの 2 刻み） */
 export const isPossibleLvCap = (max: number): boolean =>
   Number.isInteger(max) &&
@@ -128,6 +140,7 @@ export const readSkillLevels = (boxes: readonly OcrBox[]): SkillLevels | null =>
 /**
  * カードの上と下の帯の読みから Lv と宝具Lv を決める。
  * スキル強化の画面（screen が skill）では、下の帯はスキルLv だけを読み、Lv は読まない。
+ * 「ATK強化順」の画面（fou）では、上の帯はフォウくんの値だけを読む。
  * 「数字/数字」の形が読めた帯は、必ず値（`lv` か `npLv`）か、値を決めなかった読み（`failures`）のどちらかになる。
  * 同じ種類の値が両方の帯から読めたときは、確からしいほうを使う。
  */
@@ -137,7 +150,8 @@ export const readCardValues = (
   screen: RosterScreen = 'enhance',
 ): CardValues => {
   const skill = screen === 'skill'
-  const bands = [readBand(top), skill ? null : readBand(bottom)].filter((b) => b !== null)
+  const fou = screen === 'fou'
+  const bands = [fou ? null : readBand(top), skill ? null : readBand(bottom)].filter((b) => b !== null)
   const best = (kind: 'lv' | 'npLv'): ValueRead | null =>
     bands.reduce<{ read: ValueRead; confidence: number } | null>(
       (acc, b) => (b.kind === kind && (!acc || b.confidence > acc.confidence) ? b : acc),
@@ -146,6 +160,7 @@ export const readCardValues = (
   return {
     lv: best('lv'),
     npLv: best('npLv'),
+    fouAtk: fou ? readFouAtk(top) : null,
     skills: skill ? readSkillLevels(bottom) : null,
     failures: bands.flatMap((b) => (b.kind === 'failure' ? [b.failure] : [])),
   }

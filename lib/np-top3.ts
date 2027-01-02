@@ -3,7 +3,7 @@
  * 役割と相手のクラスごとに、手持ちの中だけで威力を比べる。画面に出す値ではなく、比べるための目安。
  */
 import type { Holdings } from './lucky-bag'
-import { SERVANT_NP_LV_MAX, type ServantLevels } from './servant-levels'
+import { SERVANT_NP_LV_MAX, type ServantLevel, type ServantLevels } from './servant-levels'
 import { ENEMY_CLASSES, type EnemyClass, type ServantNp, type ServantNpData } from './servant-np/types'
 
 /** finalAll: 最終・全体 / finalOne: 最終・単体 / mid: 道中担当 */
@@ -102,10 +102,11 @@ const atNpLv = (values: readonly number[], npLv: number): number => values.at(np
 /** 上限 Lv に届いていなければ、上限 Lv まで育てたときの攻撃力で比べる */
 const LV_CAPS = new Map([[5, 90], [4, 80], [3, 70], [2, 65], [1, 60], [0, 65]])
 export const servantLvCap = (rarity: number): number => LV_CAPS.get(rarity) ?? 90
-/** フォウくんで上げた攻撃力。1騎ずつの値を持っていないので、全員が +1000 とみなす */
+/** フォウくんで上げた攻撃力が未入力の騎（未所持を含む）は、+1000 とみなす */
 export const FOU_ATK = 1000
-const atkAt = (servant: ServantNp, lv: number | undefined): number =>
-  (servant.atk.at(Math.min(Math.max((lv ?? 0) - servantLvCap(servant.rarity), 0), servant.atk.length - 1)) ?? 0) + FOU_ATK
+const atkAt = (servant: ServantNp, level: ServantLevel | undefined): number =>
+  (servant.atk.at(Math.min(Math.max((level?.lv ?? 0) - servantLvCap(servant.rarity), 0), servant.atk.length - 1)) ?? 0) +
+  (level?.fouAtk ?? FOU_ATK)
 
 const roleRate = (servant: ServantNp, npLv: number, role: NpRole): number => {
   if (role === 'mid' && !isMidRole(servant)) return 0
@@ -159,11 +160,11 @@ const createRankTable = (
   affinity: AffinityTable,
   levels: ServantLevels,
 ) => {
-  const lvs = new Map(Object.entries(levels).map(([id, level]) => [Number(id), level.lv]))
+  const byId = new Map(Object.entries(levels).map(([id, level]) => [Number(id), level]))
   const power = ({ id, servant, npLv: held }: NpMember, npLv: number, role: NpRole, enemy: NpEnemy, target?: string): number =>
     roleRate(servant, npLv, role) *
-    // 未所持の騎に Lv が残っていても、引いた直後は上限 Lv で比べる
-    atkAt(servant, held === 0 ? undefined : lvs.get(id)) *
+    // 未所持の騎に値が残っていても、引いた直後は上限 Lv・フォウくん +1000 で比べる
+    atkAt(servant, held === 0 ? undefined : byId.get(id)) *
     enemyRate(affinity, servant, npLv, enemy) *
     specialRate(servant, npLv, target)
 

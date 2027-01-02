@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { RgbaImage } from '../shop-screenshot-import/icon-match'
 import { FACE_MATCH, ROSTER_LAYOUT } from './constants'
 import { faceCandidates, matchFace } from './face-match'
-import { faceRect, gridFromHeading, gridTopY, wideColumnGrid } from './grid'
+import { faceRect, gridFromHeading, gridTopY, readRosterGrid, wideColumnGrid } from './grid'
 import { findRowTops, locateRoster, scanFaceTops } from './row-search'
 import type { FaceIconData, OcrBox, RosterGrid } from './types'
 
@@ -43,7 +43,7 @@ const iconData = (icons: readonly { servantId: number; pixels: Uint8ClampedArray
 })
 const IDS = new Set(ICONS.map((i) => i.servantId))
 const CANDIDATES = faceCandidates(iconData(ICONS), IDS)
-const SCREENS = { enhance: CANDIDATES, skill: faceCandidates(iconData(ICONS), IDS, 'skill') }
+const SCREENS = { enhance: CANDIDATES, fou: faceCandidates(iconData(ICONS), IDS, 'fou'), skill: faceCandidates(iconData(ICONS), IDS, 'skill') }
 
 const blank = (height: number): RgbaImage => {
   const data = new Uint8ClampedArray(WIDTH * height * 4)
@@ -127,7 +127,7 @@ describe('findRowTops', () => {
     const rowTops = findRowTops(image, GRID, CANDIDATES)
     expect(rowTops).toEqual(tops)
     const matched = rowTops.flatMap((top) =>
-      GRID.columnXs.map((x) => matchFace(image, faceRect(GRID, x, top), CANDIDATES)),
+      GRID.columnXs.map((x) => matchFace(image, faceRect(GRID, x, top), CANDIDATES).face),
     )
     expect(matched.map((m) => (m.kind === 'matched' ? m.servantId : null))).toEqual(
       Array.from({ length: 21 }, (_, i) => i + 1),
@@ -212,14 +212,13 @@ describe('findRowTops', () => {
 
 describe('locateRoster', () => {
   it('段が1つも無い画像は読めなかった画像になる', () => {
-    expect(locateRoster([HEADING], blank(360), SCREENS)).toEqual({ kind: 'unreadable' })
+    expect(locateRoster(GRID, blank(360), SCREENS)).toEqual({ kind: 'unreadable' })
   })
 
-  it('見出しの無い画像は、段があっても読めなかった画像になる', () => {
+  it('段のある画像は located になる', () => {
     const image = blank(360)
     pasteRow(image, scanTop(0), 1)
-    expect(locateRoster([], image, SCREENS)).toEqual({ kind: 'unreadable' })
-    expect(locateRoster([HEADING], image, SCREENS)).toMatchObject({ kind: 'located', rowTops: [scanTop(0)] })
+    expect(locateRoster(GRID, image, SCREENS)).toMatchObject({ kind: 'located', rowTops: [scanTop(0)] })
   })
 })
 
@@ -232,6 +231,12 @@ describe('locateRoster（サーヴァントスキル強化の画面）', () => {
     { text: '強化には各種素材アイテムが必要です', confidence: 1, x: 70, y: SKILL_Y + GAP, width: 300, height: 15 },
   ]
   const SKILL_GRID: RosterGrid = gridFromHeading(HEADING, 'skill')
+  /** 見出しの2行から読んだ格子 */
+  const skillGrid = (): RosterGrid => {
+    const grid = readRosterGrid(SKILL_BOXES)
+    if (grid === 'unreadable') throw new Error('見出しが読めません')
+    return grid
+  }
   const FIVE = wideColumnGrid(SKILL_GRID, { columns: 5, scale: 1.41 })
   const fiveTop = (k: number) => scanFaceTops(FIVE, 10_000).at(k) ?? NaN
   const SIX = wideColumnGrid(SKILL_GRID, { columns: 6, scale: 1.17 })
@@ -249,7 +254,7 @@ describe('locateRoster（サーヴァントスキル強化の画面）', () => {
     const image = blank(360)
     const top = scanTop(12)
     pasteGridRow(image, SKILL_GRID, top)
-    const located = locateRoster(SKILL_BOXES, image, SCREENS)
+    const located = locateRoster(skillGrid(), image, SCREENS)
     expect(located).toMatchObject({ kind: 'located', rowTops: [top] })
     expect(located.kind === 'located' && located.grid.screen).toBe('skill')
   })
@@ -258,28 +263,32 @@ describe('locateRoster（サーヴァントスキル強化の画面）', () => {
     const image = blank(520)
     pasteGridRow(image, FIVE, fiveTop(12))
     pasteGridRow(image, FIVE, fiveTop(12 + Math.round(ROW_STEPS * 1.41)))
-    expect(locateRoster(SKILL_BOXES, image, SCREENS)).toEqual({ kind: 'wide-columns', columns: 5 })
+    expect(locateRoster(skillGrid(), image, SCREENS)).toEqual({ kind: 'wide-columns', columns: 5 })
   })
 
   it('6列の表示: 6列の格子で顔が当たるなら6列の表示（読み取らない）', () => {
     const image = blank(440)
     pasteGridRow(image, SIX, sixTop(12))
     pasteGridRow(image, SIX, sixTop(12 + Math.round(ROW_STEPS * 1.17)))
-    expect(locateRoster(SKILL_BOXES, image, SCREENS)).toEqual({ kind: 'wide-columns', columns: 6 })
+    expect(locateRoster(skillGrid(), image, SCREENS)).toEqual({ kind: 'wide-columns', columns: 6 })
   })
 
-  it('サーヴァント強化の画面でも、5列・6列の格子で顔が当たるならその列数の表示', () => {
+  it('サーヴァント強化の画面: 6列の表示は6列の格子で読み、5列の表示は読み取らない', () => {
     const five = wideColumnGrid(gridFromHeading(HEADING), { columns: 5, scale: 1.41 })
     const six = wideColumnGrid(gridFromHeading(HEADING), { columns: 6, scale: 1.17 })
     const fiveImage = blank(520)
     pasteGridRow(fiveImage, five, scanFaceTops(five, 10_000).at(12) ?? NaN)
-    expect(locateRoster([HEADING], fiveImage, SCREENS)).toEqual({ kind: 'wide-columns', columns: 5 })
+    expect(locateRoster(GRID, fiveImage, SCREENS)).toEqual({ kind: 'wide-columns', columns: 5 })
     const sixImage = blank(440)
-    pasteGridRow(sixImage, six, scanFaceTops(six, 10_000).at(12) ?? NaN)
-    expect(locateRoster([HEADING], sixImage, SCREENS)).toEqual({ kind: 'wide-columns', columns: 6 })
+    const sixTopY = scanFaceTops(six, 10_000).at(12) ?? NaN
+    pasteGridRow(sixImage, six, sixTopY)
+    expect(locateRoster(GRID, sixImage, SCREENS)).toEqual({ kind: 'located', grid: six, rowTops: [sixTopY] })
+    const fouImage = blank(440)
+    pasteGridRow(fouImage, six, sixTopY)
+    expect(locateRoster({ ...GRID, screen: 'fou' }, fouImage, SCREENS)).toMatchObject({ kind: 'located', grid: { screen: 'fou' } })
   })
 
   it('スキル強化の画面で顔がどこにも当たらない画像は読めなかった画像になる', () => {
-    expect(locateRoster(SKILL_BOXES, blank(360), SCREENS)).toEqual({ kind: 'unreadable' })
+    expect(locateRoster(skillGrid(), blank(360), SCREENS)).toEqual({ kind: 'unreadable' })
   })
 })

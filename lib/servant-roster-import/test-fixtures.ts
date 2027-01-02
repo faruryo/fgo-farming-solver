@@ -19,6 +19,7 @@ export type CardSpec = {
   servant: number | null
   lv?: [number, number]
   np?: [number, number]
+  fou?: [number, number]
   skills?: SkillLevels
   failures?: ValueFailure[]
   nearest?: number[]
@@ -34,6 +35,7 @@ export const face = (servant: number | null, nearest: number[] = []): FaceMatch 
 export const values = (spec: Omit<CardSpec, 'servant'>): CardValues => ({
   lv: spec.lv ? { current: spec.lv[0], max: spec.lv[1] } : null,
   npLv: spec.np ? { current: spec.np[0], max: spec.np[1] } : null,
+  fouAtk: spec.fou ? { current: spec.fou[0], max: spec.fou[1] } : null,
   skills: spec.skills ?? null,
   failures: spec.failures ?? [],
 })

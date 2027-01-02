@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { OcrBox } from './types'
-import { isPossibleLvCap, readCardValues, readSkillLevels } from './values'
+import { isPossibleLvCap, readCardValues, readFouAtk, readSkillLevels } from './values'
 
 let nextX = 0
 const box = (text: string, confidence = 0.95): OcrBox => {
@@ -18,7 +18,7 @@ describe('readCardValues', () => {
     // 「Lv.」の「.」を 5 と読んだとき（宝具Lv は1桁なので「/」のすぐ左の1文字だけを使う）
     ['宝具Lv51/5', 1, 5],
   ])('上の帯の %s を宝具Lv にする', (text, current, max) => {
-    expect(readCardValues(band(text), [])).toEqual({ lv: null, npLv: { current, max }, skills: null, failures: [] })
+    expect(readCardValues(band(text), [])).toEqual({ lv: null, npLv: { current, max }, fouAtk: null, skills: null, failures: [] })
   })
 
   it.each([
@@ -40,13 +40,14 @@ describe('readCardValues', () => {
     ['Lv.60/60', 60, 60],
     ['Lv.65/65', 65, 65],
   ])('%s を Lv にする', (text, current, max) => {
-    expect(readCardValues(band(text), [])).toEqual({ lv: { current, max }, npLv: null, skills: null, failures: [] })
+    expect(readCardValues(band(text), [])).toEqual({ lv: { current, max }, npLv: null, fouAtk: null, skills: null, failures: [] })
   })
 
   it('宝具Lv.順の画像: 上の「宝具Lv.5/5」と下の「Lv. 80/80」から両方を読む', () => {
     expect(readCardValues(band('宝具Lv.5/5'), band('Lv. 80/80'))).toEqual({
       lv: { current: 80, max: 80 },
       npLv: { current: 5, max: 5 },
+      fouAtk: null,
       skills: null,
       failures: [],
     })
@@ -56,13 +57,14 @@ describe('readCardValues', () => {
     expect(readCardValues(band('宝具Lv.1/5'), band('Lv. 1/50'))).toEqual({
       lv: { current: 1, max: 50 },
       npLv: { current: 1, max: 5 },
+      fouAtk: null,
       skills: null,
       failures: [],
     })
   })
 
   it('Lv.順の画像: 下の帯に値の文字が無ければ宝具Lv は無い', () => {
-    expect(readCardValues(band('Lv. 116/118'), [])).toEqual({ lv: { current: 116, max: 118 }, npLv: null, skills: null, failures: [] })
+    expect(readCardValues(band('Lv. 116/118'), [])).toEqual({ lv: { current: 116, max: 118 }, npLv: null, fouAtk: null, skills: null, failures: [] })
   })
 
   it.each([
@@ -73,7 +75,7 @@ describe('readCardValues', () => {
   ] as [string | [string, number], string | [string, number]][])(
     '余計な枠（%s, %s）が付いても Lv 80 を読む',
     (a, b) => {
-      expect(readCardValues([], band(a, b))).toEqual({ lv: { current: 80, max: 80 }, npLv: null, skills: null, failures: [] })
+      expect(readCardValues([], band(a, b))).toEqual({ lv: { current: 80, max: 80 }, npLv: null, fouAtk: null, skills: null, failures: [] })
     },
   )
 
@@ -94,6 +96,7 @@ describe('readCardValues', () => {
     expect(readCardValues(band('Lv.5/5'), [])).toEqual({
       lv: null,
       npLv: null,
+      fouAtk: null,
       skills: null,
       failures: [{ kind: 'npLv', current: 5, max: 5 }],
     })
@@ -118,22 +121,23 @@ describe('readCardValues', () => {
     // 1桁目だけを使うのは「.」を 5 と読んだ 50〜59 のときだけ
     ['宝具Lv.13/5', 'npLv', 13, 5],
   ])('%s は値を決めず、通らなかった読みにする', (text, kind, current, max) => {
-    expect(readCardValues(band(text), [])).toEqual({ lv: null, npLv: null, skills: null, failures: [{ kind, current, max }] })
+    expect(readCardValues(band(text), [])).toEqual({ lv: null, npLv: null, fouAtk: null, skills: null, failures: [{ kind, current, max }] })
   })
 
   it('「Lv.70170」は Lv の無い読みになり、別の値を入れない', () => {
     expect(readCardValues(band('宝具Lv.5/5'), band('Lv.70170'))).toEqual({
       lv: null,
       npLv: { current: 5, max: 5 },
+      fouAtk: null,
       skills: null,
       failures: [],
     })
   })
 
   it('値でない文字だけなら何も返さない', () => {
-    expect(readCardValues([], band('X', 'XX'))).toEqual({ lv: null, npLv: null, skills: null, failures: [] })
-    expect(readCardValues(band('做', '多'), band('un'))).toEqual({ lv: null, npLv: null, skills: null, failures: [] })
-    expect(readCardValues([], [])).toEqual({ lv: null, npLv: null, skills: null, failures: [] })
+    expect(readCardValues([], band('X', 'XX'))).toEqual({ lv: null, npLv: null, fouAtk: null, skills: null, failures: [] })
+    expect(readCardValues(band('做', '多'), band('un'))).toEqual({ lv: null, npLv: null, fouAtk: null, skills: null, failures: [] })
+    expect(readCardValues([], [])).toEqual({ lv: null, npLv: null, fouAtk: null, skills: null, failures: [] })
   })
 
   it('全角の「／」も区切りとして読む', () => {
@@ -190,6 +194,7 @@ describe('readCardValues（サーヴァントスキル強化の画面）', () =>
     expect(readCardValues(band('宝具Lv.3/5'), band('9/10/9'), 'skill')).toEqual({
       lv: null,
       npLv: { current: 3, max: 5 },
+      fouAtk: null,
       skills: [9, 10, 9],
       failures: [],
     })
@@ -199,6 +204,7 @@ describe('readCardValues（サーヴァントスキル強化の画面）', () =>
     expect(readCardValues(band('宝具Lv.5/5'), band('Lv. 80/80'), 'skill')).toEqual({
       lv: null,
       npLv: { current: 5, max: 5 },
+      fouAtk: null,
       skills: null,
       failures: [],
     })
@@ -209,6 +215,7 @@ describe('readCardValues（サーヴァントスキル強化の画面）', () =>
     expect(readCardValues(band('宝具Lv.0/5'), band('9/10/9'), 'skill')).toEqual({
       lv: null,
       npLv: null,
+      fouAtk: null,
       skills: [9, 10, 9],
       failures: [{ kind: 'npLv', current: 0, max: 5 }],
     })
@@ -216,5 +223,39 @@ describe('readCardValues（サーヴァントスキル強化の画面）', () =>
 
   it('サーヴァント強化の画面では、下の帯にスキルLv の形があってもスキルLv は読まない', () => {
     expect(readCardValues(band('宝具Lv.3/5'), band('9/10/9')).skills).toBeNull()
+  })
+})
+
+describe('readCardValues（「ATK強化順」の画面）', () => {
+  it('上の帯の「2,000/3,000」をフォウくんの値、下の帯を Lv として読む', () => {
+    expect(readCardValues([box('2,000/3,000')], [box('Lv. 120/120')], 'fou')).toEqual({
+      lv: { current: 120, max: 120 },
+      npLv: null,
+      fouAtk: { current: 2000, max: 3000 },
+      skills: null,
+      failures: [],
+    })
+  })
+
+  it.each([
+    [['0/3,000'], 0, 3000],
+    [['990/1,000'], 990, 1000],
+    [['>1,500/3,000'], 1500, 3000],
+    [['2.000/3.000'], 2000, 3000],
+    [['2000／3000'], 2000, 3000],
+    [['T', '3,000', '/3,000'], 3000, 3000],
+  ] as const)('%j を読む', (texts, current, max) => {
+    expect(readFouAtk(texts.map((t, i) => ({ ...box(t), x: i * 50 })))).toEqual({ current, max })
+  })
+
+  it.each([['頭の数字が欠けた読み', ',000/3,000'], ['桁が余る読み', '12,000/3,000'], ['上限を超える読み', '3,000/2,000'], ['区切りの無い読み', '2,0003,000'], ['攻撃力', 'ATK 19,334'], ['文字なし', '']])(
+    '%s は値にしない',
+    (_, text) => {
+      expect(readFouAtk([box(text)])).toBeNull()
+    },
+  )
+
+  it('ほかの画面の上の帯からはフォウくんの値を読まない', () => {
+    expect(readCardValues([box('2,000/3,000')], [], 'enhance').fouAtk).toBeNull()
   })
 })

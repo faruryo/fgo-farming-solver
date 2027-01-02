@@ -8,8 +8,8 @@ import { recognizeWithBoxes } from '../possession-import/ocr-engine'
 import type { ServantLevels } from '../servant-levels'
 import { canvasPixels } from '../shop-screenshot-import/icon-pixels'
 import { BAND_SCALE, CARD_CROP_WIDTH } from './constants'
-import { faceCandidates, faceCrops, matchFaceCrops, type FaceCrop, type ScreenCandidates } from './face-match'
-import { cardBandRects, cardRect, clipRect, faceRect } from './grid'
+import { faceCandidates, matchFace, type FaceCrop, type ScreenCandidates } from './face-match'
+import { cardBandRects, cardRect, clipRect, faceRect, readRosterGrid } from './grid'
 import { headerRects, readOwnedCount, readSortKey, readSortOrder } from './header'
 import { classifyCardPosition } from './positions'
 import { locateRoster } from './row-search'
@@ -120,7 +120,7 @@ const cardCropUrl = (source: HTMLCanvasElement, rect: Rect): string | null => {
 
 /**
  * 1枚の画像を読む。見出しが無いか段が1つも見つからない画像（画像として読めないファイルを含む）は null、
- * 6列・5列の表示はその列数
+ * 列の数で読み取らない画像はその列数
  */
 const readImage = async (
   file: File,
@@ -144,7 +144,13 @@ const readImage = async (
     const boxes = await recognizeWithBoxes(canvas)
     // 画素の配列は画像ごとに1回だけ読み、この画像を読み終えたら手放す
     const pixels = canvasPixels(canvas)
-    const located = locateRoster(boxes, pixels, screens)
+    const base = readRosterGrid(boxes)
+    if (base === 'unreadable') return null
+    const header = headerRects(base.heading)
+    const sortKey = readSortKey(await recognizeRect(canvas, header.sortKey, 1))
+    // 「ATK強化順」は顔に文字が重なり、上の帯の値も違うので、並びを先に読んで画面の種類を決める
+    const screen = base.screen === 'enhance' && sortKey === 'fouAtk' ? 'fou' : base.screen
+    const located = locateRoster({ ...base, screen }, pixels, screens)
     if (located.kind === 'wide-columns') return { wideColumns: located.columns }
     if (located.kind === 'unreadable') return null
     const { grid, rowTops } = located
@@ -154,8 +160,7 @@ const readImage = async (
       const cards: CardReading[] = []
       for (const [column, x] of grid.columnXs.entries()) {
         const square = faceRect(grid, x, top)
-        const crops = faceCrops(pixels, square)
-        const face = matchFaceCrops(crops, square, candidates, grid.screen)
+        const { face, crops } = matchFace(pixels, square, candidates, grid.screen)
         const bands = cardBandRects(square, grid.unit, grid.screen)
         const topBoxes = await recognizeRect(canvas, bands.top, BAND_SCALE)
         const bottomBoxes = await recognizeRect(canvas, bands.bottom, BAND_SCALE)
@@ -167,13 +172,12 @@ const readImage = async (
       }
       rows.push(cards)
     }
-    const header = headerRects(grid.heading)
     return {
       imageIndex,
       name: file.name,
       screen: grid.screen,
       ownedCount: readOwnedCount(await recognizeRect(canvas, header.owned, 1)),
-      sortKey: readSortKey(await recognizeRect(canvas, header.sortKey, 1)),
+      sortKey,
       sortOrder: readSortOrder(await recognizeRect(canvas, header.sortOrder, 1)),
       rows,
     }
@@ -195,8 +199,8 @@ export const analyzeRosterScreenshots = async (
   const data = await fetchFaceIcons()
   const ids = new Set(servants.map((s) => s.id))
   const screens: ScreenCandidates = data
-    ? { enhance: faceCandidates(data, ids), skill: faceCandidates(data, ids, 'skill') }
-    : { enhance: [], skill: [] }
+    ? { enhance: faceCandidates(data, ids), fou: faceCandidates(data, ids, 'fou'), skill: faceCandidates(data, ids, 'skill') }
+    : { enhance: [], fou: [], skill: [] }
   if (screens.enhance.length === 0) return { kind: 'icons-unavailable' }
 
   const images: ImageReading[] = []

@@ -44,10 +44,12 @@ const classifySortKey = (text: string): SortKey | null => {
   const plain = text.replace(/[\s\p{P}\p{S}]/gu, '')
   if (plain.includes('順') && /[宝具]/.test(plain)) return 'npLv'
   if (plain.toLowerCase() === 'lv順') return 'lv'
+  // 「HP強化順」の値は攻撃力ではないので、ATK が読めたときだけ
+  if (/ATK強化順$/i.test(plain)) return 'fouAtk'
   return null
 }
 
-/** 並びの項目（宝具Lv.順・Lv.順）。どちらでもなければ null */
+/** 並びの項目（宝具Lv.順・Lv.順・ATK強化順）。どれでもなければ null */
 export const readSortKey = (boxes: readonly OcrBox[]): SortKey | null => single(textsOf(boxes).map(classifySortKey))
 
 const classifySortOrder = (text: string): SortOrder | null => {

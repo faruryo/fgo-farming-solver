@@ -38,8 +38,20 @@ const FileDropZone: React.FC<{ onAdd: (files: FileList | File[]) => void }> = ({
       <p>{t('roster-import-guide-lv-sort', '「Lv.順」の画像も読めますが、その画像からは Lv だけを取り込みます。')}</p>
       <p>
         {t(
+          'roster-import-guide-fou',
+          '「ATK強化順」の画像からは、フォウくんで上げた攻撃力と Lv を取り込みます。福袋と召喚のおすすめで、手持ちの強さを比べるときに使います。取り込んでいない騎は +1000 とみなすので、1000 を超える騎まで撮れば足ります。',
+        )}
+      </p>
+      <p>
+        {t(
           'roster-import-guide-skill',
-          '「サーヴァントスキル強化」でサーヴァントを選ぶ画面は、7列の表示で同じように撮ってください。宝具Lv とスキルLv を読み取り、スキルLv は育成計算機のスキルの「今」に入れます。どちらの画面も、6列・5列の表示は読み取れません。',
+          '「サーヴァントスキル強化」でサーヴァントを選ぶ画面は、7列の表示で同じように撮ってください。宝具Lv とスキルLv を読み取り、スキルLv は育成計算機のスキルの「今」に入れます。',
+        )}
+      </p>
+      <p>
+        {t(
+          'roster-import-guide-columns',
+          '「サーヴァント強化」は7列か6列、「サーヴァントスキル強化」は7列の表示だけ読み取れます。',
         )}
       </p>
       <label className="self-center">
@@ -231,7 +243,7 @@ const RosterImportDialog: React.FC<ImportProps & { open: boolean; onOpenChange: 
           <DialogDescription>
             {t(
               'roster-import-description',
-              'サーヴァント強化・サーヴァントスキル強化の選択画面のスクリーンショットから、所持サーヴァントと Lv・宝具Lv・スキルLv を読み取ります。画像はブラウザの中で読み取り、外へは送りません。',
+              'サーヴァント強化・サーヴァントスキル強化の選択画面のスクリーンショットから、所持サーヴァントと Lv・宝具Lv・スキルLv・フォウくんで上げた攻撃力を読み取ります。画像はブラウザの中で読み取り、外へは送りません。',
             )}
           </DialogDescription>
         </DialogHeader>
