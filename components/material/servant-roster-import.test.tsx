@@ -81,6 +81,7 @@ const done = (rows: RosterRow[], overrides: Partial<Extract<RosterImportResult, 
   imageCount: 1,
   unreadableImages: [],
   wideColumnImages: [],
+  hpSortImages: [],
   unsortedImageCount: 0,
   shortfall: null,
   rows,
@@ -246,6 +247,14 @@ describe('取り込む前の確かめ', () => {
     expect(notice).toHaveStyle({ color: 'var(--red)' })
     expect(screen.getByText('6列の表示は読み取れません。7列の表示で撮ってください: IMG_4.png')).toHaveStyle({ color: 'var(--red)' })
     expect(screen.getByText('読めなかった画像: 1枚（IMG_3.png）')).toBeInTheDocument()
+  })
+
+  it('「HP強化順」の画像: 名前を挙げて「ATK強化順」で撮るよう赤字で知らせる', async () => {
+    renderIndex()
+    await importWith(done([], { imageCount: 2, hpSortImages: ['a.png', 'b.png'] }))
+    expect(screen.getByText('「HP強化順」の画像は読み取れません。フォウくんの攻撃力は「ATK強化順」で撮ってください: a.png、b.png')).toHaveStyle({ color: 'var(--red)' })
+    expect(screen.queryByText(/読めなかった画像/)).not.toBeInTheDocument()
+    expect(confirmButton()).toBeDisabled()
   })
 
   it('6列・5列の表示の画像が無いときは知らせない', async () => {

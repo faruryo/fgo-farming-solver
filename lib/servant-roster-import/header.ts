@@ -40,11 +40,16 @@ const single = <T>(results: (T | null)[]): T | null => {
   return found.size === 1 ? [...found][0] : null
 }
 
+const plainOf = (text: string): string => text.replace(/[\s\p{P}\p{S}]/gu, '')
+
+/** 「HP強化順」か。カードに出るのはフォウくんで上げた HP で、攻撃力ではない */
+export const isHpSort = (boxes: readonly OcrBox[]): boolean => textsOf(boxes).some((text) => /HP強化順$/i.test(plainOf(text)))
+
 const classifySortKey = (text: string): SortKey | null => {
-  const plain = text.replace(/[\s\p{P}\p{S}]/gu, '')
+  const plain = plainOf(text)
   if (plain.includes('順') && /[宝具]/.test(plain)) return 'npLv'
   if (plain.toLowerCase() === 'lv順') return 'lv'
-  // 「HP強化順」の値は攻撃力ではないので、ATK が読めたときだけ
+  // 「HP強化順」と取り違えないように、ATK が読めたときだけ
   if (/ATK強化順$/i.test(plain)) return 'fouAtk'
   return null
 }

@@ -166,6 +166,33 @@ describe('summarizeRoster', () => {
       })
     })
 
+    describe('フォウくんの値を読めないカード', () => {
+      const unread = (servant: number): CardSpec => ({ servant, lv: [90, 90] })
+      const unsure = { reasons: ['unread-fou'], undecided: ['fouAtk'], fouAtkCandidates: [] }
+
+      it('ほかに読みが無い: 黙って抜かさず、Lv を残して「要確認」にする', () => {
+        const rows = summarizeRoster([image(0, [[fou(1, 2000), unread(2), fou(3, 1000)]], sort)], ctx).rows
+        expect(rows[1]).toMatchObject({ servantId: 2, lv: 90, fouAtk: null, review: unsure })
+        expect([rows[0].review, rows[2].review]).toEqual([null, null])
+      })
+
+      it('宝具Lv.順の画像と合わせる: Lv・宝具Lv は取り込む値のまま、フォウくんの値だけを決めてもらう', () => {
+        const enhance = image(0, [[np(2, 3)]], { key: 'npLv', order: 'desc', owned: 1 })
+        expect(summarizeRoster([enhance, image(1, [[unread(2)]], sort)], ctx).rows[0]).toMatchObject({ lv: 80, npLv: 3, fouAtk: null, review: unsure })
+      })
+
+      it('重ねて撮ったもう1枚で読めた: その値を取り込む', () => {
+        const rows = summarizeRoster([image(0, [[unread(2)]], sort), image(1, [[fou(2, 2000)]], sort)], ctx).rows
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toMatchObject({ fouAtk: 2000, review: null })
+      })
+
+      it('重ねて撮ったもう1枚の値が並び順に合わない: その値を候補に出す', () => {
+        const rows = summarizeRoster([image(0, [[fou(1, 2000), fou(2, 200), fou(3, 2000), fou(4, 2000)]], sort), image(1, [[unread(2)]], sort)], ctx).rows
+        expect(rows.find((r) => r.servantId === 2)).toMatchObject({ fouAtk: null, review: { undecided: ['fouAtk'], fouAtkCandidates: [200, 2000] } })
+      })
+    })
+
     describe('宝具Lv.順の画像に足しても、読めた値を黙って消さない', () => {
       const npSort = { key: 'npLv', order: 'desc', owned: 4 } as const
       const rowOf = (servant: number, npCards: CardSpec[], fouCards: CardSpec[]) =>

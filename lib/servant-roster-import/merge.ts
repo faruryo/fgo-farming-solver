@@ -180,7 +180,7 @@ const mergeLevels = (entries: readonly Entry[]): Merged => {
 /**
  * 「ATK強化順」の画像の読みから、フォウくんの値を足す。ほかの画像で決めた値と「要確認」は変えず、
  * Lv は、ほかの画像に読みが無いときだけ足す。使うのはすべての検査に通ったカードの値だけ（Lv が検査に落ちたカードは、
- * 顔の取り違えもありえ、並び順も見ていない）。落ちたカードの値しか無ければ、候補に出して「要確認」にする
+ * 顔の取り違えもありえ、並び順も見ていない）。落ちたカードの値しか無ければ候補に出し、値を読めなければ候補なしで、「要確認」にする
  */
 const addFouReadings = (merged: Merged, fous: readonly Entry[]): Merged => {
   const needsLv = merged.level.lv === null && !merged.review?.undecided.includes('lv')
@@ -190,7 +190,8 @@ const addFouReadings = (merged: Merged, fous: readonly Entry[]): Merged => {
     // フォウくんの値だけが落ちたカードしか無いとき（行は「要確認」になる）は、検査に通った Lv を欄に残す
     const value = highest(kind === 'lv' && passed.length === 0 ? fous : passed, kind)
     if (value !== null) return { ...acc, level: { ...acc.level, [kind]: value } }
-    const unsure = fous.filter((e) => readValue(e.reading, kind) !== null)
+    const read = fous.filter((e) => readValue(e.reading, kind) !== null)
+    const unsure = read.length > 0 ? read : fous.filter((e) => e.check.failedKinds.includes(kind))
     if (unsure.length === 0) return acc
     return { ...acc, review: combineReviews(acc.review, failedReview(strongest(unsure), [kind]).review) }
   }, merged)

@@ -73,6 +73,10 @@ export const checkReadingValues = (
     reasons.push('out-of-range')
     for (const f of reading.values.failures) failed.add(f.kind)
   }
+  if (reading.screen === 'fou' && reading.values.fouAtk === null) {
+    reasons.push('unread-fou')
+    failed.add('fouAtk')
+  }
   const lv = reading.values.lv
   if (lv && reading.face.kind === 'matched') {
     const rarity = rarityOf(reading.face.servantId)

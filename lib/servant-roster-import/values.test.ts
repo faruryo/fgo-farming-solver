@@ -244,6 +244,9 @@ describe('readCardValues（「ATK強化順」の画面）', () => {
     [['2.000/3.000'], 2000, 3000],
     [['2000／3000'], 2000, 3000],
     [['T', '3,000', '/3,000'], 3000, 3000],
+    // クラスのアイコンが数字に読まれた
+    [['3', '2,000/3,000'], 2000, 3000],
+    [['1', '1,000/2,000'], 1000, 2000],
   ] as const)('%j を読む', (texts, current, max) => {
     expect(readFouAtk(texts.map((t, i) => ({ ...box(t), x: i * 50 })))).toEqual({ current, max })
   })
@@ -254,6 +257,13 @@ describe('readCardValues（「ATK強化順」の画面）', () => {
       expect(readFouAtk([box(text)])).toBeNull()
     },
   )
+
+  it.each([
+    ['前の桁が分かれたかもしれない 1,000 未満', ['31,', '500/3,000']],
+    ['形がそろった枠が2つ', ['3', '2,000/3,000', '1,000/2,000']],
+  ] as const)('つないで読めないとき、%s は値にしない', (_, texts) => {
+    expect(readFouAtk(texts.map((t, i) => ({ ...box(t), x: i * 50 })))).toBeNull()
+  })
 
   it('ほかの画面の上の帯からはフォウくんの値を読まない', () => {
     expect(readCardValues([box('2,000/3,000')], [], 'enhance').fouAtk).toBeNull()

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { headerRects, readOwnedCount, readSortKey, readSortOrder } from './header'
+import { headerRects, isHpSort, readOwnedCount, readSortKey, readSortOrder } from './header'
 import type { OcrBox, Rect } from './types'
 
 const box = (text: string, x: number, confidence = 0.99): OcrBox => ({ text, confidence, x, y: 0, width: 40, height: 20 })
@@ -69,6 +69,20 @@ describe('readSortKey', () => {
       expect(readSortKey(texts.map((t, i) => box(t, i * 50)))).toBeNull()
     },
   )
+})
+
+describe('isHpSort', () => {
+  it.each([
+    [['HP強化順'], true],
+    [['HP', '強化順'], true],
+    [['HP強化順', 'V'], true],
+    [['ATK強化順'], false],
+    [['HP順'], false],
+    [['強化順'], false],
+    [[], false],
+  ] as const)('%j → %s', (texts, expected) => {
+    expect(isHpSort(texts.map((t, i) => box(t, i * 50)))).toBe(expected)
+  })
 })
 
 describe('readSortOrder', () => {

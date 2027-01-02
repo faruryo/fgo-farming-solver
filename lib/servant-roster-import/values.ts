@@ -13,13 +13,24 @@ const NP_LV_CAP = 5
 /** 「2,000/3,000」の形。桁の区切りは「.」とも読まれる。頭が欠けた「,000/3,000」を 0 と読まない */
 const FOU_ATK_FORM = /(?<![\d,.，．])(0|[1-9]\d{0,2}|[1-3][,.，．]?\d{3})[/／]([1-3])[,.，．]?000(?!\d)/
 
-/** 「ATK強化順」のカードの上の帯から、フォウくんで上げた攻撃力を読む。形が無いか上限を超えれば null */
-export const readFouAtk = (boxes: readonly OcrBox[]): ValueRead | null => {
-  const match = FOU_ATK_FORM.exec(joinBoxes(boxes).text.replace(/\s+/g, ''))
+const parseFouAtk = (text: string): ValueRead | null => {
+  const match = FOU_ATK_FORM.exec(text.replace(/\s+/g, ''))
   if (!match) return null
   const current = Number(match[1].replace(/\D/g, ''))
   const max = Number(match[2]) * 1000
   return current <= max ? { current, max } : null
+}
+
+/**
+ * 「ATK強化順」のカードの上の帯から、フォウくんで上げた攻撃力を読む。形が無いか上限を超えれば null。
+ * クラスのアイコンが「3」などと読まれて左に付くことがあるので、つないで読めなければ、形がそろった1つの枠だけで読む。
+ * 1,000 未満は、前の桁が別の枠に分かれた「1,」「500/3,000」と区別できないので、1つの枠だけでは決めない
+ */
+export const readFouAtk = (boxes: readonly OcrBox[]): ValueRead | null => {
+  const joined = parseFouAtk(joinBoxes(boxes).text)
+  if (joined) return joined
+  const alone = boxes.flatMap((box) => parseFouAtk(box.text) ?? [])
+  return alone.length === 1 && alone[0].current >= 1000 ? alone[0] : null
 }
 
 /** Lv の上限になりうる数か（20 から 90 までの 5 刻みと、92 から 120 までの 2 刻み） */

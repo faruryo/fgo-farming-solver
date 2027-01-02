@@ -106,6 +106,7 @@ export type ReviewReason =
   | 'rarity-mismatch'
   | 'sort-order'
   | 'lower-than-saved'
+  | 'unread-fou'
 
 /** 育成計算機のスキルの今の値（サーヴァントの ID → スキル1〜3） */
 export type StoredSkills = Readonly<Record<string, readonly number[]>>
@@ -162,6 +163,8 @@ export type RosterImportResult =
       unreadableImages: string[]
       /** 列の多さで読み取らなかった画像の列数と名前（WIDE_COLUMN_LAYOUTS の readable に無い画面） */
       wideColumnImages: { columns: number; name: string }[]
+      /** 「HP強化順」なので読み取らなかった画像の名前 */
+      hpSortImages: string[]
       /** 並びの項目か向きを読めなかった画像の数 */
       unsortedImageCount: number
       /** 撮り漏れの知らせ（読めたカードの数が所持数より少ないときだけ） */
