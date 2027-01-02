@@ -11,6 +11,7 @@ export const SYNCED_KEYS = [
   'dashboard_meta',
   'event_data_json',
   'material_catalog_v1',
+  'quest_waves',
   'rarity_ap_tables',
   'servant_np',
   'servants_list',

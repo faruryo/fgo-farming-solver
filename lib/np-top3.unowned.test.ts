@@ -8,10 +8,12 @@ const svt = (atk: number, over: Partial<ServantNp> = {}): ServantNp => ({
   name: `atk${atk}`,
   className: 'saber',
   rarity: 5,
+  attribute: 'human',
   // フォウくんの分を足した値が atk になる
   atk: [atk - FOU_ATK, atk * 2 - FOU_ATK],
   attacks: [{ range: 'all', power: [1, 2, 3, 4, 5] }],
   specials: [],
+  versus: { np: [], skill: [] },
   party: { boost: 1, charge: 0, card: null },
   support: [],
   ...over,
@@ -31,6 +33,7 @@ const data: ServantNpData = {
     15: svt(900, { specials: [{ target: 'セイバー', enemyClass: 'saber', rates: [3, 4, 5, 6, 7] }] }),
   },
   affinity: {},
+  attributeAffinity: {},
   etag: null,
   updatedAt: '',
 }

@@ -52,6 +52,7 @@ const servant = (overrides: Partial<NpSourceServant> = {}): NpSourceServant => (
   type: 'normal',
   className: 'saber',
   rarity: 5,
+  attribute: 'human',
   traits: [],
   atkGrowth: Array.from({ length: 120 }, (_, i) => i + 1),
   skills: [],
@@ -61,7 +62,12 @@ const servant = (overrides: Partial<NpSourceServant> = {}): NpSourceServant => (
 })
 
 const build = (...servants: NpSourceServant[]) =>
-  buildServantNpData(servants, { saber: { lancer: 2000, archer: 500 } }, { saber: 1000 })
+  buildServantNpData(
+    servants,
+    { saber: { lancer: 2000, archer: 500, beast2: 1500, shielder: 1000 } },
+    { saber: 1000 },
+    { human: { sky: 1100, earth: 900 } },
+  )
 
 const one = (overrides: Partial<NpSourceServant>) => build(servant(overrides)).servants['1']
 
@@ -283,5 +289,64 @@ describe('buildServantNpData', () => {
       { name: 'regainNp', values: [5, 7.5, 8.75, 9.38, 10] },
       { name: 'upAtk', values: [30, 40, 45, 47.5, 50] },
     ])
+  })
+
+  it('adds the attributes, and only the other enemy classes that have an advantage', () => {
+    const data = build(servant({ attribute: 'sky' }))
+
+    expect(data.servants['1'].attribute).toBe('sky')
+    expect(data.affinity.saber).toMatchObject({ beast2: 1.5, ruler: 1 })
+    expect(data.affinity.saber).not.toHaveProperty('shielder')
+    expect(data.attributeAffinity).toEqual({ human: { sky: 1.1, earth: 0.9 } })
+  })
+
+  it('keeps the special attacks of the noble phantasm and the skills apart, by trait number', () => {
+    const special = damage({
+      funcType: 'damageNpIndividual',
+      svals: flat(3000).map(v => ({ ...v, Target: 2002, Correction: 1500 })),
+    })
+    const result = one({
+      noblePhantasms: [phantasm([special])],
+      skills: [
+        skill([
+          buff('upNpdamage', 250),
+          buff('upDamage', 500, { ckOpIndv: [{ id: 303 }, { id: 300 }], script: { checkIndvType: 1 } }),
+          buff('upDamage', 500, { ckOpIndv: [{ id: 99999 }] }),
+        ]),
+      ],
+    })
+
+    expect(result.versus).toEqual({
+      np: [{ trait: '2002', rates: [1.5, 1.5, 1.5, 1.5, 1.5] }],
+      skill: [{ anyOf: ['300&303'], add: 0.4 }, { anyOf: ['99999'], add: 0.4 }],
+    })
+  })
+
+  it('keeps one buff against either of two traits as one, so that it is not added twice', () => {
+    const either = buff('upDamage', 500, { ckOpIndv: [{ id: 303 }, { id: 300 }] })
+
+    expect(one({ skills: [skill([either])] }).versus.skill).toEqual([{ anyOf: ['300', '303'], add: 0.5 }])
+  })
+
+  it('takes the special attack buffs of the stronger noble phantasm when there are two', () => {
+    const before = (value: number) => buff('upDamage', value, { ckOpIndv: [{ id: 2002 }] })
+    const noblePhantasms = [
+      phantasm([before(300), damage()], { id: 1, name: 'a' }),
+      phantasm([before(500), damage()], { id: 2, name: 'b' }),
+    ]
+
+    expect(one({ noblePhantasms }).versus.skill).toEqual([{ anyOf: ['2002'], add: 0.5 }])
+  })
+
+  it('lists the growing rates of a noble phantasm special attack, and nothing for a support', () => {
+    const grows = damage({
+      funcType: 'damageNpIndividual',
+      svals: [1500, 1600, 1700, 1800, 2000].map(Correction => ({ Value: 3000, Target: 2002, Correction })),
+    })
+
+    expect(one({ noblePhantasms: [phantasm([grows])] }).versus.np)
+      .toEqual([{ trait: '2002', rates: [1.5, 1.6, 1.7, 1.8, 2] }])
+    expect(one({ noblePhantasms: [], skills: [skill([buff('upDamage', 500, { ckOpIndv: [{ id: 2002 }] })])] }).versus)
+      .toEqual({ np: [], skill: [] })
   })
 })
