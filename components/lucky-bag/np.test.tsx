@@ -221,7 +221,8 @@ describe('宝具を重ねたい順: 判定の表示', () => {
   it('手持ちの top3 は相手を選んで役割ごとに出し、上がる対象の数を添える', () => {
     expect(topNames('最終・単体')).toEqual(['鯖21', '鯖8', '鯖22'])
     expect(column('最終・単体')).toHaveTextContent('重ねると上がる対象：2騎')
-    expect(column('道中担当（威力の順）')).toHaveTextContent('手持ちにいません')
+    expect(column('道中・全体（威力の順）')).toHaveTextContent('手持ちにいません')
+    expect(column('道中・単体（威力の順）')).toHaveTextContent('手持ちにいません')
     press('キャスターの敵')
     expect(screen.getByRole('button', { name: 'キャスターの敵' })).toHaveAttribute('aria-pressed', 'true')
     expect(topNames('最終・全体')).toEqual(['鯖11', '鯖12', '鯖13'])

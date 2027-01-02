@@ -22,7 +22,8 @@ export const useRoleName = () => {
   const names = new Map<NpRole, string>([
     ['finalAll', t('role-final-all', '最終・全体')],
     ['finalOne', t('role-final-one', '最終・単体')],
-    ['mid', t('role-mid', '道中担当')],
+    ['midAll', t('role-mid-all', '道中・全体')],
+    ['midOne', t('role-mid-one', '道中・単体')],
   ])
   return (role: NpRole) => names.get(role) ?? role
 }

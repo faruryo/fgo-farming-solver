@@ -15,7 +15,7 @@ export const NpNote = () => {
     t('method-party', '味方からの強化、NPのためやすさ、耐久、イベントの特攻は入っていません。'),
     t('method-lv', 'Lv が上限まで育っていない騎は、上限まで育てた場合の威力で比べています。'),
     t('method-fou', 'フォウくんは、全員が攻撃力を +1000 まで上げているとみなしています。'),
-    t('method-mid', '道中担当は、全体宝具を持ち、味方の宝具威力を2割以上上げるか、味方のNPを20%以上ためられる騎です。'),
+    t('method-mid', '道中は、味方の宝具威力を2割以上上げるか、味方のNPを20%以上ためられる騎だけで比べています。道中・単体は、途中に敵が1体だけ出るクエスト向けです。'),
   ]
   return (
     <div className="border-t border-[color:var(--border)] pt-3 text-xs text-[color:var(--text2)]">
