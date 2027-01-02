@@ -72,8 +72,12 @@ export const readServantLevels = (stored: unknown): ServantLevels => {
   )
 }
 
-/** 値を持つサーヴァントの数（読む関数と同じ見方） */
-export const countServantLevels = (stored: unknown): number => Object.keys(readServantLevels(stored)).length
+/**
+ * Lv か宝具Lv の値を持つサーヴァントの数（読む関数と同じ見方）。クラウド同期の縮小の判定に使うので、
+ * Lv・宝具Lv が消えたことを隠さないように、フォウくんの値だけの項目は数えない
+ */
+export const countServantLevels = (stored: unknown): number =>
+  Object.values(readServantLevels(stored)).filter(({ lv, npLv }) => lv !== undefined || npLv !== undefined).length
 
 /**
  * 取り込む行を前の保存値に重ねた新しい保存値。前の保存値が表でなければ空の表に重ねる。

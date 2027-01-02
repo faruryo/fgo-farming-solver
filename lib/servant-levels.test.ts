@@ -31,7 +31,7 @@ describe('readServantLevels', () => {
 
 describe('countServantLevels', () => {
   it('Lv か宝具Lv の値を持つサーヴァントだけを数える', () => {
-    expect(countServantLevels({ a: { lv: 90 }, b: { npLv: 2 }, c: { lv: 'x' }, d: {}, e: { future: 1 } })).toBe(2)
+    expect(countServantLevels({ a: { lv: 90 }, b: { npLv: 2 }, c: { lv: 'x' }, d: {}, e: { future: 1 }, f: { fouAtk: 2000 } })).toBe(2)
     expect(countServantLevels(null)).toBe(0)
     expect(countServantLevels({})).toBe(0)
   })
