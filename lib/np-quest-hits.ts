@@ -12,7 +12,7 @@ export type QuestKind = (typeof QUEST_KINDS)[number]
 
 /** `group` はストームポッドのクエストなら area、それ以外はイベント名（90++ 以上） */
 export const questKind = (group: string): QuestKind => {
-  if (group === 'オーディール・コール') return 'ordealCall'
+  if (group.startsWith('オーディール・コール')) return 'ordealCall'
   // 冠位研鑽戦・冠位名代戦・冠位戴冠戦
   if (group.startsWith('冠位')) return 'grandDuel'
   return 'lv90'

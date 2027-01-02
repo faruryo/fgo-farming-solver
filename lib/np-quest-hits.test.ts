@@ -94,6 +94,7 @@ describe('top3 が上がる周回クエストの件数', () => {
 
   it.each([
     ['オーディール・コール', 'ordealCall'],
+    ['オーディール・コール フリークエスト', 'ordealCall'],
     ['冠位研鑽戦', 'grandDuel'],
     ['冠位名代戦', 'grandDuel'],
     ['冠位戴冠戦', 'grandDuel'],
