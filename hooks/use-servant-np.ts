@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import type { WaveQuest } from '../lib/quest-waves/types'
+import { QUEST_WAVES_VERSION, type WaveQuest } from '../lib/quest-waves/types'
 import { SERVANT_NP_VERSION, type ServantNpData } from '../lib/servant-np/types'
 
 /** 件数は無くても並べられるので、敵のデータはこの時間までしか待たない */
@@ -24,12 +24,14 @@ const fetchQuests = async (): Promise<WaveQuest[] | null> => {
   const response = await fetch('/api/quest-waves', { signal: AbortSignal.timeout(QUEST_TIMEOUT_MS) })
   if (!response.ok) return null
   const value: unknown = await response.json()
-  return isRecord(value) && Array.isArray(value.quests) && value.quests.length > 0 ? (value.quests as WaveQuest[]) : null
+  // 古い版は数える対象が違い、種類ごとの名前と合わない
+  if (!isRecord(value) || value.version !== QUEST_WAVES_VERSION) return null
+  return Array.isArray(value.quests) && value.quests.length > 0 ? (value.quests as WaveQuest[]) : null
 }
 
 type NpSource = {
   data: ServantNpData
-  /** 高難度クエストの敵。読めないときは null で、件数だけを出さない */
+  /** 周回クエストの敵。読めないときと古い版のときは null で、件数だけを出さない */
   quests: WaveQuest[] | null
 }
 
@@ -42,7 +44,7 @@ const fetchSource = async (): Promise<NpSource> => {
 
 export type ServantNpStatus = 'idle' | 'loading' | 'ready' | 'error'
 
-/** 宝具のデータと、高難度クエストの敵。`enabled` になるまで取りに行かず、読めた後は取り直さない */
+/** 宝具のデータと、周回クエストの敵。`enabled` になるまで取りに行かず、読めた後は取り直さない */
 export const useServantNp = (
   enabled: boolean,
 ): { data: ServantNpData | null; quests: WaveQuest[] | null; status: ServantNpStatus } => {

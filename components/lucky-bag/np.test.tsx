@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import '../../lib/i18n'
 import { STORAGE_KEYS } from '../../lib/constants/storage-keys'
 import type { DashboardGacha } from '../../lib/master-data/types'
+import { QUEST_WAVES_VERSION } from '../../lib/quest-waves/types'
 import { SERVANT_NP_VERSION, type ServantNp } from '../../lib/servant-np/types'
 // 召喚のデータを読むのはページ側なので、ページごと描く
 import LuckyBagPicker from '../../app/gacha/page'
@@ -345,9 +346,9 @@ describe('宝具を重ねたい順: 未所持の騎', () => {
   })
 })
 
-describe('宝具を重ねたい順: 高難度クエストの件数', () => {
+describe('宝具を重ねたい順: 周回クエストの件数', () => {
   const dragon = { hp: 1, className: 'rider', attribute: 'earth', traits: [2002] }
-  const QUESTS = { quests: [{ id: 1, name: '', group: '', waves: [[dragon]] }] }
+  const QUESTS = { version: QUEST_WAVES_VERSION, quests: [{ id: 1, name: '', group: '', waves: [[dragon]] }] }
   // 未所持の竜殺し。引いても top3 には入らないが、竜のクエストでは1位になる
   const [, hunter] = svt(6, 70, 'one', { versus: { np: [{ trait: '2002', rates: [2, 2, 2, 2, 2] }], skill: [] } })
   const np = { ...DATA, version: SERVANT_NP_VERSION, servants: { ...DATA.servants, 6: hunter } }
@@ -358,20 +359,27 @@ describe('宝具を重ねたい順: 高難度クエストの件数', () => {
     await open()
   }
 
-  it('騎ごとの件数と役割、福袋の1騎あたりの平均、数えたクエストの説明を出す', async () => {
+  it('騎ごとの件数、福袋の1騎あたりの平均、数えたクエストの説明を出す', async () => {
     await openWith(np, async () => Response.json(QUESTS))
-    expect(row(1)).toHaveTextContent('上がる高難度クエスト 1 / 1件 （最終・単体 1）')
-    expect(row(3)).toHaveTextContent('上がる高難度クエスト 0 / 1件')
-    expect(row(3)).not.toHaveTextContent('件 （')
-    expect(row(5)).not.toHaveTextContent('高難度クエスト')
-    expect(card('A')).toHaveTextContent('上がる高難度クエスト 1騎平均 0.3 / 1件')
-    expect(screen.getByText(/高難度クエストは、直近1年に始まったイベント/)).toBeInTheDocument()
+    expect(row(1)).toHaveTextContent('上がる周回クエスト 1 / 1件 90++ 1件')
+    expect(row(3)).toHaveTextContent('上がる周回クエスト 0 / 1件')
+    expect(row(3)).not.toHaveTextContent('90++')
+    expect(row(5)).not.toHaveTextContent('周回クエスト')
+    expect(card('A')).toHaveTextContent('上がる周回クエスト 1騎平均 0.3 / 1件')
+    expect(screen.getByText(/周回クエストは、直近1年に始まったイベント/)).toBeInTheDocument()
     expect(screen.getByText(/敵の HP に届くかは見ていません/)).toBeInTheDocument()
   })
 
-  it('top3 が上がる騎がいなくても、上がる高難度クエストがある福袋は折りたたまない', async () => {
+  it('騎ごとの件数は、クエストの種類ごとに分けて出す', async () => {
+    const of = (id: number, group: string) => ({ id, name: '', group, waves: [[{ ...dragon, traits: [2002, id] }]] })
+    const quests = [of(1, 'オーディール・コール'), of(2, '冠位研鑽戦'), of(3, '夏のイベント')]
+    await openWith(np, async () => Response.json({ version: QUEST_WAVES_VERSION, quests }))
+    expect(row(1)).toHaveTextContent('上がる周回クエスト 3 / 3件 90++ 1件、冠位研鑽戦 1件、オーディール・コール 1件')
+  })
+
+  it('top3 が上がる騎がいなくても、上がる周回クエストがある福袋は折りたたまない', async () => {
     await openWith(np, async () => Response.json(QUESTS))
-    expect(row(6)).toHaveTextContent('上がる高難度クエスト 1 / 1件 （最終・単体 1）')
+    expect(row(6)).toHaveTextContent('上がる周回クエスト 1 / 1件 90++ 1件')
     expect(card('B')).toHaveTextContent('top3 が上がる 0 / 3騎')
     expect(shown()).toContain('B')
     expect(fold()).toBeNull()
@@ -380,11 +388,12 @@ describe('宝具を重ねたい順: 高難度クエストの件数', () => {
   it.each<[string, unknown, () => Promise<Response>]>([
     ['敵のデータがまだ無い', np, async () => new Response(null, { status: 503 })],
     ['敵のデータを取れない', np, () => Promise.reject(new Error('offline'))],
-    ['敵のデータが空', np, async () => Response.json({ quests: [] })],
+    ['敵のデータが空', np, async () => Response.json({ ...QUESTS, quests: [] })],
+    ['敵のデータが古い版', np, async () => Response.json({ ...QUESTS, version: QUEST_WAVES_VERSION - 1 })],
     ['宝具のデータが古い版', { ...np, version: 2 }, async () => Response.json(QUESTS)],
   ])('%sときは、件数を出さずに今までどおり並べる', async (_, data, quests) => {
     await openWith(data, quests)
-    expect(screen.queryByText(/高難度クエスト/)).toBeNull()
+    expect(screen.queryByText(/周回クエスト/)).toBeNull()
     expect(shown()).toEqual(['A', 'C'])
     expect(folded()).toEqual(['B'])
   })
