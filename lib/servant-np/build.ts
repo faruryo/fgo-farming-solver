@@ -85,7 +85,7 @@ const NOT_PERCENT = new Set(['gainStar', 'regainStar', 'gainHp', 'regainHp', 'gu
 // 値が 1/100% 単位（ほかの効果は 1/10% 単位）
 const NP_GAINS = new Set(['gainNp', 'regainNp'])
 // 定番の味方1騎が掛けるスキル（Lv10）。マーリン（Buster）とアルトリア・キャスター（Arts）の値で、Quick も同じにする。
-// 2騎にするとフレンド頼みの編成になり、色ごとに分けると騎ではなく味方の差を比べてしまう
+// 色ごとに変えると、騎ではなく味方の差を比べてしまう。同じ値なら、1騎ぶんでも2騎ぶんでも順位はほとんど変わらない
 const ALLY = { attack: 0.2, card: 0.5 }
 // 黒の聖杯（最大解放）の宝具威力。最終だけに入れる（道中は NP を溜める礼装や絆礼装を付けることが多い）
 const ESSENCE_NP_POWER = 0.8
