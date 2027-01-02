@@ -45,8 +45,6 @@ export type Breakdown = {
   /** 強い理由（中央値より1割以上高いものを、高い順に2つまで） */
   reasons: Factor[]
   parts: NpParts
-  /** 味方が付ける特攻を相性に入れているか。宝具の色が複数ある騎には、更新ジョブが足さない（build.ts の allySpecials） */
-  allySpecial: boolean
   /** 宝具そのものの倍率（この宝具Lv） */
   npRate: number
   atk: { total: number; lv: number; base: number; fou: number; essence: number }
@@ -58,7 +56,7 @@ export type StrengthRow = {
   score: number
   /** この役割で上位3騎に入るクエストの件数 */
   hits: number
-  /** 内訳の無い古いデータは null */
+  /** 内訳（`parts`）の無いデータは null */
   breakdown: Breakdown | null
 }
 
@@ -84,7 +82,6 @@ const detailOf = (member: NpMember, role: NpRole, mean: number): Detail | null =
   const { attack, cardPower, npPower } = parts
   return {
     parts,
-    allySpecial: servant.attacks.every(a => a.parts?.card === 'buster'),
     npRate,
     atk: { ...level, total, essence },
     values: [

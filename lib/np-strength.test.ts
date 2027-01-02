@@ -109,8 +109,8 @@ describe('役割ごとのランキング', () => {
 })
 
 describe('強さの理由', () => {
-  const plain = { cardPower: { self: 0, ally: 1 } }
-  const strong = { cardPower: { self: 0.2, ally: 1.3 } }
+  const plain = { cardPower: { self: 0, ally: 0.5 } }
+  const strong = { cardPower: { self: 0.3, ally: 0.5 } }
   const rowOf = (over: Partial<NpParts>, base: Partial<NpParts> = plain) =>
     rankAll({ 1: svt(100, {}, over), 2: svt(100, {}, base), 3: svt(100, {}, base) }, [quest(1, pair())])
       .rows.find(r => r.member.id === 1)?.breakdown
@@ -119,9 +119,9 @@ describe('強さの理由', () => {
     const b = rowOf(strong)
 
     expect(b?.factors.map(f => f.key)).toEqual(['np', 'atk', 'classRate', 'attack', 'cardPower', 'npPower', 'enemy'])
-    expect(b?.factors.find(f => f.key === 'cardPower')).toMatchObject({ value: 2.5, ratio: 1.25 })
+    expect(b?.factors.find(f => f.key === 'cardPower')).toMatchObject({ value: 1.8, ratio: 1.2 })
     expect(b?.reasons.map(f => f.key)).toEqual(['cardPower'])
-    expect(b?.parts.cardPower).toEqual({ self: 0.2, ally: 1.3 })
+    expect(b?.parts.cardPower).toEqual({ self: 0.3, ally: 0.5 })
   })
 
   it.each<[string, number, string[]]>([
@@ -150,14 +150,6 @@ describe('強さの理由', () => {
     expect(of('finalAll')?.parts.card).toBe('buster')
   })
 
-  it('味方の特攻を入れているのは、攻撃宝具がすべて Buster の騎だけ', () => {
-    const [buster] = svt(1).attacks
-    const [arts] = svt(1, {}, { card: 'arts' }).attacks
-    const rows = rankAll({ 1: svt(3), 2: svt(2, { attacks: [buster, arts].flatMap(a => a ?? []) }) }, [quest(1, pair())]).rows
-
-    expect(rows.map(r => r.breakdown?.allySpecial)).toEqual([true, false])
-  })
-
   it('理由は高い順に2つまで', () => {
     const b = rowOf({ ...strong, classRate: 1.5, attack: { self: 0.4, ally: 0 } })
 
@@ -166,7 +158,7 @@ describe('強さの理由', () => {
 
   it('7つを掛けた値は、威力の平均と一致する', () => {
     const over: Partial<NpParts> = {
-      cardRate: 0.8, classRate: 1.1, attack: { self: 0.2, ally: 0.4 }, cardPower: { self: 0.2, ally: 1.3 },
+      cardRate: 0.8, classRate: 1.1, attack: { self: 0.2, ally: 0.2 }, cardPower: { self: 0.3, ally: 0.5 },
       npPower: { self: 0.2, essence: 0.8 },
     }
     const servants = { 1: svt(6, { atk: [9000], versus: { np: [{ trait: '2002', rates: [1.5] }], skill: [] } }, over) }
@@ -175,7 +167,7 @@ describe('強さの理由', () => {
     const product = row?.breakdown?.factors.reduce((sum, f) => sum * f.value, 1)
 
     expect(row?.breakdown?.factors.find(f => f.key === 'enemy')?.value).toBeCloseTo(1.15)
-    expect(product).toBeCloseTo((9000 + FOU_ATK + ESSENCE_ATK) * 6 * 0.8 * 1.1 * 1.6 * 2.5 * 2 * 1.15)
+    expect(product).toBeCloseTo((9000 + FOU_ATK + ESSENCE_ATK) * 6 * 0.8 * 1.1 * 1.4 * 1.8 * 2 * 1.15)
   })
 
   it('道中は礼装の分を足さない', () => {

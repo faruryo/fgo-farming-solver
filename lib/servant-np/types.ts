@@ -40,7 +40,7 @@ export type NpCard = 'buster' | 'arts' | 'quick'
 export type NpAttack = {
   /** all: 全体 / one: 単体 */
   range: 'all' | 'one'
-  /** 宝具1〜5 の、攻撃力に掛ける倍率（カード・クラスの補正、自分のスキルの強化、宝具の色ごとの味方の強化を含む）。道中で使う */
+  /** 宝具1〜5 の、攻撃力に掛ける倍率（カード・クラスの補正、自分のスキルの強化、味方1騎ぶんの強化を含む）。道中で使う */
   power: number[]
   /** `power` に礼装の宝具威力を足した、最終の値。`final*` は版3のデータに無いので省略可 */
   finalPower?: number[]
@@ -80,7 +80,6 @@ export type ServantNp = {
    * 敵の特性と照らすための特攻。相手は特性の番号で、「300&303」はすべて、「!2076」は持たないこと。
    * `np` は宝具の特攻の、宝具1〜5 の倍率。当てはまるいちばん高いものだけを掛ける。
    * `skill` は強化1つにつき1要素で、`anyOf` のどれかに当てはまれば `add`（最終は `finalAdd`）が1回だけ乗る。合計して `1 + 合計` を掛ける。
-   * 攻撃宝具がすべて Buster の騎の `skill` には、味方が付ける特攻も入る（`specials` には入れない）
    */
   versus: { np: { trait: string; rates: number[] }[]; skill: { anyOf: string[]; add: number; finalAdd?: number }[] }
   /** 味方にも掛かる強化。boost は宝具の威力の倍率、charge は味方に渡す NP（%） */
@@ -91,8 +90,6 @@ export type ServantNp = {
 
 /** 作り方を変えたら上げる。前回の値と違えば、元のデータが変わっていなくても作り直す */
 export const SERVANT_NP_VERSION = 5
-/** 画面が件数を出せるいちばん古い版。版4は内訳（`parts`）が無いだけで、計算は同じ */
-export const SERVANT_NP_OLDEST_VERSION = 4
 
 export type ServantNpData = {
   version?: number

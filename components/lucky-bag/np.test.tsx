@@ -385,11 +385,6 @@ describe('宝具を重ねたい順: 周回クエストの件数', () => {
     expect(fold()).toBeNull()
   })
 
-  it('内訳の無い1つ前の版の宝具のデータでも、件数を出す', async () => {
-    await openWith({ ...np, version: SERVANT_NP_VERSION - 1 }, async () => Response.json(QUESTS))
-    expect(row(1)).toHaveTextContent('上がる周回クエスト 1 / 1件')
-  })
-
   it.each<[string, unknown, () => Promise<Response>]>([
     ['敵のデータがまだ無い', np, async () => new Response(null, { status: 503 })],
     ['敵のデータを取れない', np, () => Promise.reject(new Error('offline'))],

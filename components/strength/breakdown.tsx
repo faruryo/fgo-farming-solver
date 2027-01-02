@@ -74,13 +74,6 @@ const FactorValue = ({ breakdown: { parts, npRate, atk }, factor: { key, value }
 const Detail = ({ breakdown }: { breakdown: Data }) => {
   const { t } = useTranslation('gacha')
   const name = useFactorName()
-  const allies = new Map<NpCard, string>([
-    ['buster', t('strength-ally-buster', '味方は光のコヤンスカヤ2騎の前提です。') + (breakdown.allySpecial
-      ? t('strength-ally-special', '味方が付ける特攻は、敵への相性と特攻に入っています。')
-      : t('strength-ally-no-special', '宝具の色が複数ある騎なので、味方が付ける特攻は計算に入れていません。'))],
-    ['arts', t('strength-ally-arts', '味方はアルトリア・キャスター2騎の前提です。')],
-    ['quick', t('strength-ally-quick', '味方はルーラーのスカサハ＝スカディ2騎の前提です。')],
-  ])
   const reasons = breakdown.reasons.map((f) =>
     t('strength-reason-item', '{{name}}（{{ratio}}倍）', { name: name(f.key, true), ratio: short(f.ratio) }))
   return (
@@ -113,7 +106,7 @@ const Detail = ({ breakdown }: { breakdown: Data }) => {
         </tbody>
       </table>
       <p className="text-[11px] text-[color:var(--text2)]">
-        {allies.get(breakdown.parts.card)}
+        {t('strength-ally-note', '味方の分は、どの騎も同じサポート1騎ぶんです。')}
         {t('strength-median', '「まん中」は、同じ役割で比べた騎を値の順に並べた中央の値です。')}
       </p>
     </>
@@ -121,15 +114,8 @@ const Detail = ({ breakdown }: { breakdown: Data }) => {
 }
 
 /** 1騎の威力の内訳 */
-export const Breakdown = ({ breakdown }: { breakdown: Data | null }) => {
-  const { t } = useTranslation('gacha')
-  return (
-    <div className="rounded-lg bg-[color:var(--panel2)] p-2 mb-2 text-xs">
-      {breakdown ? (
-        <Detail breakdown={breakdown} />
-      ) : (
-        <p>{t('strength-no-parts', '内訳は、次のデータ更新のあとに出ます。')}</p>
-      )}
-    </div>
-  )
-}
+export const Breakdown = ({ breakdown }: { breakdown: Data }) => (
+  <div className="rounded-lg bg-[color:var(--panel2)] p-2 mb-2 text-xs">
+    <Detail breakdown={breakdown} />
+  </div>
+)

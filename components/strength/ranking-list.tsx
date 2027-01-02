@@ -61,7 +61,7 @@ const Row = ({ row: { member, score, hits, breakdown }, rank, total, owned }: Ro
       </button>
       {open && (
         <div id={id}>
-          <Breakdown breakdown={breakdown} />
+          {breakdown && <Breakdown breakdown={breakdown} />}
         </div>
       )}
     </li>

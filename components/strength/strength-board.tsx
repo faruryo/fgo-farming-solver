@@ -7,7 +7,7 @@ import { useNpView } from '../../hooks/use-np-view'
 import { useServantNp } from '../../hooks/use-servant-np'
 import { hasUnenteredLowRarity, NP_ROLES, type NpRole, type NpView } from '../../lib/np-top3'
 import type { WaveQuest } from '../../lib/quest-waves/types'
-import type { ServantNpData } from '../../lib/servant-np/types'
+import { SERVANT_NP_VERSION, type ServantNpData } from '../../lib/servant-np/types'
 import { GachaLoading } from '../gacha/gacha-loading'
 import { useRoleName } from '../gacha/np-labels'
 import { NpNote } from '../gacha/np-note'
@@ -138,6 +138,10 @@ export const StrengthBoard = () => {
   const { holdings, levels, loaded: holdingsLoaded } = useHoldings()
   const { view, setView, loaded: viewLoaded } = useNpView()
   const { data, quests, status } = useServantNp(true)
+  // 内訳が無く、味方の前提も違うので、更新ジョブが作り直すまで並べない
+  if (data && data.version !== SERVANT_NP_VERSION) {
+    return <p className="text-[13px]">{t('strength-old-data', '周回の強さは、次のデータ更新のあとに出ます。')}</p>
+  }
   if (status === 'error' || (status === 'ready' && !quests)) {
     return (
       <p role="alert" className="text-[13px]">

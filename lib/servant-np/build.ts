@@ -84,18 +84,9 @@ const CORRECTION_NPS = new Set(['damageNpIndividual', 'damageNpStateIndividualFi
 const NOT_PERCENT = new Set(['gainStar', 'regainStar', 'gainHp', 'regainHp', 'guts', 'subSelfdamage', 'addDamage'])
 // 値が 1/100% 単位（ほかの効果は 1/10% 単位）
 const NP_GAINS = new Set(['gainNp', 'regainNp'])
-/** `special` は、味方が付ける特攻（相手はどれかの特性を持てばよい） */
-type Ally = { attack: number; card: number; special?: { anyOf: string[]; add: number } }
-// 宝具の色ごとの、定番のサポート2騎が掛けるスキル（Lv10）の合計。サポートで攻撃力や特攻の有無が違うので、色で分ける。
-// shortcut: 手で持つ表。サポートのスキル強化が来たら直す
-const ALLIES = new Map<NpCard, Ally>([
-  // 光のコヤンスカヤ×2。特攻の相手は「人の力」(202) か「人間」(1001)
-  ['buster', { attack: 0, card: 1, special: { anyOf: ['202', '1001'], add: 1 } }],
-  // アルトリア・キャスター×2。人類の脅威への特攻は、周回クエストに該当の敵がいないので入れない
-  ['arts', { attack: 0.4, card: 1 }],
-  // スカサハ＝スカディ（ルーラー）×2
-  ['quick', { attack: 0.4, card: 1.3 }],
-])
+// 定番の味方1騎が掛けるスキル（Lv10）。マーリン（Buster）とアルトリア・キャスター（Arts）の値で、Quick も同じにする。
+// 2騎にするとフレンド頼みの編成になり、色ごとに分けると騎ではなく味方の差を比べてしまう
+const ALLY = { attack: 0.2, card: 0.5 }
 // 黒の聖杯（最大解放）の宝具威力。最終だけに入れる（道中は NP を溜める礼装や絆礼装を付けることが多い）
 const ESSENCE_NP_POWER = 0.8
 
@@ -218,10 +209,9 @@ type Boost = Pick<NpParts, 'attack' | 'cardPower' | 'npPower'>
 
 const selfBoost = (servant: NpSourceServant, phantasm: NpSourcePhantasm, card: NpCard): Boost => {
   const effects = selfEffects(servant, phantasm)
-  const ally = ALLIES.get(card)
   return {
-    attack: { self: sumBuffs(effects, 'upAtk', isUnlimited), ally: ally?.attack ?? 0 },
-    cardPower: { self: sumBuffs(effects, 'upCommandall', buff => cardsOf(buff).includes(card)), ally: ally?.card ?? 0 },
+    attack: { self: sumBuffs(effects, 'upAtk', isUnlimited), ally: ALLY.attack },
+    cardPower: { self: sumBuffs(effects, 'upCommandall', buff => cardsOf(buff).includes(card)), ally: ALLY.card },
     npPower: { self: sumBuffs(effects, 'upNpdamage', isUnlimited), essence: ESSENCE_NP_POWER },
   }
 }
@@ -393,21 +383,6 @@ const strongestBuffs = (lists: readonly SpecialBuff[][]): SpecialBuff[] => {
   return lists.reduce((best, list) => (total(list) > total(best) ? list : best), [])
 }
 
-/**
- * 味方が付ける特攻。宝具威力の強化に足して掛かるので、本人の特攻と同じく割る。
- * 宝具が複数あるときは、威力の高くなる、宝具威力の枠がいちばん大きい宝具で割る
- */
-const allySpecials = (servant: NpSourceServant, attacking: readonly NpSourcePhantasm[]): SpecialBuff[] => {
-  // shortcut: `versus` は騎ごとに1つで宝具ごとに分けられないので、色の違う宝具を持つ騎には足さない
-  const cards = new Set(attacking.map(n => cardOf(n)))
-  const [card] = cards
-  const special = card && cards.size === 1 ? ALLIES.get(card)?.special : undefined
-  if (!special) return []
-  const factor = (essence: number) => Math.max(...attacking.map(n => npFactorOf(selfEffects(servant, n), essence)))
-  const { anyOf, add } = special
-  return [{ anyOf, add: add / factor(0), finalAdd: add / factor(ESSENCE_NP_POWER) }]
-}
-
 /** `specials` と違い、名前の無い特性も落とさず、宝具の分とスキルの分を掛け合わせない */
 const versusOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantasm[]): ServantNp['versus'] => {
   const functions = phantasms.flatMap(n => n.functions)
@@ -425,7 +400,7 @@ const versusOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantasm
   }))
   return {
     np: np.sort((a, b) => byKey(a.trait, b.trait)),
-    skill: [...own, ...allySpecials(servant, attacking)]
+    skill: own
       .map(({ anyOf, add, finalAdd = add }) => ({ anyOf: anyOf.filter(Boolean), add: round(add, 4), finalAdd: round(finalAdd, 4) }))
       .filter(({ anyOf, add }) => anyOf.length > 0 && add > 0),
   }

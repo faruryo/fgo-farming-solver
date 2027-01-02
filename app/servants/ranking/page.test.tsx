@@ -11,18 +11,18 @@ vi.mock('../../../hooks/use-servant-np', () => ({
   useServantNp: () => ({ data: io.np, quests: io.quests, status: io.status }),
 }))
 
-const parts = (np: number, cardSelf: number, cardAlly: number): NpParts => ({
+const parts = (np: number, cardSelf: number): NpParts => ({
   card: 'quick',
   np: [np, np, np, np, np],
   cardRate: 1,
   classRate: 1,
-  attack: { self: 0, ally: 0.4 },
-  cardPower: { self: cardSelf, ally: cardAlly },
+  attack: { self: 0, ally: 0.2 },
+  cardPower: { self: cardSelf, ally: 0.5 },
   npPower: { self: 0.2, essence: 0.8 },
 })
-const svt = (id: number, np: number, p = parts(np, 0, 1), extra: Partial<ServantNp> = {}): [number, ServantNp] => {
+const svt = (id: number, np: number, p = parts(np, 0), extra: Partial<ServantNp> = {}): [number, ServantNp] => {
   const power = (essence: number) =>
-    p.np.map((n) => n * 1.4 * (1 + p.cardPower.self + p.cardPower.ally) * (1.2 + essence))
+    p.np.map((n) => n * 1.2 * (1 + p.cardPower.self + p.cardPower.ally) * (1.2 + essence))
   return [
     id,
     {
@@ -40,8 +40,8 @@ const svt = (id: number, np: number, p = parts(np, 0, 1), extra: Partial<Servant
     },
   ]
 }
-// 1 はカード性能アップだけが中央値の 1.25 倍
-const SERVANTS = Object.fromEntries([svt(1, 6, parts(6, 0.2, 1.3)), svt(2, 6), svt(3, 6), svt(4, 5), svt(5, 4)])
+// 1 はカード性能アップだけが中央値の 1.2 倍
+const SERVANTS = Object.fromEntries([svt(1, 6, parts(6, 0.3)), svt(2, 6), svt(3, 6), svt(4, 5), svt(5, 4)])
 const NP: ServantNpData = { version: 5, servants: SERVANTS, affinity: {}, attributeAffinity: {}, etag: null, updatedAt: '' }
 const pair = [{ hp: 1, className: 'rider', attribute: 'human', traits: [] }, { hp: 1, className: 'rider', attribute: 'human', traits: [] }]
 const QUESTS = [{ id: 1, name: '', group: '', waves: [pair] }]
@@ -87,7 +87,7 @@ describe('周回の強さ: 強さ', () => {
 
     expect(screen.getByText(/手持ちの育成は使わず、どの騎も上限 Lv・フォウくん \+1000/)).toBeInTheDocument()
     expect(ids()).toEqual(['1', '2', '3', '4', '5'])
-    expect(ranking().at(-1)).toBe('5鯖5 セイバー・宝具1手持ち強さ 53上位3騎 0/1件')
+    expect(ranking().at(-1)).toBe('5鯖5 セイバー・宝具1手持ち強さ 56上位3騎 0/1件')
     press('宝具5')
     expect(ranking().at(-1)).toContain('宝具5')
   })
@@ -118,32 +118,18 @@ describe('周回の強さ: 強さ', () => {
 
     expect(button.getAttribute('aria-expanded')).toBe('true')
     const detail = button.nextElementSibling as HTMLElement
-    expect(detail).toHaveTextContent('強い理由: カード性能アップ（1.25倍）')
+    expect(detail).toHaveTextContent('強い理由: カード性能アップ（1.2倍）')
     const cells = within(detail).getAllByRole('row').slice(1).map((r) => r.textContent)
     expect(cells).toEqual([
       '宝具の倍率（カードの補正込み）×6（宝具 600%・Quickの補正 1）1倍',
       '攻撃力16,236（Lv90 12,836・フォウ 1,000・黒の聖杯 2,400）1倍',
       'クラスの補正×11倍',
-      '攻撃力アップ×1.4（自分 0%・味方 40%）1倍',
-      'カード性能アップ×2.5（自分 20%・味方 130%）1.25倍',
+      '攻撃力アップ×1.2（自分 0%・味方 20%）1倍',
+      'カード性能アップ×1.8（自分 30%・味方 50%）1.2倍',
       '宝具威力アップ×2（自分 20%・黒の聖杯 80%）1倍',
       '敵への相性と特攻（平均）×11倍',
     ])
-    expect(detail).toHaveTextContent('味方はルーラーのスカサハ＝スカディ2騎の前提です。')
-    expect(detail).not.toHaveTextContent('コヤンスカヤ')
-  })
-
-  it.each([
-    ['Buster だけの騎', [], '味方が付ける特攻は、敵への相性と特攻に入っています。'],
-    ['宝具の色が複数ある騎', ['arts' as const], '味方が付ける特攻は計算に入れていません。'],
-  ])('味方の特攻を計算に入れたかを書く: %s', async (_, others, text) => {
-    const [id, servant] = svt(1, 6, { ...parts(6, 0, 1), card: 'buster' })
-    const more = others.map((card) => ({ range: 'one' as const, power: [1], parts: { ...parts(1, 0, 1), card } }))
-    io.np = { ...NP, servants: { [id]: { ...servant, attacks: [...servant.attacks, ...more] } } }
-    await open()
-    fireEvent.click(screen.getByRole('button', { name: /鯖1 / }))
-
-    expect(screen.getByText(/光のコヤンスカヤ2騎/)).toHaveTextContent(text)
+    expect(detail).toHaveTextContent('味方の分は、どの騎も同じサポート1騎ぶんです。')
   })
 
   it('高いものが無い騎は、理由の文を出さずに内訳だけを出す', async () => {
@@ -154,14 +140,14 @@ describe('周回の強さ: 強さ', () => {
     expect(screen.getAllByRole('row')).toHaveLength(8)
   })
 
-  it('内訳の無い古いデータは、次の更新のあとに出ると書く', async () => {
-    const old = Object.fromEntries([svt(1, 6)])
-    delete old[1]?.attacks[0]?.parts
-    io.np = { ...NP, version: 4, servants: old }
-    await open()
-    fireEvent.click(screen.getByRole('button', { name: /鯖1 / }))
+  it('前提の違う古いデータは並べず、次の更新のあとに出ると書く', () => {
+    io.np = { ...NP, version: 4 }
+    io.quests = null
+    render(<StrengthRankingPage />)
 
-    expect(screen.getByText('内訳は、次のデータ更新のあとに出ます。')).toBeInTheDocument()
+    expect(screen.getByText('周回の強さは、次のデータ更新のあとに出ます。')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(ranking()).toEqual([])
   })
 
   it('バーサーカーと宝具Lv未入力の扱いは、ガチャおすすめと同じ設定を使う', async () => {
