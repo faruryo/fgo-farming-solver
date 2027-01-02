@@ -58,7 +58,7 @@ const ServantRows = ({ row: { member, counts } }: { row: UpgradeRow }) => {
   return (
     <tbody className="border-b border-[color:var(--border)]">
       <tr>
-        <th scope="colgroup" colSpan={UPGRADES.length} className="pt-1.5 text-left font-semibold">
+        <th scope="rowgroup" colSpan={UPGRADES.length} className="pt-1.5 text-left font-semibold">
           <span className="flex items-center gap-2">
             <Face id={member.id} />
             <span className="min-w-0 [overflow-wrap:anywhere]">

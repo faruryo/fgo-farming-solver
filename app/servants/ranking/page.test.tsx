@@ -181,7 +181,7 @@ describe('周回の強さ: 強さ', () => {
 describe('周回の強さ: 何に使うと伸びるか', () => {
   const tab = () => press('何に使うと伸びるか')
   const cells = (id: number) => {
-    const name = screen.getByRole('columnheader', { name: (text) => text.startsWith(`鯖${id} `) })
+    const name = screen.getByRole('rowheader', { name: (text) => text.startsWith(`鯖${id} `) })
     return within(name.closest('tbody') as HTMLElement).getAllByRole('cell').map((c) => c.textContent)
   }
 
@@ -200,7 +200,7 @@ describe('周回の強さ: 何に使うと伸びるか', () => {
     own({ 1: { npLv: 5 }, 5: { npLv: 1 } })
     await open()
     tab()
-    const order = () => screen.getAllByRole('columnheader', { name: /鯖/ }).map((h) => /鯖(\d+)/.exec(h.textContent ?? '')?.[1])
+    const order = () => screen.getAllByRole('rowheader', { name: /鯖/ }).map((h) => /鯖(\d+)/.exec(h.textContent ?? '')?.[1])
     const sorted = () => screen.getAllByRole('columnheader').filter((h) => h.getAttribute('aria-sort') === 'descending').map((h) => h.textContent)
 
     expect(sorted()).toEqual(['宝具+1 ▼'])
