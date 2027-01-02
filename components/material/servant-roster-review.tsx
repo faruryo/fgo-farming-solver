@@ -122,7 +122,8 @@ const ServantPicker: React.FC<{
             onChange={e => setQuery(e.target.value)}
             aria-label={t('roster-import-servant-filter', '名前で絞り込む')}
             placeholder={t('roster-import-servant-filter', '名前で絞り込む')}
-            className="h-7 text-xs"
+            // iOS は 16px 未満の欄に触れると画面を拡大し、小窓の右が画面の外に出る
+            className="md:text-base"
           />
           <span className="flex flex-wrap gap-1">
             {options.map(s => (

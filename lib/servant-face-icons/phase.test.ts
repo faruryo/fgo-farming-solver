@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { FaceIconData } from '../servant-roster-import/types'
-import { SERVANT_FACE_ICONS_KEY } from './face-icons'
+import { SERVANT_FACE_ICONS_KEY, SERVANT_FACE_ICONS_VERSION } from './face-icons'
 import { runServantFaceIconsPhase } from './phase'
 import { makePng } from './png-fixture'
 
@@ -51,6 +51,7 @@ const run = (overrides: Partial<Parameters<typeof runServantFaceIconsPhase>[0]>)
   })
 
 const previousData = (overrides: Partial<FaceIconData> = {}): FaceIconData => ({
+  version: SERVANT_FACE_ICONS_VERSION,
   icons: [face('a1'), face('a2'), face('m1')].map(url => ({ servantId: url.includes('/m') ? 2 : 1, url, pixels: 'kept' })),
   failedUrls: [],
   etag: '"v1"',
@@ -107,6 +108,20 @@ describe('runServantFaceIconsPhase', () => {
     const data = stored(put)
     expect(data.icons.map(icon => icon.url)).toEqual(allUrls)
     expect(data.failedUrls).toEqual([])
+  })
+
+  it('adds only the missing faces when the stored data was built by older rules', async () => {
+    const servant = vi.fn((_url: string, init?: RequestInit) =>
+      new Headers(init?.headers).has('If-None-Match') ? new Response(null, { status: 304 }) : servantResponse('"v1"'),
+    )
+    const fetchSource = atlas({ servant })
+    const put = vi.fn().mockResolvedValue(undefined)
+    const get = vi.fn().mockResolvedValue(JSON.stringify(previousData({ version: undefined })))
+
+    await expect(run({ fetchSource, get, put })).resolves.toEqual({ failed: false })
+
+    expect(iconUrls(fetchSource)).toEqual([face('m-c')])
+    expect(stored(put).version).toBe(SERVANT_FACE_ICONS_VERSION)
   })
 
   it('does nothing when nice_servant is unchanged and nothing is left to retry', async () => {

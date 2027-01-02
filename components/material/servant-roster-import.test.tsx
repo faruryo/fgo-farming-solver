@@ -339,6 +339,16 @@ describe('取り込む前の確かめ', () => {
     expect(within(row).queryByRole('button', { name: 'セイバーアルトリア' })).not.toBeInTheDocument()
   })
 
+  it('名前で絞り込む欄は画面の幅によらず 16px にし、iOS Safari のフォーカス時の拡大を避ける', async () => {
+    renderIndex()
+    await importWith(done([needsReview('r1', {}, { reasons: ['unknown-face'] })]))
+    const row = reviewRowAt(0)
+    fireEvent.click(within(row).getByRole('button', { name: 'サーヴァントを選ぶ' }))
+    const classes = within(row).getByRole('textbox', { name: '名前で絞り込む' }).className.split(/\s+/)
+    expect(classes).toEqual(expect.arrayContaining(['text-base', 'md:text-base']))
+    expect(classes).not.toContain('md:text-sm')
+  })
+
   it('同名のサーヴァントは候補と選んだ後の表示でクラスを見分けられる', async () => {
     renderIndex()
     await importWith(done([needsReview('r1', {}, { reasons: ['unknown-face'] })]))
