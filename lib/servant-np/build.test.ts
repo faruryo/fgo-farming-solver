@@ -92,10 +92,43 @@ describe('buildServantNpData', () => {
     const result = one({})
 
     // Buster の味方（カード +100%）で 2 倍。最終は礼装の宝具威力 +80% で、さらに 1.8 倍
-    expect(result.attacks).toEqual([
+    expect(result.attacks).toMatchObject([
       { range: 'all', power: [9, 12, 13.5, 14.25, 15], finalPower: [16.2, 21.6, 24.3, 25.65, 27] },
     ])
     expect([result.atk.at(0), result.atk.at(-1), result.atk.length]).toEqual([90, 120, 31])
+  })
+
+  it('keeps the factors of the multiplier apart', () => {
+    const result = buildServantNpData(
+      [servant({
+        noblePhantasms: [phantasm([damage({ svals: flat(6000) })], { card: '3' })],
+        skills: [skill([buff('upCommandall', 200, { ckSelfIndv: [{ name: 'cardQuick' }] }), buff('upNpdamage', 200)])],
+      })],
+      { saber: {} },
+      { saber: 1100 },
+      {},
+    ).servants['1']
+    const [attack] = result.attacks
+
+    expect(attack.parts).toEqual({
+      card: 'quick',
+      np: [6, 6, 6, 6, 6],
+      cardRate: 0.8,
+      classRate: 1.1,
+      attack: { self: 0, ally: 0.4 },
+      cardPower: { self: 0.2, ally: 1.3 },
+      npPower: { self: 0.2, essence: 0.8 },
+    })
+    expect([attack.power[0], attack.finalPower?.[0]]).toEqual([22.176, 36.96])
+    const { parts } = attack
+    if (!parts) throw new Error('parts')
+    const product = (essence: number) =>
+      parts.np.map(np =>
+        round4(np * parts.cardRate * parts.classRate *
+          (1 + parts.attack.self + parts.attack.ally) *
+          (1 + parts.cardPower.self + parts.cardPower.ally) *
+          (1 + parts.npPower.self + essence)))
+    expect([product(0), product(parts.npPower.essence)]).toEqual([attack.power, attack.finalPower])
   })
 
   it('uses only the strengthened noble phantasm and skill', () => {
@@ -110,7 +143,7 @@ describe('buildServantNpData', () => {
       ],
     })
 
-    expect(result.attacks).toEqual([
+    expect(result.attacks).toMatchObject([
       { range: 'all', power: [14.4, 14.4, 14.4, 14.4, 14.4], finalPower: [25.92, 25.92, 25.92, 25.92, 25.92] },
     ])
   })

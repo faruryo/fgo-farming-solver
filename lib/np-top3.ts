@@ -5,7 +5,7 @@
 import type { Holdings } from './lucky-bag'
 import { createQuestHits, rateTable, roleValue, type QuestHits } from './np-quest-hits'
 import type { WaveQuest } from './quest-waves/types'
-import { SERVANT_NP_LV_MAX, type ServantLevel, type ServantLevels } from './servant-levels'
+import { SERVANT_NP_LV_MAX, type ServantLevels } from './servant-levels'
 import { CLASS_TRAITS, ENEMY_CLASSES, type EnemyClass, type ServantNp, type ServantNpData } from './servant-np/types'
 
 /** finalAll: 最終・全体 / finalOne: 最終・単体 / midAll: 道中・全体 / midOne: 道中・単体 */
@@ -20,7 +20,7 @@ export type NpEnemy = (typeof NP_ENEMIES)[number]
 export type NpAttribute = 'sky' | 'earth' | 'human'
 
 const KNIGHTS = ENEMY_CLASSES.slice(0, 7)
-const TOP = 3
+export const TOP = 3
 /** 威力の差がこの割合より小さいときは、上がったと数えない */
 const MARGIN = 1.03
 /** 道中で比べる騎の、味方の宝具の威力の倍率と、味方に渡す NP（%） */
@@ -68,6 +68,9 @@ export type NpMember = {
   npLv: number
   /** 宝具Lv が未入力で、みなした値を使っている */
   assumed: boolean
+  /** 育成の入力。未入力と、未所持を引いた直後は無い */
+  lv?: number
+  fouAtk?: number
 }
 
 export type NpRanked = NpMember & { power: number }
@@ -127,11 +130,14 @@ export const servantLvCap = (rarity: number): number => LV_CAPS.get(rarity) ?? 9
 export const FOU_ATK = 1000
 /** 黒の聖杯（最大解放・Lv100）の攻撃力。最終だけ足す */
 export const ESSENCE_ATK = 2400
-const atkAt = (servant: ServantNp, level: ServantLevel | undefined): number =>
-  (servant.atk.at(Math.min(Math.max((level?.lv ?? 0) - servantLvCap(servant.rarity), 0), servant.atk.length - 1)) ?? 0) +
-  Math.max(level?.fouAtk ?? 0, FOU_ATK)
+/** 攻撃力の内訳。`lv` は比べるときの Lv */
+export const atkParts = ({ servant, lv = 0, fouAtk = 0 }: NpMember): { lv: number; base: number; fou: number } => {
+  const cap = servantLvCap(servant.rarity)
+  const over = Math.min(Math.max(lv - cap, 0), servant.atk.length - 1)
+  return { lv: cap + over, base: servant.atk.at(over) ?? 0, fou: Math.max(fouAtk, FOU_ATK) }
+}
 
-const roleRate = (servant: ServantNp, npLv: number, role: NpRole): number => {
+export const roleRate = (servant: ServantNp, npLv: number, role: NpRole): number => {
   if (!playsRole(servant, role)) return 0
   const range = roleRange(role)
   return Math.max(0, ...servant.attacks.filter(a => a.range === range).map(a => atNpLv(roleValue(role, a.power, a.finalPower), npLv)))
@@ -176,40 +182,40 @@ const rankAmong = (others: readonly { power: number }[], now: number, next: numb
   return { before, after: Math.min(before, 1 + others.filter(m => m.power * MARGIN > next).length) }
 }
 
+/** 相手によらない威力（攻撃力 × 宝具の倍率）。最終は黒の聖杯の攻撃力も足す */
+export const strengthOf = (member: NpMember, role: NpRole): number => {
+  const { base, fou } = atkParts(member)
+  return roleRate(member.servant, member.npLv, role) * (base + fou + (isMid(role) ? 0 : ESSENCE_ATK))
+}
+
 /** 手持ちを、宝具Lv を決めた形にする。宝具のデータが無いサーヴァントは入れない */
-const createMembers = (
+export const createMembers = (
   servants: ReadonlyMap<number, ServantNp>,
   holdings: Holdings,
+  levels: ServantLevels,
   view: NpView,
-): Map<number, NpMember> =>
-  new Map(
+): Map<number, NpMember> => {
+  const byId = new Map(Object.entries(levels).map(([id, level]) => [Number(id), level]))
+  return new Map(
     [...holdings].flatMap(([id, npLv]): [number, NpMember][] => {
       const servant = servants.get(id)
       if (!servant) return []
       const assumedLv = servant.rarity < 5 ? view.unentered : 1
-      return [[id, { id, servant, npLv: npLv ?? assumedLv, assumed: npLv === null }]]
+      const level = byId.get(id)
+      return [[id, { id, servant, npLv: npLv ?? assumedLv, assumed: npLv === null, lv: level?.lv, fouAtk: level?.fouAtk }]]
     }),
   )
+}
 
 /** 役割・相手・特攻の相手・天地人ごとの順位表。同じ表は1度だけ作る */
-const createRankTable = (
-  members: readonly NpMember[],
-  data: ServantNpData,
-  levels: ServantLevels,
-) => {
+const createRankTable = (members: readonly NpMember[], data: ServantNpData) => {
   const affinity = rateTable(data.affinity)
   const attributeAffinity = rateTable(data.attributeAffinity)
-  const byId = new Map(Object.entries(levels).map(([id, level]) => [Number(id), level]))
-  /** 相手によらない威力 */
-  const strength = ({ id, servant, npLv: held }: NpMember, npLv: number, role: NpRole): number =>
-    roleRate(servant, npLv, role) *
-    // 未所持の騎に値が残っていても、引いた直後は上限 Lv・フォウくん +1000 で比べる
-    (atkAt(servant, held === 0 ? undefined : byId.get(id)) + (isMid(role) ? 0 : ESSENCE_ATK))
   const power = (member: NpMember, npLv: number, role: NpRole, enemy: NpEnemy, target?: string, chosen?: NpAttribute): number => {
     const { servant } = member
     // 道中の敵は HP が低く1割の差を気にする場面が少ないので、天地人（相性と特攻）は最終にだけ掛ける
     const attribute = isMid(role) ? undefined : chosen
-    return strength(member, npLv, role) *
+    return strengthOf({ ...member, npLv }, role) *
       enemyRate(affinity, servant, npLv, role, enemy, attribute) *
       specialRate(servant, npLv, role, target) *
       ((attribute && attributeAffinity.get(servant.attribute)?.get(attribute)) ?? 1)
@@ -236,13 +242,13 @@ const createRankTable = (
     const ranks = rankAmong(others, power(member, member.npLv, role, enemy, target, attribute), next)
     return { ...ranks, above: others.slice(0, ranks.after - 1) }
   }
-  return { table, rank, strength }
+  return { table, rank }
 }
 type RankTable = ReturnType<typeof createRankTable>
 
 const isRise = <R extends Omit<Rank, 'above'>>(r: R | null): r is R => r !== null && r.after <= TOP && r.after < r.before
 
-const isRiseAmong = (others: readonly { power: number }[], now: number, next: number): boolean =>
+export const isRiseAmong = (others: readonly { power: number }[], now: number, next: number): boolean =>
   isRise(rankAmong(others, now, next))
 
 /** 役割ひとつについて、上がる相手と、いちばん良い相手での順位 */
@@ -305,13 +311,13 @@ export const createNpRanking = (
   quests: readonly WaveQuest[] | null = null,
 ): NpRanking => {
   const servants = new Map(Object.entries(data.servants).map(([id, servant]) => [Number(id), servant]))
-  const members = createMembers(servants, holdings, view)
+  const members = createMembers(servants, holdings, levels, view)
   const compared = ({ servant }: NpMember) => view.berserker || servant.className !== 'berserker'
   const rivals = [...members.values()].filter(m => compared(m))
-  const ranks = createRankTable(rivals, data, levels)
+  const ranks = createRankTable(rivals, data)
   const roles: readonly NpRole[] = view.role === 'every' ? NP_ROLES : [view.role]
   const questHits =
-    quests && createQuestHits({ quests, data, rivals, roles, strength: ranks.strength, isRise: isRiseAmong, depth: TOP })
+    quests && createQuestHits({ quests, data, rivals, roles, strength: strengthOf, isRise: isRiseAmong, depth: TOP })
 
   const judgeMember = (member: NpMember): NpJudgement => {
     if (member.npLv >= SERVANT_NP_LV_MAX) return { kind: 'max' }

@@ -1,5 +1,5 @@
 import type { ClassName } from '../../interfaces/atlas-academy'
-import { CLASS_TRAITS, ENEMY_CLASSES, type NpCard, type ServantNp, type ServantNpData } from './types'
+import { CLASS_TRAITS, ENEMY_CLASSES, type NpCard, type NpParts, type ServantNp, type ServantNpData } from './types'
 
 type Sval = {
   Value?: number
@@ -214,13 +214,20 @@ const isUnlimited = (buff: Buff): boolean => (buff.ckSelfIndv?.length ?? 0) === 
 const npFactorOf = (effects: readonly SelfEffect[], essence: number): number =>
   1 + sumBuffs(effects, 'upNpdamage', isUnlimited) + essence
 
-const selfBoost = (servant: NpSourceServant, phantasm: NpSourcePhantasm, card: NpCard, essence: number): number => {
+type Boost = Pick<NpParts, 'attack' | 'cardPower' | 'npPower'>
+
+const selfBoost = (servant: NpSourceServant, phantasm: NpSourcePhantasm, card: NpCard): Boost => {
   const effects = selfEffects(servant, phantasm)
   const ally = ALLIES.get(card)
-  const attack = sumBuffs(effects, 'upAtk', isUnlimited) + (ally?.attack ?? 0)
-  const cardPower = sumBuffs(effects, 'upCommandall', buff => cardsOf(buff).includes(card)) + (ally?.card ?? 0)
-  return (1 + attack) * (1 + cardPower) * npFactorOf(effects, essence)
+  return {
+    attack: { self: sumBuffs(effects, 'upAtk', isUnlimited), ally: ally?.attack ?? 0 },
+    cardPower: { self: sumBuffs(effects, 'upCommandall', buff => cardsOf(buff).includes(card)), ally: ally?.card ?? 0 },
+    npPower: { self: sumBuffs(effects, 'upNpdamage', isUnlimited), essence: ESSENCE_NP_POWER },
+  }
 }
+
+const multiplierOf = ({ attack, cardPower, npPower }: Boost, essence: number): number =>
+  (1 + (attack.self + attack.ally)) * (1 + (cardPower.self + cardPower.ally)) * (1 + npPower.self + essence)
 
 const cardOf = (phantasm: NpSourcePhantasm): NpCard | undefined => CARDS.get(String(phantasm.card).toLowerCase())
 
@@ -229,15 +236,24 @@ const attacksOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantas
     const damage = phantasm.functions.find(f => isDamage(f))
     const card = cardOf(phantasm)
     if (!damage || !card) return []
-    const base = ((CARD_RATES.get(card) ?? 1) * classRate) / 1000
+    const parts: NpParts = {
+      card,
+      np: damage.svals.map(s => (s.Value ?? 0) / 1000),
+      cardRate: CARD_RATES.get(card) ?? 1,
+      classRate: classRate / 1000,
+      ...selfBoost(servant, phantasm, card),
+    }
+    // 掛ける順を変えると、丸めた4桁目がずれる騎が出る
+    const base = (parts.cardRate * classRate) / 1000
     const powerWith = (essence: number) => {
-      const boost = selfBoost(servant, phantasm, card, essence)
-      return damage.svals.map(s => round(((s.Value ?? 0) / 1000) * base * boost, 4))
+      const boost = multiplierOf(parts, essence)
+      return parts.np.map(np => round(np * base * boost, 4))
     }
     return [{
       range: damage.funcTargetType === 'enemyAll' ? 'all' as const : 'one' as const,
       power: powerWith(0),
       finalPower: powerWith(ESSENCE_NP_POWER),
+      parts,
     }]
   })
 

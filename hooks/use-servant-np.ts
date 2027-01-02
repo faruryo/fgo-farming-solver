@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { QUEST_WAVES_VERSION, type WaveQuest } from '../lib/quest-waves/types'
-import { SERVANT_NP_VERSION, type ServantNpData } from '../lib/servant-np/types'
+import { SERVANT_NP_OLDEST_VERSION, type ServantNpData } from '../lib/servant-np/types'
 
 /** 件数は無くても並べられるので、敵のデータはこの時間までしか待たない */
 const QUEST_TIMEOUT_MS = 8000
@@ -39,7 +39,7 @@ type NpSource = {
 const fetchSource = async (withQuests: boolean): Promise<NpSource> => {
   const [data, quests] = await Promise.all([fetchServantNp(), withQuests ? fetchQuests().catch(() => null) : null])
   // 古い版の宝具のデータには、敵の特性と照らす値が無い
-  return { data, quests: data.version === SERVANT_NP_VERSION ? quests : null }
+  return { data, quests: (data.version ?? 0) >= SERVANT_NP_OLDEST_VERSION ? quests : null }
 }
 
 export type ServantNpStatus = 'idle' | 'loading' | 'ready' | 'error'

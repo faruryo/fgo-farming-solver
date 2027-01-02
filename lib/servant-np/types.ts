@@ -44,6 +44,21 @@ export type NpAttack = {
   power: number[]
   /** `power` に礼装の宝具威力を足した、最終の値。`final*` は版3のデータに無いので省略可 */
   finalPower?: number[]
+  /** `power` と `finalPower` の内訳。版4までのデータには無い */
+  parts?: NpParts
+}
+
+export type NpParts = {
+  card: NpCard
+  /** 宝具1〜5 の、宝具そのものの倍率（6 は 600%） */
+  np: number[]
+  cardRate: number
+  classRate: number
+  /** 自分 / 味方 */
+  attack: { self: number; ally: number }
+  cardPower: { self: number; ally: number }
+  /** essence は最終だけに足す礼装の分 */
+  npPower: { self: number; essence: number }
 }
 
 export type ServantNp = {
@@ -75,7 +90,9 @@ export type ServantNp = {
 }
 
 /** 作り方を変えたら上げる。前回の値と違えば、元のデータが変わっていなくても作り直す */
-export const SERVANT_NP_VERSION = 4
+export const SERVANT_NP_VERSION = 5
+/** 画面が件数を出せるいちばん古い版。版4は内訳（`parts`）が無いだけで、計算は同じ */
+export const SERVANT_NP_OLDEST_VERSION = 4
 
 export type ServantNpData = {
   version?: number
