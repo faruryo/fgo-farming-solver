@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FaceIconData } from '../servant-roster-import/types'
 import {
+  SERVANT_FACE_ICONS_VERSION,
   buildFaceIconData,
   isSameFaceIconData,
   listFaceIconSources,
@@ -43,6 +44,20 @@ describe('listFaceIconSources', () => {
       { id: 1, type: 'normal' },
       servant(2, 'normal', { '1': 'same', '2': 'same', '3': '' }),
     ])).toEqual([{ servantId: 2, url: 'same' }])
+  })
+
+  it('counts both forms of a paired servant, and the face showing them together, as the servant in the roster', () => {
+    const pair = (id: number, faces: NonNullable<FaceSourceServant['extraAssets']>['faces']): FaceSourceServant => ({
+      id,
+      type: 'normal',
+      script: { transformInfo: { saveTransformDefault: 1 } },
+      extraAssets: { faces },
+    })
+
+    expect(listFaceIconSources([
+      pair(1, { ascension: { '1': 'a1' }, transformGroup: { '1': 'a1-group' } }),
+      pair(2, { ascension: { '1': 'b1' }, costume: { '230': 'b-c' }, transformGroup: { '1': 'b1-group', '230': 'b-c-group' } }),
+    ])).toEqual(['a1', 'a1-group', 'b1', 'b-c', 'b1-group', 'b-c-group'].map(url => ({ servantId: 1, url })))
   })
 })
 
@@ -93,6 +108,7 @@ describe('buildFaceIconData', () => {
     })
 
     expect(data).toEqual({
+      version: SERVANT_FACE_ICONS_VERSION,
       icons: [entry(1, 'a1'), entry(9, 'n1'), entry(1, 'a2')],
       failedUrls: ['n2'],
       etag: 'v2',
@@ -103,7 +119,7 @@ describe('buildFaceIconData', () => {
 
 describe('parseFaceIconData', () => {
   it('reads stored data', () => {
-    const stored = { icons: [entry(1, 'a1')], failedUrls: ['a2'], etag: 'v1', updatedAt: 'x' }
+    const stored = { version: 1, icons: [entry(1, 'a1')], failedUrls: ['a2'], etag: 'v1', updatedAt: 'x' }
     expect(parseFaceIconData(JSON.stringify(stored))).toEqual(stored)
   })
 
@@ -113,11 +129,17 @@ describe('parseFaceIconData', () => {
 })
 
 describe('needsUnconditionalFetch', () => {
+  const version = SERVANT_FACE_ICONS_VERSION
+
   it('is unconditional without data or with faces left to retry', () => {
     expect(needsUnconditionalFetch(null)).toBe(true)
-    expect(needsUnconditionalFetch({ icons: [], failedUrls: ['a'] })).toBe(true)
-    expect(needsUnconditionalFetch({ icons: [], failedUrls: [], etag: 'v1' })).toBe(false)
-    expect(needsUnconditionalFetch({ icons: [] })).toBe(false)
+    expect(needsUnconditionalFetch({ version, icons: [], failedUrls: ['a'] })).toBe(true)
+    expect(needsUnconditionalFetch({ version, icons: [], failedUrls: [], etag: 'v1' })).toBe(false)
+    expect(needsUnconditionalFetch({ version, icons: [] })).toBe(false)
+  })
+
+  it('is unconditional when the stored data was built by older rules', () => {
+    expect(needsUnconditionalFetch({ icons: [], etag: 'v1' })).toBe(true)
   })
 })
 
@@ -128,6 +150,7 @@ describe('isSameFaceIconData', () => {
     expect(isSameFaceIconData(data, { ...data, updatedAt: 'new' })).toBe(true)
     expect(isSameFaceIconData(null, data)).toBe(false)
     expect(isSameFaceIconData(data, { ...data, etag: 'v2' })).toBe(false)
+    expect(isSameFaceIconData(data, { ...data, version: 2 })).toBe(false)
     expect(isSameFaceIconData(data, { ...data, failedUrls: ['a2'] })).toBe(false)
     expect(isSameFaceIconData(data, { ...data, icons: [entry(1, 'a1'), entry(1, 'a2')] })).toBe(false)
   })

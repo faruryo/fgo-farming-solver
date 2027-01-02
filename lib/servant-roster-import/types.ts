@@ -10,6 +10,8 @@ export type FaceIconEntry = { servantId: number; url: string; pixels: string }
 
 /** 照合用のデータ（配る形）。`icons` 以外の欄は作る処理の記録で、読む側は使わない */
 export type FaceIconData = {
+  /** 並べる顔の決まりの版（無いのは、版を付ける前のデータ） */
+  version?: number
   icons: FaceIconEntry[]
   /** 前回取得できなかったアイコンの URL（次の実行で取り直す） */
   failedUrls?: string[]
