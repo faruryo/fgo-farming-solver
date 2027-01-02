@@ -24,6 +24,7 @@ const ROUTES = [
   '/quests',
   '/servants',
   '/servants/100100',
+  '/servants/ranking',
   '/todo',
 ] as const
 

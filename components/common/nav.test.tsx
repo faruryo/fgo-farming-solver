@@ -15,8 +15,9 @@ vi.mock('next-auth/react', () => ({
   useSession: () => mockSession(),
 }))
 
+const mockPathname = vi.fn().mockReturnValue('/')
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/',
+  usePathname: () => mockPathname(),
 }))
 
 vi.mock('../../hooks/use-cloud-sync', () => ({
@@ -38,9 +39,21 @@ const openMenu = async () => {
 
 beforeEach(() => {
   mockSession.mockReturnValue({ data: null, status: 'unauthenticated' })
+  mockPathname.mockReturnValue('/')
 })
 
 describe('Nav', () => {
+  it('周回の強さを開いているときは、サーヴァント一覧を選択中にしない', async () => {
+    mockPathname.mockReturnValue('/servants/ranking')
+    await openMenu()
+    const link = (name: string) => screen.getByText(name).closest('a') as HTMLElement
+    // 選択中の項目にだけ、右端の印が出る
+    const active = (name: string) => link(name).querySelector('.ml-auto') !== null
+
+    expect(link('周回の強さ')).toHaveAttribute('href', '/servants/ranking')
+    expect([active('周回の強さ'), active('サーヴァント一覧')]).toEqual([true, false])
+  })
+
   it('hides the history item when unauthenticated', async () => {
     await openMenu()
     expect(screen.queryByText('計算履歴')).not.toBeInTheDocument()

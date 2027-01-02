@@ -161,6 +161,11 @@ describe('ガチャおすすめ: ピックアップ召喚', () => {
     expect(within(card('重ねる召喚')).getByText('top3 が上がる 1 / 1騎')).toBeTruthy()
   })
 
+  it('手持ちの top3 から、順位の理由のページへ行ける', () => {
+    open([UP])
+    expect(screen.getByRole('link', { name: '強さの理由を見る（周回の強さランキング）' }).getAttribute('href')).toBe('/servants/ranking')
+  })
+
   it('未所持の騎は「引いて」の文にし、手持ちの top3 も引いて上がる分を数える', () => {
     open([LOW, UP])
     expect(within(card('高い 召喚')).getByText('引いて宝具1なら')).toBeTruthy()

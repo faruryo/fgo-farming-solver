@@ -9,9 +9,6 @@ import {
 } from './build'
 
 const round4 = (value: number) => Number(value.toFixed(4))
-/** 光のコヤンスカヤの特攻。`npFactor` は本人の宝具威力の枠 */
-const koyanskaya = (npFactor = 1) =>
-  ({ anyOf: ['202', '1001'], add: round4(1 / npFactor), finalAdd: round4(1 / (npFactor + 0.8)) })
 const levels = (...values: number[]) => values.map(Value => ({ Value }))
 const flat = (value: number) => levels(value, value, value, value, value)
 
@@ -91,11 +88,44 @@ describe('buildServantNpData', () => {
   it('multiplies the damage by the card and lists the attack from the level cap to 120', () => {
     const result = one({})
 
-    // Buster の味方（カード +100%）で 2 倍。最終は礼装の宝具威力 +80% で、さらに 1.8 倍
-    expect(result.attacks).toEqual([
-      { range: 'all', power: [9, 12, 13.5, 14.25, 15], finalPower: [16.2, 21.6, 24.3, 25.65, 27] },
+    // 味方1騎ぶん（攻撃力 +20%、カード +50%）で 1.8 倍。最終は礼装の宝具威力 +80% で、さらに 1.8 倍
+    expect(result.attacks).toMatchObject([
+      { range: 'all', power: [8.1, 10.8, 12.15, 12.825, 13.5], finalPower: [14.58, 19.44, 21.87, 23.085, 24.3] },
     ])
     expect([result.atk.at(0), result.atk.at(-1), result.atk.length]).toEqual([90, 120, 31])
+  })
+
+  it('keeps the factors of the multiplier apart', () => {
+    const result = buildServantNpData(
+      [servant({
+        noblePhantasms: [phantasm([damage({ svals: flat(6000) })], { card: '3' })],
+        skills: [skill([buff('upCommandall', 200, { ckSelfIndv: [{ name: 'cardQuick' }] }), buff('upNpdamage', 200)])],
+      })],
+      { saber: {} },
+      { saber: 1100 },
+      {},
+    ).servants['1']
+    const [attack] = result.attacks
+
+    expect(attack.parts).toEqual({
+      card: 'quick',
+      np: [6, 6, 6, 6, 6],
+      cardRate: 0.8,
+      classRate: 1.1,
+      attack: { self: 0, ally: 0.2 },
+      cardPower: { self: 0.2, ally: 0.5 },
+      npPower: { self: 0.2, essence: 0.8 },
+    })
+    expect([attack.power[0], attack.finalPower?.[0]]).toEqual([12.9254, 21.5424])
+    const { parts } = attack
+    if (!parts) throw new Error('parts')
+    const product = (essence: number) =>
+      parts.np.map(np =>
+        round4(np * parts.cardRate * parts.classRate *
+          (1 + parts.attack.self + parts.attack.ally) *
+          (1 + parts.cardPower.self + parts.cardPower.ally) *
+          (1 + parts.npPower.self + essence)))
+    expect([product(0), product(parts.npPower.essence)]).toEqual([attack.power, attack.finalPower])
   })
 
   it('uses only the strengthened noble phantasm and skill', () => {
@@ -110,8 +140,8 @@ describe('buildServantNpData', () => {
       ],
     })
 
-    expect(result.attacks).toEqual([
-      { range: 'all', power: [14.4, 14.4, 14.4, 14.4, 14.4], finalPower: [25.92, 25.92, 25.92, 25.92, 25.92] },
+    expect(result.attacks).toMatchObject([
+      { range: 'all', power: [12.6, 12.6, 12.6, 12.6, 12.6], finalPower: [22.68, 22.68, 22.68, 22.68, 22.68] },
     ])
   })
 
@@ -130,47 +160,21 @@ describe('buildServantNpData', () => {
   ])('does not count a self buff limited by %s', (_, limited) => {
     const result = one({ skills: [skill([limited])] })
 
-    expect(result.attacks[0].power[0]).toBe(9)
+    expect(result.attacks[0].power[0]).toBeCloseTo(8.1)
   })
 
   const powerOf = (card: string, functions: NpSourceFunction[]) =>
     one({ noblePhantasms: [phantasm([damage()], { card })], skills: [skill(functions)] }).attacks[0].power[0]
 
   it.each([
-    ['buster', '2', 'cardBuster', 2.5 / 2],
-    ['arts', '1', 'cardArts', 2.5 / 2],
-    ['quick', '3', 'cardQuick', 2.8 / 2.3],
-  ])('adds the %s card buffs of the allies to the servant\'s own, instead of multiplying them', (_, card, name, ratio) => {
+    ['buster', '2', 'cardBuster'],
+    ['arts', '1', 'cardArts'],
+    ['quick', '3', 'cardQuick'],
+  ])('adds the same buffs of one ally to the %s servant\'s own, instead of multiplying them', (_, card, name) => {
     const own = buff('upCommandall', 500, { ckSelfIndv: [{ name }] })
 
-    expect(powerOf(card, [own]) / powerOf(card, [])).toBeCloseTo(ratio)
-  })
-
-  it.each([
-    ['buster', '2', 1.5],
-    ['arts', '1', 1.9 / 1.4],
-    ['quick', '3', 1.9 / 1.4],
-  ])('adds the ATK buffs of the %s allies to the servant\'s own', (_, card, ratio) => {
-    expect(powerOf(card, [buff('upAtk', 500)]) / powerOf(card, [])).toBeCloseTo(ratio)
-  })
-
-  it.each([
-    ['only Buster noble phantasms', ['2', '2'], [koyanskaya()]],
-    ['a Buster and an Arts one', ['2', '1'], []],
-    ['an Arts one', ['1'], []],
-    ['a Quick one', ['3'], []],
-  ])('gives the special attack of the allies to a servant with %s', (_, cards, expected) => {
-    const noblePhantasms = cards.map((card, i) => phantasm([damage()], { id: i, name: String(i), card }))
-    const result = one({ noblePhantasms })
-
-    expect(result.versus.skill).toEqual(expected)
-    expect(result.specials).toEqual([])
-  })
-
-  it('divides the special attack of the allies by the larger buff of two Buster noble phantasms', () => {
-    const noblePhantasms = [100, 200].map((up, i) => phantasm([buff('upNpdamage', up), damage()], { id: i, name: String(i) }))
-
-    expect(one({ noblePhantasms }).versus.skill).toEqual([koyanskaya(1.2)])
+    expect(powerOf(card, [own]) / powerOf(card, [])).toBeCloseTo(2 / 1.5)
+    expect(powerOf(card, [buff('upAtk', 500)]) / powerOf(card, [])).toBeCloseTo(1.7 / 1.2)
   })
 
   it('divides a special attack by the noble phantasm damage buffs it is added to, the essence only at the end', () => {
@@ -179,9 +183,9 @@ describe('buildServantNpData', () => {
     })
 
     expect(result.versus.skill)
-      .toEqual([{ anyOf: ['2002'], add: round4(0.5 / 1.3), finalAdd: round4(0.5 / 2.1) }, koyanskaya(1.3)])
-    expect(result.attacks[0].power[0]).toBeCloseTo(4.5 * 2 * 1.3)
-    expect(result.attacks[0].finalPower?.[0]).toBeCloseTo(4.5 * 2 * 2.1)
+      .toEqual([{ anyOf: ['2002'], add: round4(0.5 / 1.3), finalAdd: round4(0.5 / 2.1) }])
+    expect(result.attacks[0].power[0]).toBeCloseTo(4.5 * 1.8 * 1.3)
+    expect(result.attacks[0].finalPower?.[0]).toBeCloseTo(4.5 * 1.8 * 2.1)
   })
 
   it('counts the skill of a form only for the noble phantasm used in that form', () => {
@@ -201,16 +205,46 @@ describe('buildServantNpData', () => {
       }).attacks.map(a => [a.range, a.power[0]])
 
     // 前の姿で使うと後の姿になり、後の姿で使っても姿は変わらない
-    expect(powers([transform], [buff('upNpdamage', 300)])).toEqual([['one', 18], ['all', 23.4]])
+    expect(powers([transform], [buff('upNpdamage', 300)])).toEqual([['one', 14.85], ['all', 19.305]])
     // どちらで使っても、もう片方の姿になる
-    expect(powers([transform, buff('upNpdamage', 300)], [transform])).toEqual([['one', 18], ['all', 23.4]])
+    expect(powers([transform, buff('upNpdamage', 300)], [transform])).toEqual([['one', 14.85], ['all', 19.305]])
+  })
+
+  it('uses the skills of one ascension when all three skills change, and takes the one with the higher damage', () => {
+    const forms = (first: NpSourceFunction[], second: NpSourceFunction[]) =>
+      one({
+        skills: [1, 2, 3].flatMap(num => [
+          skill(num === 1 ? first : [], { id: num * 10 + 1, num, priority: 1 }),
+          skill(num === 1 ? second : [], { id: num * 10 + 2, num, priority: 2 }),
+        ]),
+      })
+    const knights = buff('upDamage', 500, { ckOpIndv: [{ id: 100 }] })
+    const stronger = [buff('upNpdamage', 300), knights]
+    const weaker = [buff('upAtk', 100)]
+
+    for (const result of [forms(stronger, weaker), forms(weaker, stronger)]) {
+      expect(result.attacks[0].parts).toMatchObject({ attack: { self: 0 }, npPower: { self: 0.3 } })
+      expect(result.versus.skill.map(v => v.anyOf)).toEqual([['100']])
+    }
+  })
+
+  it('reads a noble phantasm special attack whose rate does not grow with the number of traits', () => {
+    const special = damage({
+      funcType: 'damageNpIndividualSum',
+      svals: flat(3000).map(v => ({ ...v, TargetList: [202, 203], Value2: 1500, Correction: 0 })),
+    })
+
+    expect(one({ noblePhantasms: [phantasm([special])] }).versus.np).toEqual([
+      { trait: '202', rates: [1.5, 1.5, 1.5, 1.5, 1.5] },
+      { trait: '203', rates: [1.5, 1.5, 1.5, 1.5, 1.5] },
+    ])
   })
 
   it('counts a buff for allies with a trait only when the servant has that trait', () => {
     const limited = skill([buff('upAtk', 200, { target: 'ptAll', functvals: [{ id: 2002 }, { id: 2000 }] })])
     const result = one({ traits: [{ id: 2000 }], skills: [limited] })
 
-    expect(result.attacks[0].power[0]).toBeCloseTo(10.8)
+    expect(result.attacks[0].power[0]).toBeCloseTo(9.45)
     expect(result.party.boost).toBe(1)
   })
 
@@ -220,8 +254,8 @@ describe('buildServantNpData', () => {
     const result = one({ traits: [{ id: 1000 }, { id: 10009 }], skills: [skill([every, without])] })
     const met = one({ traits: [{ id: 1000 }, { id: 200 }, { id: 10009 }], skills: [skill([every, without])] })
 
-    expect(result.attacks[0].power[0]).toBeCloseTo(9)
-    expect(met.attacks[0].power[0]).toBeCloseTo(10.8)
+    expect(result.attacks[0].power[0]).toBeCloseTo(8.1)
+    expect(met.attacks[0].power[0]).toBeCloseTo(9.45)
     expect(result.party.boost).toBeCloseTo(1.1)
   })
 
@@ -387,7 +421,6 @@ describe('buildServantNpData', () => {
       skill: [
         { anyOf: ['300&303'], add: 0.4, finalAdd: 0.2439 },
         { anyOf: ['99999'], add: 0.4, finalAdd: 0.2439 },
-        koyanskaya(1.25),
       ],
     })
   })
@@ -395,7 +428,7 @@ describe('buildServantNpData', () => {
   it('keeps one buff against either of two traits as one, so that it is not added twice', () => {
     const either = buff('upDamage', 500, { ckOpIndv: [{ id: 303 }, { id: 300 }] })
 
-    expect(one({ skills: [skill([either])] }).versus.skill).toEqual([{ anyOf: ['300', '303'], add: 0.5, finalAdd: 0.2778 }, koyanskaya()])
+    expect(one({ skills: [skill([either])] }).versus.skill).toEqual([{ anyOf: ['300', '303'], add: 0.5, finalAdd: 0.2778 }])
   })
 
   it('takes the special attack buffs of the stronger noble phantasm when there are two', () => {
@@ -405,7 +438,7 @@ describe('buildServantNpData', () => {
       phantasm([before(500), damage()], { id: 2, name: 'b' }),
     ]
 
-    expect(one({ noblePhantasms }).versus.skill).toEqual([{ anyOf: ['2002'], add: 0.5, finalAdd: 0.2778 }, koyanskaya()])
+    expect(one({ noblePhantasms }).versus.skill).toEqual([{ anyOf: ['2002'], add: 0.5, finalAdd: 0.2778 }])
   })
 
   it('lists the growing rates of a noble phantasm special attack, and nothing for a support', () => {

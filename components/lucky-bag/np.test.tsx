@@ -370,6 +370,14 @@ describe('宝具を重ねたい順: 周回クエストの件数', () => {
     expect(screen.getByText(/敵の HP に届くかは見ていません/)).toBeInTheDocument()
   })
 
+  it.each([
+    ['今の版', SERVANT_NP_VERSION, 0],
+    ['古い版', SERVANT_NP_VERSION - 1, 1],
+  ])('宝具のデータが%sのとき、順位が前の前提のままかを正しく書く', async (_, version, notes) => {
+    await openWith({ ...np, version }, async () => Response.json(QUESTS))
+    expect(screen.queryAllByText(/いまの順位は、前の前提で計算したもの/)).toHaveLength(notes)
+  })
+
   it('騎ごとの件数は、クエストの種類ごとに分けて出す', async () => {
     const of = (id: number, group: string) => ({ id, name: '', group, waves: [[{ ...dragon, traits: [2002, id] }]] })
     const quests = [of(1, 'オーディール・コール'), of(2, '冠位研鑽戦'), of(3, '夏のイベント')]

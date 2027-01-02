@@ -16,23 +16,12 @@ type NpViewControlsProps = {
   hasUnentered: boolean
 }
 
-/** 比べ方の切り替え */
-export const NpViewControls = ({ view, onChange, hasUnentered }: NpViewControlsProps) => {
+/** 比べる相手の切り替え（バーサーカーと、宝具Lv未入力の扱い） */
+export const NpCompareOptions = ({ view, onChange, hasUnentered }: NpViewControlsProps) => {
   const { t } = useTranslation('gacha')
-  const roleName = useRoleName()
-  const roleLabel = t('role-label', '強くしたい役割')
   const unenteredLabel = t('unentered-label', '宝具Lv未入力の★4以下')
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
-      <div className="flex flex-wrap items-center gap-2">
-        <span>{roleLabel}</span>
-        <Segmented
-          label={roleLabel}
-          value={view.role}
-          options={ROLE_VALUES.map((r) => [r, r === 'every' ? t('role-every', 'すべて') : roleName(r)] as const)}
-          onChange={(role) => onChange({ ...view, role })}
-        />
-      </div>
+    <>
       <label className="flex min-h-11 cursor-pointer items-center gap-2">
         <Checkbox className="size-5" checked={view.berserker} onCheckedChange={(berserker) => onChange({ ...view, berserker })} />
         {t('berserker', 'バーサーカーも含めて比べる')}
@@ -51,6 +40,28 @@ export const NpViewControls = ({ view, onChange, hasUnentered }: NpViewControlsP
           />
         </div>
       )}
+    </>
+  )
+}
+
+/** 比べ方の切り替え */
+export const NpViewControls = (props: NpViewControlsProps) => {
+  const { view, onChange } = props
+  const { t } = useTranslation('gacha')
+  const roleName = useRoleName()
+  const roleLabel = t('role-label', '強くしたい役割')
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <span>{roleLabel}</span>
+        <Segmented
+          label={roleLabel}
+          value={view.role}
+          options={ROLE_VALUES.map((r) => [r, r === 'every' ? t('role-every', 'すべて') : roleName(r)] as const)}
+          onChange={(role) => onChange({ ...view, role })}
+        />
+      </div>
+      <NpCompareOptions {...props} />
     </div>
   )
 }
