@@ -3,7 +3,7 @@
  * 役割と相手のクラスごとに、手持ちの中だけで威力を比べる。画面に出す値ではなく、比べるための目安。
  */
 import type { Holdings } from './lucky-bag'
-import { createQuestHits, type QuestHits } from './np-quest-hits'
+import { createQuestHits, rateTable, type QuestHits } from './np-quest-hits'
 import type { WaveQuest } from './quest-waves/types'
 import { SERVANT_NP_LV_MAX, type ServantLevel, type ServantLevels } from './servant-levels'
 import { ENEMY_CLASSES, type EnemyClass, type ServantNp, type ServantNpData } from './servant-np/types'
@@ -15,6 +15,9 @@ export type NpRole = (typeof NP_ROLES)[number]
 /** mix は七騎士が混ざる相手。相性は七騎士の平均で比べる */
 export const NP_ENEMIES = ['mix', ...ENEMY_CLASSES] as const
 export type NpEnemy = (typeof NP_ENEMIES)[number]
+
+/** 相手の天地人。星と獣は、相手にして倍率が変わる騎がほとんどいないので入れない */
+export type NpAttribute = 'sky' | 'earth' | 'human'
 
 const KNIGHTS = ENEMY_CLASSES.slice(0, 7)
 const TOP = 3
@@ -107,11 +110,11 @@ export const questHitCount = (judgement: NpJudgement): number =>
 export type NpRanking = {
   /** 数えた高難度クエストの件数。敵のデータを読めないときは 0 */
   questTotal: number
-  /** 手持ちの上位3騎 */
-  top: (role: NpRole, enemy: NpEnemy) => NpRanked[]
+  /** 手持ちの上位3騎。attribute は相手の天地人で、最終の役割にだけ効く */
+  top: (role: NpRole, enemy: NpEnemy, attribute?: NpAttribute) => NpRanked[]
   judge: (id: number) => NpJudgement
   /** 渡したサーヴァントのうち、重ねるとこの役割・相手の top3 に上がる騎数。drawn なら、未所持が引いて入る分も数える */
-  countRisers: (ids: Iterable<number>, role: NpRole, enemy: NpEnemy, drawn?: boolean) => number
+  countRisers: (ids: Iterable<number>, role: NpRole, enemy: NpEnemy, drawn?: boolean, attribute?: NpAttribute) => number
 }
 
 /** 宝具Lv 0（未所持）は 0 */
@@ -144,9 +147,7 @@ const classSpecialRate = (servant: ServantNp, npLv: number, enemy: EnemyClass): 
   return special ? atNpLv(special.rates, npLv) : 1
 }
 
-type AffinityTable = ReadonlyMap<string, ReadonlyMap<string, number>>
-const affinityTable = (data: ServantNpData): AffinityTable =>
-  new Map(Object.entries(data.affinity).map(([className, rates]) => [className, new Map(Object.entries(rates))]))
+type AffinityTable = ReturnType<typeof rateTable>
 
 /** 相手への相性とクラスへの特攻。mix は七騎士の平均 */
 const enemyRate = (affinity: AffinityTable, servant: ServantNp, npLv: number, enemy: NpEnemy): number => {
@@ -178,30 +179,36 @@ const createMembers = (
     }),
   )
 
-/** 役割・相手・特攻の相手ごとの順位表。同じ表は1度だけ作る */
+/** 役割・相手・特攻の相手・天地人ごとの順位表。同じ表は1度だけ作る */
 const createRankTable = (
   members: readonly NpMember[],
-  affinity: AffinityTable,
+  data: ServantNpData,
   levels: ServantLevels,
 ) => {
+  const affinity = rateTable(data.affinity)
+  const attributeAffinity = rateTable(data.attributeAffinity)
   const byId = new Map(Object.entries(levels).map(([id, level]) => [Number(id), level]))
   /** 相手によらない威力 */
   const strength = ({ id, servant, npLv: held }: NpMember, npLv: number, role: NpRole): number =>
     roleRate(servant, npLv, role) *
     // 未所持の騎に値が残っていても、引いた直後は上限 Lv・フォウくん +1000 で比べる
     atkAt(servant, held === 0 ? undefined : byId.get(id))
-  const power = (member: NpMember, npLv: number, role: NpRole, enemy: NpEnemy, target?: string): number =>
+  /** 道中の敵は HP が低く1割の差を気にする場面が少ないので、天地人は最終にだけ掛ける */
+  const attributeRate = ({ servant }: NpMember, role: NpRole, attribute?: NpAttribute): number =>
+    attribute && !isMid(role) ? (attributeAffinity.get(servant.attribute)?.get(attribute) ?? 1) : 1
+  const power = (member: NpMember, npLv: number, role: NpRole, enemy: NpEnemy, target?: string, attribute?: NpAttribute): number =>
     strength(member, npLv, role) *
     enemyRate(affinity, member.servant, npLv, enemy) *
-    specialRate(member.servant, npLv, target)
+    specialRate(member.servant, npLv, target) *
+    attributeRate(member, role, attribute)
 
   const tables = new Map<string, NpRanked[]>()
-  const table = (role: NpRole, enemy: NpEnemy, target?: string): NpRanked[] => {
-    const key = [role, enemy, target ?? ''].join('|')
+  const table = (role: NpRole, enemy: NpEnemy, target?: string, attribute?: NpAttribute): NpRanked[] => {
+    const key = [role, enemy, target ?? '', attribute ?? ''].join('|')
     const known = tables.get(key)
     if (known) return known
     const ranked = members
-      .map(m => ({ ...m, power: power(m, m.npLv, role, enemy, target) }))
+      .map(m => ({ ...m, power: power(m, m.npLv, role, enemy, target, attribute) }))
       .filter(m => m.power > 0)
       .sort((a, b) => b.power - a.power)
     tables.set(key, ranked)
@@ -209,11 +216,11 @@ const createRankTable = (
   }
 
   /** 1枚重ねる前と後の順位と、後の順位の上にいる手持ち。この役割の宝具を持たなければ null */
-  const rank = (member: NpMember, role: NpRole, enemy: NpEnemy, target?: string): Rank | null => {
-    const next = power(member, member.npLv + 1, role, enemy, target)
+  const rank = (member: NpMember, role: NpRole, enemy: NpEnemy, target?: string, attribute?: NpAttribute): Rank | null => {
+    const next = power(member, member.npLv + 1, role, enemy, target, attribute)
     if (next === 0) return null
-    const others = table(role, enemy, target).filter(m => m.id !== member.id)
-    const ranks = rankAmong(others, power(member, member.npLv, role, enemy, target), next)
+    const others = table(role, enemy, target, attribute).filter(m => m.id !== member.id)
+    const ranks = rankAmong(others, power(member, member.npLv, role, enemy, target, attribute), next)
     return { ...ranks, above: others.slice(0, ranks.after - 1) }
   }
   return { table, rank, strength }
@@ -288,7 +295,7 @@ export const createNpRanking = (
   const members = createMembers(servants, holdings, view)
   const compared = ({ servant }: NpMember) => view.berserker || servant.className !== 'berserker'
   const rivals = [...members.values()].filter(m => compared(m))
-  const ranks = createRankTable(rivals, affinityTable(data), levels)
+  const ranks = createRankTable(rivals, data, levels)
   const roles: readonly NpRole[] = view.role === 'every' ? NP_ROLES : [view.role]
   const questHits =
     quests && createQuestHits({ quests, data, rivals, roles, strength: ranks.strength, isRise: isRiseAmong, depth: TOP })
@@ -322,18 +329,18 @@ export const createNpRanking = (
 
   return {
     questTotal: questHits?.total ?? 0,
-    top: (role, enemy) => ranks.table(role, enemy).slice(0, TOP),
+    top: (role, enemy, attribute) => ranks.table(role, enemy, undefined, attribute).slice(0, TOP),
     // 印を付けるたびに判定し直さないように、1騎ずつ覚えておく
     judge: id => {
       const result = judged.get(id) ?? judge(id)
       judged.set(id, result)
       return result
     },
-    countRisers: (ids, role, enemy, drawn = false) =>
+    countRisers: (ids, role, enemy, drawn = false, attribute) =>
       [...new Set(ids)].filter(id => {
         const member = members.get(id) ?? (drawn ? unownedMember(id) : undefined)
         if (!member || member.npLv >= SERVANT_NP_LV_MAX || !compared(member)) return false
-        return isRise(ranks.rank(member, role, enemy))
+        return isRise(ranks.rank(member, role, enemy, undefined, attribute))
       }).length,
   }
 }

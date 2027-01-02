@@ -30,6 +30,10 @@ const battlesOf = (wave: readonly WaveEnemy[], last: boolean): Battle[] => {
   return battles
 }
 
+/** 攻撃側 → 相手 → 倍率。表の無い古いデータは空にして、どの組も 1 で引けるようにする */
+export const rateTable = (rates: Record<string, Record<string, number>> = {}) =>
+  new Map(Object.entries(rates).map(([attacker, row]) => [attacker, new Map(Object.entries(row))]))
+
 /** 敵のクラス・天地人・特性の並びが同じクエストは1件にまとめる（HP の違いは先に載っているほうで比べる） */
 const distinctQuests = (quests: readonly WaveQuest[]): Battle[][] => {
   const byEnemies = new Map<string, WaveQuest>()
@@ -64,8 +68,8 @@ export type QuestHitsInput = {
 }
 
 export const createQuestHits = ({ quests, data, rivals, roles, strength, isRise, depth }: QuestHitsInput) => {
-  const classRates = new Map(Object.entries(data.affinity).map(([k, rates]) => [k, new Map(Object.entries(rates))]))
-  const attributeRates = new Map(Object.entries(data.attributeAffinity).map(([k, rates]) => [k, new Map(Object.entries(rates))]))
+  const classRates = rateTable(data.affinity)
+  const attributeRates = rateTable(data.attributeAffinity)
 
   const power = (member: NpMember, npLv: number, { role, targets }: Battle): number => {
     const base = strength(member, npLv, role)
