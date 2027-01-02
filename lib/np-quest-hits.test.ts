@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { questKind } from './np-quest-hits'
-import { createNpRanking, DEFAULT_NP_VIEW, FOU_ATK, questHitCount, type NpView } from './np-top3'
+import { createNpRanking, DEFAULT_NP_VIEW, ESSENCE_ATK, FOU_ATK, questHitCount, type NpView } from './np-top3'
 import type { WaveEnemy, WaveQuest } from './quest-waves/types'
 import type { ServantNp, ServantNpData } from './servant-np/types'
 
@@ -75,6 +75,17 @@ describe('top3 が上がる周回クエストの件数', () => {
     ['持たない相手への特攻', { np: [], skill: [{ anyOf: [`300&!${DRAGON}`], add: 0.4 }] }, 0],
   ])('%s', (_, versus, count) => {
     expect(hits({ target: svt(100, { versus }), quests: [quest(1, [dragon])] })?.count).toBe(count)
+  })
+
+  it.each<[string, { add: number; finalAdd?: number }, number[]]>([
+    ['最後のウェーブは finalAdd', { add: 0, finalAdd: 0.4 }, [1, 0]],
+    ['途中のウェーブは add', { add: 0.4, finalAdd: 0 }, [0, 1]],
+    ['版3のデータは、どちらも add', { add: 0.4 }, [1, 1]],
+  ])('スキルの特攻は、%s を使う', (_, add, counts) => {
+    const target = svt(100, { versus: { np: [], skill: [{ anyOf: [String(DRAGON)], ...add }] } })
+    const last = quest(1, [enemy()], [dragon])
+    const middle = quest(1, [dragon], [enemy()])
+    expect([last, middle].map(q => hits({ target, quests: [q] })?.count)).toEqual(counts)
   })
 
   it('クラスと天地人の相性を掛ける', () => {
@@ -167,8 +178,8 @@ describe('top3 が上がる周回クエストの件数', () => {
         DEFAULT_NP_VIEW,
         [quest(1, [enemy()])],
       ).judge(1)
-    // 攻撃力が 1 から 1.3 になり、重ねたときだけ3位に入る
-    expect([FOU_ATK, FOU_ATK + 0.3].map(fou => questHitCount(judgeWith(fou)))).toEqual([0, 1])
+    // 最終の攻撃力（黒の聖杯込み）が 1.3 倍になり、重ねたときだけ3位に入る
+    expect([FOU_ATK, FOU_ATK + 0.3 * (1 + ESSENCE_ATK)].map(fou => questHitCount(judgeWith(fou)))).toEqual([0, 1])
   })
 
   it('差が3%より小さければ数えない', () => {

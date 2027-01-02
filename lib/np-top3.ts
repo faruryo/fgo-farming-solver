@@ -3,7 +3,7 @@
  * 役割と相手のクラスごとに、手持ちの中だけで威力を比べる。画面に出す値ではなく、比べるための目安。
  */
 import type { Holdings } from './lucky-bag'
-import { createQuestHits, rateTable, type QuestHits } from './np-quest-hits'
+import { createQuestHits, rateTable, roleValue, type QuestHits } from './np-quest-hits'
 import type { WaveQuest } from './quest-waves/types'
 import { SERVANT_NP_LV_MAX, type ServantLevel, type ServantLevels } from './servant-levels'
 import { ENEMY_CLASSES, type EnemyClass, type ServantNp, type ServantNpData } from './servant-np/types'
@@ -125,6 +125,8 @@ const LV_CAPS = new Map([[5, 90], [4, 80], [3, 70], [2, 65], [1, 60], [0, 65]])
 export const servantLvCap = (rarity: number): number => LV_CAPS.get(rarity) ?? 90
 /** フォウくんで上げる攻撃力の最低限。+1000 まではすぐ上げられるので、届いていない騎・未入力の騎・未所持の騎は +1000 とみなす */
 export const FOU_ATK = 1000
+/** 黒の聖杯（最大解放・Lv100）の攻撃力。最終だけ足す */
+export const ESSENCE_ATK = 2400
 const atkAt = (servant: ServantNp, level: ServantLevel | undefined): number =>
   (servant.atk.at(Math.min(Math.max((level?.lv ?? 0) - servantLvCap(servant.rarity), 0), servant.atk.length - 1)) ?? 0) +
   Math.max(level?.fouAtk ?? 0, FOU_ATK)
@@ -132,27 +134,38 @@ const atkAt = (servant: ServantNp, level: ServantLevel | undefined): number =>
 const roleRate = (servant: ServantNp, npLv: number, role: NpRole): number => {
   if (!playsRole(servant, role)) return 0
   const range = roleRange(role)
-  return Math.max(0, ...servant.attacks.filter(a => a.range === range).map(a => atNpLv(a.power, npLv)))
+  return Math.max(0, ...servant.attacks.filter(a => a.range === range).map(a => atNpLv(roleValue(role, a.power, a.finalPower), npLv)))
 }
 
-const specialRate = (servant: ServantNp, npLv: number, target: string | undefined): number => {
-  if (target === undefined) return 1
-  const special = servant.specials.find(s => s.target === target)
-  return special ? atNpLv(special.rates, npLv) : 1
-}
+const rateOf = (special: ServantNp['specials'][number] | undefined, npLv: number, role: NpRole): number =>
+  special ? atNpLv(roleValue(role, special.rates, special.finalRates), npLv) : 1
+
+const specialRate = (servant: ServantNp, npLv: number, role: NpRole, target: string | undefined): number =>
+  target === undefined ? 1 : rateOf(servant.specials.find(s => s.target === target), npLv, role)
 
 /** クラスへの特攻。そのクラスの相手なら必ず乗るので、相性と一緒に数える */
-const classSpecialRate = (servant: ServantNp, npLv: number, enemy: EnemyClass): number => {
-  const special = servant.specials.find(s => s.enemyClass === enemy)
-  return special ? atNpLv(special.rates, npLv) : 1
+const classSpecialRate = (servant: ServantNp, npLv: number, role: NpRole, enemy: EnemyClass): number =>
+  rateOf(servant.specials.find(s => s.enemyClass === enemy), npLv, role)
+
+const ATTRIBUTE_TRAITS = new Map<NpAttribute, string>([['sky', '200'], ['earth', '201'], ['human', '202']])
+
+/** 天地人の特性そのものへの特攻。別の特性も要るもの（「&」）と、除くもの（「!」）は見ない */
+const attributeSpecialRate = (servant: ServantNp, npLv: number, role: NpRole, attribute: NpAttribute): number => {
+  const trait = ATTRIBUTE_TRAITS.get(attribute) ?? ''
+  // 版の古いデータには versus が無い
+  const versus: Partial<ServantNp['versus']> = servant.versus ?? {}
+  const np = Math.max(1, ...(versus.np ?? []).filter(s => s.trait === trait).map(s => atNpLv(s.rates, npLv)))
+  return np * (versus.skill ?? [])
+    .filter(s => s.anyOf.includes(trait))
+    .reduce((sum, s) => sum + roleValue(role, s.add, s.finalAdd), 1)
 }
 
 type AffinityTable = ReturnType<typeof rateTable>
 
 /** 相手への相性とクラスへの特攻。mix は七騎士の平均 */
-const enemyRate = (affinity: AffinityTable, servant: ServantNp, npLv: number, enemy: NpEnemy): number => {
+const enemyRate = (affinity: AffinityTable, servant: ServantNp, npLv: number, role: NpRole, enemy: NpEnemy): number => {
   const enemies = enemy === 'mix' ? KNIGHTS : [enemy]
-  const rates = enemies.map(e => (affinity.get(servant.className)?.get(e) ?? 1) * classSpecialRate(servant, npLv, e))
+  const rates = enemies.map(e => (affinity.get(servant.className)?.get(e) ?? 1) * classSpecialRate(servant, npLv, role, e))
   return rates.reduce((sum, rate) => sum + rate, 0) / rates.length
 }
 
@@ -192,15 +205,17 @@ const createRankTable = (
   const strength = ({ id, servant, npLv: held }: NpMember, npLv: number, role: NpRole): number =>
     roleRate(servant, npLv, role) *
     // 未所持の騎に値が残っていても、引いた直後は上限 Lv・フォウくん +1000 で比べる
-    atkAt(servant, held === 0 ? undefined : byId.get(id))
-  /** 道中の敵は HP が低く1割の差を気にする場面が少ないので、天地人は最終にだけ掛ける */
-  const attributeRate = ({ servant }: NpMember, role: NpRole, attribute?: NpAttribute): number =>
-    attribute && !isMid(role) ? (attributeAffinity.get(servant.attribute)?.get(attribute) ?? 1) : 1
+    (atkAt(servant, held === 0 ? undefined : byId.get(id)) + (isMid(role) ? 0 : ESSENCE_ATK))
+  /** 道中の敵は HP が低く1割の差を気にする場面が少ないので、天地人（相性と特攻）は最終にだけ掛ける */
+  const attributeRate = ({ servant }: NpMember, npLv: number, role: NpRole, attribute?: NpAttribute): number =>
+    attribute && !isMid(role)
+      ? (attributeAffinity.get(servant.attribute)?.get(attribute) ?? 1) * attributeSpecialRate(servant, npLv, role, attribute)
+      : 1
   const power = (member: NpMember, npLv: number, role: NpRole, enemy: NpEnemy, target?: string, attribute?: NpAttribute): number =>
     strength(member, npLv, role) *
-    enemyRate(affinity, member.servant, npLv, enemy) *
-    specialRate(member.servant, npLv, target) *
-    attributeRate(member, role, attribute)
+    enemyRate(affinity, member.servant, npLv, role, enemy) *
+    specialRate(member.servant, npLv, role, target) *
+    attributeRate(member, npLv, role, attribute)
 
   const tables = new Map<string, NpRanked[]>()
   const table = (role: NpRole, enemy: NpEnemy, target?: string, attribute?: NpAttribute): NpRanked[] => {

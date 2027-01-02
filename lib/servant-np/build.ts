@@ -84,6 +84,20 @@ const CORRECTION_NPS = new Set(['damageNpIndividual', 'damageNpStateIndividualFi
 const NOT_PERCENT = new Set(['gainStar', 'regainStar', 'gainHp', 'regainHp', 'guts', 'subSelfdamage', 'addDamage'])
 // 値が 1/100% 単位（ほかの効果は 1/10% 単位）
 const NP_GAINS = new Set(['gainNp', 'regainNp'])
+/** `special` は、味方が付ける特攻（相手はどれかの特性を持てばよい） */
+type Ally = { attack: number; card: number; special?: { anyOf: string[]; add: number } }
+// 宝具の色ごとの、定番のサポート2騎が掛けるスキル（Lv10）の合計。サポートで攻撃力や特攻の有無が違うので、色で分ける。
+// shortcut: 手で持つ表。サポートのスキル強化が来たら直す
+const ALLIES = new Map<NpCard, Ally>([
+  // 光のコヤンスカヤ×2。特攻の相手は「人の力」(202) か「人間」(1001)
+  ['buster', { attack: 0, card: 1, special: { anyOf: ['202', '1001'], add: 1 } }],
+  // アルトリア・キャスター×2。人類の脅威への特攻は、周回クエストに該当の敵がいないので入れない
+  ['arts', { attack: 0.4, card: 1 }],
+  // スカサハ＝スカディ（ルーラー）×2
+  ['quick', { attack: 0.4, card: 1.3 }],
+])
+// 黒の聖杯（最大解放）の宝具威力。最終だけに入れる（道中は NP を溜める礼装や絆礼装を付けることが多い）
+const ESSENCE_NP_POWER = 0.8
 
 // クラスを表す特性 ID
 const CLASS_TRAITS = new Map<number, EnemyClass>([
@@ -203,25 +217,34 @@ const sumBuffs = (effects: readonly SelfEffect[], type: string, limit: (buff: Bu
 
 const isUnlimited = (buff: Buff): boolean => (buff.ckSelfIndv?.length ?? 0) === 0
 
-const npPowerOf = (effects: readonly SelfEffect[]): number => sumBuffs(effects, 'upNpdamage', isUnlimited)
+/** 宝具威力の強化の枠。`essence` は礼装の分 */
+const npFactorOf = (effects: readonly SelfEffect[], essence: number): number =>
+  1 + sumBuffs(effects, 'upNpdamage', isUnlimited) + essence
 
-const selfBoost = (servant: NpSourceServant, phantasm: NpSourcePhantasm, card: NpCard): number => {
+const selfBoost = (servant: NpSourceServant, phantasm: NpSourcePhantasm, card: NpCard, essence: number): number => {
   const effects = selfEffects(servant, phantasm)
-  const attack = sumBuffs(effects, 'upAtk', isUnlimited)
-  const cardPower = sumBuffs(effects, 'upCommandall', buff => cardsOf(buff).includes(card))
-  return (1 + attack) * (1 + cardPower) * (1 + npPowerOf(effects))
+  const ally = ALLIES.get(card)
+  const attack = sumBuffs(effects, 'upAtk', isUnlimited) + (ally?.attack ?? 0)
+  const cardPower = sumBuffs(effects, 'upCommandall', buff => cardsOf(buff).includes(card)) + (ally?.card ?? 0)
+  return (1 + attack) * (1 + cardPower) * npFactorOf(effects, essence)
 }
+
+const cardOf = (phantasm: NpSourcePhantasm): NpCard | undefined => CARDS.get(String(phantasm.card).toLowerCase())
 
 const attacksOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantasm[], classRate: number): ServantNp['attacks'] =>
   phantasms.flatMap(phantasm => {
     const damage = phantasm.functions.find(f => isDamage(f))
-    const card = CARDS.get(String(phantasm.card).toLowerCase())
+    const card = cardOf(phantasm)
     if (!damage || !card) return []
     const base = ((CARD_RATES.get(card) ?? 1) * classRate) / 1000
-    const boost = selfBoost(servant, phantasm, card)
+    const powerWith = (essence: number) => {
+      const boost = selfBoost(servant, phantasm, card, essence)
+      return damage.svals.map(s => round(((s.Value ?? 0) / 1000) * base * boost, 4))
+    }
     return [{
       range: damage.funcTargetType === 'enemyAll' ? 'all' as const : 'one' as const,
-      power: damage.svals.map(s => round(((s.Value ?? 0) / 1000) * base * boost, 4)),
+      power: powerWith(0),
+      finalPower: powerWith(ESSENCE_NP_POWER),
     }]
   })
 
@@ -270,17 +293,17 @@ const targetKeysOf = ({ ckOpIndv = [], script }: Buff): string[] => {
 type SpecialBuff = ServantNp['versus']['skill'][number]
 
 /** スキルと、宝具の攻撃の前に付く特攻。特攻は宝具の威力の強化に足して掛かるので、その分だけの倍率にする */
-const specialBuffs = (servant: NpSourceServant, phantasm: NpSourcePhantasm): SpecialBuff[] => {
+const specialBuffs = (servant: NpSourceServant, phantasm: NpSourcePhantasm, essence: number): SpecialBuff[] => {
   const effects = selfEffects(servant, phantasm)
-  const base = 1 + npPowerOf(effects)
+  const base = npFactorOf(effects, essence)
   return effects
     .filter(({ buff }) => SPECIAL_BUFFS.has(buff.type) && !hasConditionScript(buff))
     .map(({ sval, buff }) => ({ anyOf: targetKeysOf(buff), add: (sval.Value ?? 0) / 1000 / base }))
 }
 
-const buffSpecials = (servant: NpSourceServant, phantasm: NpSourcePhantasm): Map<string, number> => {
+const buffSpecials = (servant: NpSourceServant, phantasm: NpSourcePhantasm, essence: number): Map<string, number> => {
   const totals = new Map<string, number>()
-  for (const { anyOf, add } of specialBuffs(servant, phantasm))
+  for (const { anyOf, add } of specialBuffs(servant, phantasm, essence))
     for (const key of anyOf) totals.set(key, (totals.get(key) ?? 1) + add)
   return totals
 }
@@ -333,10 +356,11 @@ const specialsOf = (
   servant: NpSourceServant,
   phantasms: readonly NpSourcePhantasm[],
   unknownTraits: Set<number>,
+  essence: number,
 ): ServantNp['specials'] => {
   const functions = phantasms.flatMap(n => n.functions)
   const byBuff = highest(
-    phantasms.filter(n => n.functions.some(f => isDamage(f))).map(n => buffSpecials(servant, n)),
+    phantasms.filter(n => n.functions.some(f => isDamage(f))).map(n => buffSpecials(servant, n, essence)),
   )
   const byPhantasm = phantasmSpecials(functions)
   const keys = [...new Set([...byBuff.keys(), ...byPhantasm.keys()])].sort(byKey)
@@ -355,9 +379,24 @@ const specialsOf = (
 }
 
 /** 宝具が複数あるときは、特攻の合計がいちばん高い宝具のものを使う */
-const strongestBuffs = (lists: readonly SpecialBuff[][]): SpecialBuff[] => {
-  const total = (list: readonly SpecialBuff[]) => list.reduce((sum, { add }) => sum + add, 0)
-  return lists.reduce((best, list) => (total(list) > total(best) ? list : best), [])
+const strongestBuffs = <T extends { buffs: readonly SpecialBuff[] }>(lists: readonly T[]): T => {
+  const total = ({ buffs }: T) => buffs.reduce((sum, { add }) => sum + add, 0)
+  return lists.reduce((best, list) => (total(list) > total(best) ? list : best))
+}
+
+/** 味方が付ける特攻。宝具威力の強化に足して掛かるので、本人の特攻と同じく割る */
+const allySpecials = (
+  servant: NpSourceServant,
+  attacking: readonly NpSourcePhantasm[],
+  chosen: NpSourcePhantasm,
+): ServantNp['versus']['skill'] => {
+  // shortcut: `versus` は騎ごとに1つで宝具ごとに分けられないので、色の違う宝具を持つ騎には足さない
+  const card = cardOf(chosen)
+  const special = card && attacking.every(n => cardOf(n) === card) ? ALLIES.get(card)?.special : undefined
+  if (!special) return []
+  const effects = selfEffects(servant, chosen)
+  const { anyOf, add } = special
+  return [{ anyOf, add: add / npFactorOf(effects, 0), finalAdd: add / npFactorOf(effects, ESSENCE_NP_POWER) }]
 }
 
 /** `specials` と違い、名前の無い特性も落とさず、宝具の分とスキルの分を掛け合わせない */
@@ -370,10 +409,16 @@ const versusOf = (servant: NpSourceServant, phantasms: readonly NpSourcePhantasm
     }))
     .filter(({ rates }) => rates.some(r => r > 1))
   const attacking = phantasms.filter(n => n.functions.some(f => isDamage(f)))
+  const chosen = strongestBuffs(attacking.map(phantasm => {
+    const mid = specialBuffs(servant, phantasm, 0)
+    const buffs = specialBuffs(servant, phantasm, ESSENCE_NP_POWER)
+      .map(({ anyOf, add }, i) => ({ anyOf, add: mid.at(i)?.add ?? 0, finalAdd: add }))
+    return { phantasm, buffs }
+  }))
   return {
     np: np.sort((a, b) => byKey(a.trait, b.trait)),
-    skill: strongestBuffs(attacking.map(n => specialBuffs(servant, n)))
-      .map(({ anyOf, add }) => ({ anyOf: anyOf.filter(Boolean), add: round(add, 4) }))
+    skill: [...chosen.buffs, ...allySpecials(servant, attacking, chosen.phantasm)]
+      .map(({ anyOf, add, finalAdd = add }) => ({ anyOf: anyOf.filter(Boolean), add: round(add, 4), finalAdd: round(finalAdd, 4) }))
       .filter(({ anyOf, add }) => anyOf.length > 0 && add > 0),
   }
 }
@@ -396,6 +441,10 @@ const supportOf = (phantasms: readonly NpSourcePhantasm[]): ServantNp['support']
 const servantNpOf = (servant: NpSourceServant, classRate: number, unknownTraits: Set<number>): ServantNp => {
   const phantasms = phantasmsOf(servant)
   const attacks = attacksOf(servant, phantasms, classRate)
+  const specialsWith = (essence: number) =>
+    attacks.length > 0 ? specialsOf(servant, phantasms, unknownTraits, essence) : []
+  // 礼装は特攻の倍率の大きさだけを変え、相手の並びは変えない
+  const final = specialsWith(ESSENCE_NP_POWER)
   return {
     name: servant.name,
     className: servant.className,
@@ -403,7 +452,7 @@ const servantNpOf = (servant: NpSourceServant, classRate: number, unknownTraits:
     attribute: servant.attribute,
     atk: servant.atkGrowth.slice((LV_CAPS.get(servant.rarity) ?? 90) - 1, 120),
     attacks,
-    specials: attacks.length > 0 ? specialsOf(servant, phantasms, unknownTraits) : [],
+    specials: specialsWith(0).map((special, i) => ({ ...special, finalRates: final.at(i)?.rates })),
     versus: attacks.length > 0 ? versusOf(servant, phantasms) : { np: [], skill: [] },
     party: partyOf(servant, phantasms),
     support: attacks.length > 0 ? [] : supportOf(phantasms),
